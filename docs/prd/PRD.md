@@ -1,6 +1,8 @@
 # Helpdesk + Live Chat — Product Requirements (MVP)
 
-Dec 6, 2026 · @Mohsin · Revised 7 Dec 2026 after the wireframe review (see section 20, "Wireframe review decisions")
+Dec 6, 2026 · @Mohsin
+
+Revised 7 Dec 2026 after the wireframe review. The decisions are listed in section 20.
 
 ## 1. Summary
 
@@ -596,7 +598,6 @@ Scenario Outline: Due dates belong to tasks only
     | task     | saved    |
     | question | rejected |
     | incident | rejected |
-```
 
 Scenario: Submit with a status
   Given I have written a public reply on ticket 101
@@ -608,6 +609,7 @@ Scenario: Agent creates a ticket for a customer
   Then a ticket is created with channel "agent" and Tom as requester
   And Tom is emailed the comment
   And a new end user is created first if Tom is unknown and the access mode allows it
+```
 
 **Agent notes:** status set new, open, pending, on-hold, solved, closed; store `status_category` now for V1 custom statuses; ticket `number` is sequential per tenant.
 
