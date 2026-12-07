@@ -1,6 +1,6 @@
 # Helpdesk + Live Chat — Product Requirements (MVP)
 
-Dec 6, 2026 · @Mohsin
+Dec 6, 2026 · @Mohsin · Revised 7 Dec 2026 after the wireframe review (see section 20, "Wireframe review decisions")
 
 ## 1. Summary
 
@@ -77,7 +77,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 3. Receives an email confirmation with the ticket reference.
 4. Later opens chat on the store; pre-chat form asks name, email and question; he is placed in the queue and sees his position.
 5. An agent joins; they chat; he uploads a photo; the tab reloads mid-chat and the conversation resumes with no lost messages.
-6. Agent solves the ticket; Tom gets the transcript of public replies by email.
+6. Agent solves the ticket; Tom asks for the chat transcript by email from the widget (CHT-07).
 7. Tom signs up to the portal, sees both tickets, and later links his Google account from Security settings.
 
 ### J3. Agent works the queue (Aisha)
@@ -251,7 +251,7 @@ Scenario: Agents cannot load demo data
 
 #### TEN-05 Control who can raise tickets
 
-**As** Priya, **I want** to choose whether anyone, only approved addresses, or only people I add can contact support, **so that** my B2B helpdesk only takes requests from real customers.
+**As** Priya, **I want** to choose whether anyone, only approved addresses, or only people I add can contact support on any channel, **so that** my B2B helpdesk only takes requests from real customers.
 
 Phase P1 · Size M · Depends on: EML-04, EML-05
 
@@ -273,11 +273,52 @@ Scenario: Blocklist beats allowlist
   When bad@acme.com emails support
   Then the email is suspended with reason "Blocked"
 
+Scenario Outline: Access mode applies to the portal, web form and chat
+  Given the access mode is <mode>
+  When an unknown visitor using "sam@other.com" <action>
+  Then <outcome>
+  Examples:
+    | mode       | action                         | outcome                                                       |
+    | Restricted | creates a portal account       | sign-up is refused with "This email can't open an account"    |
+    | Restricted | submits the web form           | the request is suspended with reason "Not allowed"            |
+    | Closed     | opens the portal sign-in page  | "Create an account" is not shown                              |
+    | Closed     | opens the web form             | they are asked to sign in before the form shows               |
+    | Closed     | starts a chat without a signed identity | the pre-chat form is replaced by "Sign in to chat with us" |
+
 Scenario: Only the owner and admins change the mode
   Given I am an agent
   When I try to change the access mode
   Then I receive 403
 ```
+
+#### TEN-06 Follow a getting-started checklist
+
+**As** Priya, **I want** a checklist of the setup steps with a link to each, **so that** I go from signup to a working helpdesk in under 15 minutes (goal 1).
+
+Phase P1 · Size S · Depends on: TEN-01, IAM-02, IAM-07, EML-01, EML-03 · Journey J1 · Added after the wireframe review
+
+```gherkin
+Scenario: Checklist reflects real state
+  Given a new workspace
+  When I open Admin > Getting started
+  Then I see the steps: turn on 2FA, connect support email, verify sending domain, install the chat widget, invite your team, send a test email and chat
+  And workspace created and starter rules are already ticked
+  And each open step links to the screen that completes it
+
+Scenario: Steps tick themselves
+  When the first forwarded email arrives
+  Then "Connect support email" is ticked without a manual action
+
+Scenario: Steps for unbuilt channels are hidden
+  Given the chat widget has not shipped yet
+  Then the widget step is not shown
+
+Scenario: Agents do not see the checklist
+  When Aisha opens the admin area
+  Then she receives 403
+```
+
+**Out of scope:** guided tours, progress emails.
 
 ### Epic IAM: Identity and access
 
@@ -332,6 +373,22 @@ Scenario: Recovery code works once
   Given I sign in with recovery code R1
   When I try R1 again later
   Then it is rejected
+
+Scenario: Regenerate recovery codes
+  Given I am signed in with two-factor authentication on
+  When I regenerate my recovery codes and confirm my password
+  Then 10 new codes are shown once and all old codes stop working
+  And the change is written to the audit log
+
+Scenario: An admin resets a lost second factor
+  Given Aisha has lost her phone and her recovery codes
+  When Marco, an admin, resets her two-factor authentication
+  Then all of Aisha's sessions end and she must enrol again at her next sign-in
+  And the reset is written to the audit log with Marco as actor
+
+Scenario: Only the owner can reset an admin's or the owner's second factor
+  When Marco tries to reset Priya's two-factor authentication
+  Then he receives 403
 ```
 
 #### IAM-03 Link my Google or Apple account for quicker sign-in
@@ -424,7 +481,7 @@ Scenario Outline: Capability checks follow the matrix
 
 #### IAM-06 Limit which tickets an agent can see
 
-**As** Priya, **I want** to restrict an agent to their groups, their organisation, or their own tickets, **so that** contractors and specialist teams only see the work meant for them.
+**As** Priya, **I want** to restrict an agent to all tickets, their groups' tickets, or tickets assigned to them, **so that** contractors and specialist teams only see the work meant for them.
 
 Phase P1 · Size M · Depends on: TEN-02, ADM-01
 
@@ -433,6 +490,11 @@ Scenario: Group-scoped agent
   Given Aisha's scope is My groups and she is in Support
   When she lists, searches or opens tickets
   Then she only gets tickets in Support or assigned to her
+
+Scenario: Assigned-only agent
+  Given Lee's scope is Assigned to me
+  When he lists or searches tickets
+  Then he only gets tickets assigned to him
 
 Scenario: Direct link to an out-of-scope ticket
   Given ticket 99 is in Escalations
@@ -462,6 +524,11 @@ Scenario: Expired invite
   Given an invite sent 8 days ago
   When it is opened
   Then I see "This invite has expired" and can ask an admin to resend
+
+Scenario: Role change ends sessions on demotion
+  Given Marco is an admin signed in on two devices
+  When Priya changes his role to agent
+  Then both of his sessions end and the change is written to the audit log
 
 Scenario: Deactivate an agent
   Given Aisha has 6 open tickets
@@ -530,6 +597,17 @@ Scenario Outline: Due dates belong to tasks only
     | question | rejected |
     | incident | rejected |
 ```
+
+Scenario: Submit with a status
+  Given I have written a public reply on ticket 101
+  When I choose "Submit as Pending"
+  Then the reply and the status change are saved as one update with one history entry
+
+Scenario: Agent creates a ticket for a customer
+  When I choose New ticket, enter requester "tom@example.com", a subject and a public comment
+  Then a ticket is created with channel "agent" and Tom as requester
+  And Tom is emailed the comment
+  And a new end user is created first if Tom is unknown and the access mode allows it
 
 **Agent notes:** status set new, open, pending, on-hold, solved, closed; store `status_category` now for V1 custom statuses; ticket `number` is sequential per tenant.
 
@@ -649,6 +727,11 @@ Scenario: Bulk update writes individual history
 Scenario: Limit
   When I select 101 tickets
   Then I am told the maximum is 100
+
+Scenario: Select beyond one page
+  Given a view with 130 matching tickets paged in 50s
+  When I select all 50 on the page and choose "Select 50 more matching"
+  Then 100 tickets are selected and further selection is refused with the maximum message
 
 Scenario: Out-of-scope tickets are skipped
   Given 2 of my selected tickets are outside my access scope
@@ -852,6 +935,38 @@ Scenario: Signature on email replies only
   And chat messages and internal notes have no signature
 ```
 
+#### WS-08 See and edit a customer or organisation
+
+**As** Aisha, **I want** a page for each customer and organisation with their details and all their tickets and chats, **so that** I can correct their details and see their whole history in one place.
+
+Phase P1 (customer page); organisation page follows ADM-02 in P3 · Size S · Depends on: TKT-01, IAM-06, TKT-08 · Journey J5.2 · Added after the wireframe review
+
+```gherkin
+Scenario: Customer page
+  When I open Tom's customer page
+  Then I see his name, email, organisation, language, tags, linked sign-in providers (read only) and every ticket and chat he requested or was copied on that my scope allows
+
+Scenario: Edit a customer
+  When I change Tom's name or language
+  Then the change is saved and written to the audit log
+
+Scenario: Privacy actions only for admins
+  When Marco, an admin, opens Tom's page
+  Then he sees Export data and Erase (PRV-01, PRV-02)
+  And when Aisha, an agent, opens it, those actions are not shown
+
+Scenario: Organisation page
+  When I open Acme Ltd
+  Then I see its domains, tier, tags, notes, members and their tickets
+  And as an agent I can edit only the notes
+
+Scenario: Another tenant's customer
+  When I open a customer ID from another workspace
+  Then I see "Customer not found"
+```
+
+**Out of scope:** merging two customer records (V1); changing a customer's email (support-assisted in MVP).
+
 ## 7. User stories: email, web form and customer portal
 
 ### Epic EML: Email
@@ -957,6 +1072,10 @@ Scenario: Recover a suspended email
 Scenario: Suspended emails expire
   Given a suspended email deleted by an admin
   Then it is permanently removed after 14 days
+
+Scenario: Only admins work the suspended queue
+  When Aisha, an agent, opens the suspended emails list
+  Then she receives 403
 ```
 
 #### EML-05 Allow and block senders
@@ -1034,6 +1153,12 @@ Scenario: My requests list
   Given I am the requester on 2 tickets and CC'd on 1
   When I open My requests
   Then I see all 3 with statuses Open, Awaiting your reply, or Solved
+  And New, Open and On-hold show as Open, Pending shows as Awaiting your reply, and Solved and Closed show as Solved
+
+Scenario: Reply to a closed request
+  Given my request is Closed
+  When I reply from the portal
+  Then a new request is created and linked as a follow-up, as for email (TKT-01)
 
 Scenario: Reply from the portal
   When I reply to an open request with an attachment
@@ -1051,19 +1176,61 @@ Scenario: Other customers' requests stay private
 
 #### WEB-04 Manage my profile and security
 
-**As** Tom, **I want** to update my name, language and password and manage linked sign-ins, **so that** my account stays accurate and secure.
+**As** Tom, **I want** to update my name, preferred language and password and manage linked sign-ins, **so that** my account stays accurate and secure.
 
 Phase P1 · Size S · Depends on: IAM-03, IAM-04
 
 ```gherkin
-Scenario: Change language
-  When I set my language to French
-  Then the portal and future emails use French where translations exist
+Scenario: Change preferred language
+  When I set my preferred language to French
+  Then help centre articles open in French where a translation is published (KB-04)
+  And AI drafts for my tickets are written in French (AI-02)
+  And rules can use "requester language is French"
+  But the portal interface and system emails stay in English, because the UI is English only at launch
 
 Scenario: Change password requires the current one
   When I change my password without entering my current password
   Then the change is refused
 ```
+
+#### WEB-05 Create a portal account
+
+**As** Tom, **I want** to create a portal account with my email and a password, **so that** I can follow my requests and later link Google or Apple.
+
+Phase P1 · Size S · Depends on: IAM-01, TEN-05 · NFR: SEC-03, SEC-08 · Journey J2.7 · Added after the wireframe review
+
+```gherkin
+Scenario: Create an account
+  Given the access mode is Open
+  When I submit my name, email "tom@example.com" and a 12+ character password
+  Then I receive a verification email within 1 minute
+  And after verifying, I see every request where I am the requester or a CC
+
+Scenario: Existing customer record is reused
+  Given "tom@example.com" already raised tickets by email
+  When I create an account with that email and verify it
+  Then the account attaches to my existing customer record and no duplicate is created
+
+Scenario: Unverified accounts see nothing
+  Given I have not verified my email
+  When I sign in
+  Then I only see the verify-email screen with a resend option
+
+Scenario: Breached password is refused
+  When I choose a password from the breached-password list
+  Then I see "Choose a different password" and nothing is created
+
+Scenario: Existing account does not leak
+  Given an account already exists for "tom@example.com"
+  When someone tries to sign up with it
+  Then they see the same "check your email" message and the owner is emailed a sign-in link instead
+
+Scenario: Access mode
+  Given the access mode is Closed
+  Then the portal shows no "Create an account" option (TEN-05)
+```
+
+**Out of scope:** signing up with Google or Apple (linking only, IAM-03); agent accounts (IAM-07).
 
 ## 8. User stories: live chat (CHT)
 
@@ -1173,6 +1340,10 @@ Scenario: Offer times out
   Given no agent accepts within 30 seconds
   Then the chat is offered to the next available agent in the group
 
+Scenario: Agent declines
+  When Aisha declines the offer
+  Then it is offered to the next available agent at once and the decline is counted for reporting
+
 Scenario: Nobody is available
   Given no agent in the group is online with free capacity
   When a chat waits in the queue for 5 minutes
@@ -1230,7 +1401,7 @@ Scenario Outline: Rejected files
   Examples:
     | file              | error                         |
     | a 30 MB video     | Files must be 20 MB or less   |
-    | an .exe file      | This file type isn't allowed  |
+    | an .exe file      | This file type is not allowed |
 
 Scenario: Malware scan
   Given an uploaded file fails the malware scan
@@ -1250,7 +1421,7 @@ Scenario: Transfer to a group
 Scenario: End a chat
   When Aisha ends the chat
   Then the transcript is saved to the ticket, the ticket status becomes Solved unless she picks another status
-  And Tom can request an email copy of the transcript
+  And Tom can request an email copy of the transcript; it is never sent unless he asks
 
 Scenario: Visitor leaves
   Given Tom closes the tab and does not return within 10 minutes
@@ -1308,7 +1479,7 @@ Scenario: Agent gone for 2 minutes
 
 Scenario: Visitor gone for 10 minutes
   Given Tom has been disconnected for 10 minutes
-  Then the chat ends with reason "visitor disconnected"
+  Then the chat ends with reason "visitor left", the same reason as CHT-07
 
 Scenario: Server restart
   Given the API process restarts during a chat
@@ -1424,6 +1595,10 @@ Scenario: Drop-down option keys are stable
 Scenario: Reorder fields
   When Marco drags "Product" above "Order number" and saves
   Then the agent ticket form and the web form show that order
+
+Scenario: Reorder without dragging
+  When Marco moves "Product" up with the Move up button, using a mouse or only the keyboard
+  Then the result is the same as dragging (NFR A11Y-06)
 
 Scenario: Hidden from customers
   Given "Refund issued" is not visible to end users
@@ -1585,8 +1760,8 @@ Scenario: Cascade cap
   Then evaluation stops, the ticket keeps its state, and Marco sees a rule error listing the trigger chain
 
 Scenario: Reorder
-  When Marco drags trigger B above trigger A
-  Then the stored positions change and the next update uses the new order
+  When Marco drags trigger B above trigger A, or moves it with the Move up button
+  Then the stored positions change and the next update uses the new order (NFR A11Y-06)
 ```
 
 **Rules:** triggers run synchronously inside the update transaction; p95 evaluation under 50 ms for 100 active triggers.
@@ -1801,7 +1976,7 @@ Phase P4. Cut order applies: KB-04 (languages) is cut first, then KB-03 (version
 ```gherkin
 Scenario: Build the structure
   When Marco creates category "Orders" with section "Returns"
-  Then both get a slug and a position he can change by dragging
+  Then both get a slug and a position he can change by dragging or with Move up and Move down buttons (NFR A11Y-06)
 
 Scenario Outline: Section visibility
   Given section "Returns" has visibility <visibility>
@@ -2038,7 +2213,7 @@ Scenario: Provider failure
   Then the agent sees a retry option and the ticket is unchanged
 ```
 
-**Rules:** prompt templates are versioned files in the repo; no API key ever reaches the browser.
+**Rules:** prompt templates are versioned files in the repo; no API key ever reaches the browser; the monthly limit defaults to 2,000,000 tokens, which is also the platform cap set in configuration: admins with ai.configure can lower it but never raise it above the cap.
 
 #### AI-02 Get a first draft of my reply
 
@@ -2250,7 +2425,7 @@ Scenario: Slack is disconnected
 
 #### PRV-01 Give a customer a copy of their data
 
-**As** Marco, an admin with privacy.manage, **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, AI-01, PRV-04
+**As** Marco, an admin (all admins hold privacy.manage in the MVP), **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, AI-01, PRV-04
 
 ```gherkin
 Scenario: Export
@@ -2261,7 +2436,7 @@ Scenario: Internal notes are excluded
   Then agents' internal notes are not in the export
 
 Scenario: Permission
-  When an admin without privacy.manage tries to export
+  When an agent tries to export
   Then the API returns 403
 
 Scenario: Recorded
@@ -2270,7 +2445,7 @@ Scenario: Recorded
 
 #### PRV-02 Erase a customer on request
 
-**As** Marco, an admin with privacy.manage, **I want** to erase a person's personal data while keeping our ticket statistics, **so that** we honour deletion requests without breaking reports. Phase P6 · Size L (split PRV-02a erasure job, PRV-02b search and AI log cleanup) · Depends on: PRV-01
+**As** Marco, an admin, **I want** to erase a person's personal data while keeping our ticket statistics, **so that** we honour deletion requests without breaking reports. Phase P6 · Size L (split PRV-02a erasure job, PRV-02b search and AI log cleanup) · Depends on: PRV-01
 
 ```gherkin
 Scenario: Confirm erasure
@@ -2286,6 +2461,13 @@ Scenario: Tickets keep their statistics
 Scenario: Internal notes need review
   Given an internal note mentions Tom by name
   Then it is flagged for manual review
+
+Scenario: Review flagged notes
+  Given 3 internal notes were flagged after an erasure
+  When Marco opens Privacy > Needs review
+  Then he sees each note with its ticket and can edit the note or mark it reviewed
+  And each action is written to the audit log
+  And the list is empty once every note is reviewed
 
 Scenario: Audit without personal data
   Then the audit log records who erased, when, and counts of records affected, with no erased data
@@ -2388,7 +2570,8 @@ Scenario: Speed
 
 Scenario: Agents
   When Aisha opens reporting
-  Then she sees only her own figures
+  Then she sees her own figures and the figures of the groups she belongs to, as the permissions matrix says
+  And she cannot see another agent's individual row
 ```
 
 #### RPT-02 Export tickets to a spreadsheet
@@ -2563,6 +2746,8 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `ticket.comment.internal` / read internal notes | No | Scoped | All | All |
 | `ticket.bulk_update` | No | Scoped | All | All |
 | `ticket.export_csv` | No | No | Yes | Yes |
+| `email.suspended.manage` (view, recover, delete suspended email) | No | No | Yes | Yes |
+| `user.reset_2fa` | No | No | Agents only | Yes |
 | `chat.accept` / `chat.transfer` | No | Yes | Yes | Yes |
 | `user.read` (end users) | Self | Yes | Yes | Yes |
 | `user.create_end_user` / edit end user | Self (profile only) | Yes | Yes | Yes |
@@ -2631,6 +2816,7 @@ Targets assume the Mac mini M4 host with a seeded tenant of 100k tickets, 1M com
 - A11Y-03 New chat messages announced via an ARIA live region (polite); typing indicators not announced.
 - A11Y-04 Colour contrast 4.5:1 for text; status and SLA badges never rely on colour alone (icon plus text).
 - A11Y-05 axe-core checks in Playwright for every page in CI; zero serious or critical violations to merge.
+- A11Y-06 Every drag-and-drop interaction (form layout, rule order, knowledge base structure) also works with Move up and Move down buttons that a single pointer or the keyboard can use (WCAG 2.2 SC 2.5.7).
 
 ### Audit and observability (NFR-OBS)
 
@@ -2675,7 +2861,7 @@ Every metric is computed from `ticket_event`, `ticket_metrics` and `ticket_sla_t
 | Deflections | Web form sessions where a suggested article was opened and no ticket was submitted within 30 minutes | n/a |
 | Failed searches | Help centre searches with zero results, top 20 terms | n/a |
 | AI draft acceptance | Sent comments with `ai_assisted` / drafts generated; and median edit distance | n/a |
-| Agent activity | Public replies, solved tickets and median first reply per agent (visible to admins; agents see their own) | Business |
+| Agent activity | Public replies, solved tickets and median first reply per agent (visible to admins; agents see their own row and their groups' totals) | Business |
 
 Product analytics for the team itself (feature usage, funnel from signup to first ticket) is collected first-party in Postgres only, with no third-party trackers, and is anonymised per tenant.
 
@@ -2696,6 +2882,25 @@ Product analytics for the team itself (feature usage, funnel from signup to firs
 | Claude Code agents drift from the spec or over-build | Medium | High | Requirement IDs in every task, orchestrator review against acceptance criteria, usage budgets per phase | Orchestrator |
 | Local LLM quality too low for demos | Medium | Low | Gateway switches to Claude API with a small monthly budget for demos | AI |
 
+### Wireframe review decisions (7 Dec 2026)
+
+Low-fidelity wireframes of all 29 MVP screens were checked against this PRD. Mohsin approved the screens and the fixes below. Scope, phases and the cut order are unchanged.
+
+| Issue | Decision | Where |
+| --- | --- | --- |
+| Portal language versus English-only UI | The portal stays English only. Preferred language drives article locale, AI draft language and the requester-language rule condition | WEB-04 |
+| Agent reporting | Agents see their own figures and their groups' figures, as the permissions matrix says | RPT-01, section 19 |
+| Drag-only reordering fails WCAG 2.2 SC 2.5.7 | Every drag also works with Move up and Move down buttons | A11Y-06, ADM-04, RUL-03, KB-01 |
+| Chat transcript | Sent by email only when the customer asks | J2.6, CHT-07 |
+| AI budget | 2,000,000 tokens is the default and the platform cap; admins can lower it | AI-01 |
+| privacy.manage | Held by every admin in the MVP | PRV-01, PRV-02 |
+| Agent ticket scope | All, My groups, or Assigned to me ("their organisation" removed) | IAM-06 |
+| Bulk edit versus 50-row pages | "Select 50 more matching" reaches the 100 limit | TKT-06 |
+| Access mode only covered email | Also governs portal sign-up, the web form and chat | TEN-05 |
+| Inconsistent copy and end reasons | One file-type message; "visitor left" for both CHT-07 and CHT-10 | CHT-06, CHT-10 |
+| Missing stories | Added TEN-06 getting-started checklist, WEB-05 portal account, WS-08 customer and organisation pages | sections 5 to 7 |
+| Missing scenarios | 2FA reset and recovery-code regeneration, role-change sessions, submit as status and agent-created tickets, Needs review after erasure, suspended-mail permission, portal status mapping, declining a chat offer | IAM-02, IAM-07, TKT-01, PRV-02, EML-04, WEB-03, CHT-04 |
+
 ### Open questions
 
 - [ ] Product name and domain (needed for email sender domain, Apple Sign in and the tunnel hostname). Recommendation: decide before week 2.
@@ -2706,6 +2911,11 @@ Product analytics for the team itself (feature usage, funnel from signup to firs
 - [ ] Which EU cloud at gate G4 (Render or Fly.io) and whether to keep Cloudflare in front.
 - [ ] Seeded intent list for AI triage: use the generic 10 or tailor to ecommerce and SaaS demo tenants.
 - [ ] Whether agents may edit KB by default (current: yes, admins can revoke).
+- [ ] Bot check on the web form. Recommendation: Cloudflare Turnstile, as Cloudflare is already a sub-processor; confirm its cookie use at G4.
+- [ ] Owner transfer and workspace delete (in the permissions matrix, no story yet). Recommendation: V1, with a manual operations runbook until then.
+- [ ] Dead-letter queue page (OPS-03). Recommendation: a platform-operator page behind Cloudflare Access, never in tenant admin; tenant admins see only their own rule errors and webhook failures (OBS-04).
+- [ ] Ticket delete and spam clean-up for agents. Recommendation: a bulk "mark as spam" (solve, tag spam, block sender) in V1; ticket delete stays out of the MVP.
+- [ ] Help centre cookies. Recommendation: cookie-free like the widget; count article votes per day with a salted hash of IP and user agent (PRIV-01).
 
 ## Appendix A. User story and acceptance criteria standard
 
