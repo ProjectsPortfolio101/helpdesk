@@ -21,13 +21,24 @@
       "Bash(gh pr comment*)",
       "Bash(gh pr checks*)",
       "Bash(gh pr diff*)",
-      "Bash(docker compose*)"
+      "Bash(docker compose*)",
+      "Bash(gh issue list*)",
+      "Bash(gh issue view*)",
+      "Bash(gh issue create*)",
+      "Bash(gh issue edit*)",
+      "Bash(gh issue comment*)",
+      "Bash(gh label list*)",
+      "Bash(gh project view*)",
+      "Bash(gh project field-list*)",
+      "Bash(gh project item-list*)",
+      "Bash(scripts/board.sh*)"
     ],
     "ask": [
       "Bash(scripts/merge-gate.sh*)",
       "Bash(gh pr ready*)",
       "WebFetch",
-      "WebSearch"
+      "WebSearch",
+      "Bash(gh issue close*)"
     ],
     "deny": [
       "Read(./.env)",
@@ -48,22 +59,45 @@
       "Bash(git push -f*)",
       "Bash(gh pr merge*)",
       "Bash(gh repo edit*)",
-      "Bash(git config*)"
+      "Bash(git config*)",
+      "Bash(gh issue delete*)",
+      "Bash(gh issue transfer*)",
+      "Bash(gh label delete*)",
+      "Bash(gh label edit*)",
+      "Bash(gh project delete*)",
+      "Bash(gh project close*)",
+      "Bash(gh project field-delete*)",
+      "Bash(gh project item-delete*)"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-bash.sh" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-bash.sh"
+          }
+        ]
       },
       {
         "matcher": "Read|Edit|Write",
-        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-files.sh" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-files.sh"
+          }
+        ]
       },
       {
         "matcher": "Agent",
-        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/budget-gate.sh" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/budget-gate.sh"
+          }
+        ]
       }
     ]
   }

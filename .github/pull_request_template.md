@@ -1,5 +1,7 @@
 <!-- Title: <ID>: <story title> · Branch: story/<ID>-<slug> -->
 
+Closes #<issue>
+
 ## Story
 
 <ID> <title> · story file: `docs/stories/<ID>.md` · owner agent: <name>

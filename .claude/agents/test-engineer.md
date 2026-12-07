@@ -28,7 +28,8 @@ the Test mapping line). Nothing under `src/` except test files.
 ## Mode 1: write failing tests (before implementation)
 
 1. `git fetch && git checkout -b story/<ID>-<slug> origin/main`. Save the story file you were given
-   as `docs/stories/<ID>.md` and commit it (`<ID>: story`).
+   (the story issue's body) as `docs/stories/<ID>.md`, with a first line
+   `Issue: #<issue>`, and commit it (`<ID>: story`). Never edit, close or comment on the issue.
 2. For every scenario in the story write one test, named with the scenario title and tagged `@<ID>`.
    Pick the lowest level that proves the behaviour: unit for pure rules, integration (Vitest +
    Testcontainers Postgres) for API and RLS, Playwright for user journeys and accessibility.

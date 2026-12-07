@@ -17,6 +17,13 @@ id=$(j .headRefName | sed -E 's#^story/([A-Z]+-[0-9]+[a-z]?)-.*#\1#')
 [ "$(j .isDraft)" = "false" ] || fail "PR is still a draft"
 [ "$(j .mergeable)" = "MERGEABLE" ] || fail "PR is not mergeable (conflicts or blocked)"
 
+# Story issue: the body must close the story's open issue, so the board moves it to Done
+issue=$(j .body | grep -Eio '(close[sd]?|fix(e[sd])?|resolve[sd]?)[[:space:]]+#[0-9]+' | head -1 | grep -Eo '[0-9]+' || true)
+[ -n "$issue" ] || fail "PR body has no 'Closes #<issue>' for the story issue"
+ijson=$(gh issue view "$issue" --json state,title) || fail "issue #$issue not found"
+[ "$(printf '%s' "$ijson" | jq -r .state)" = "OPEN" ] || fail "issue #$issue is not open"
+[[ "$(printf '%s' "$ijson" | jq -r .title)" == "$id:"* ]] || fail "issue #$issue title does not start with '$id:'"
+
 # CI: every check completed successfully
 bad=$(j '[.statusCheckRollup[] | select((.conclusion // .state) != "SUCCESS" and (.conclusion // .state) != "SKIPPED" and (.conclusion // .state) != "NEUTRAL")] | length')
 [ "$bad" = "0" ] || fail "$bad CI check(s) not green"
@@ -40,5 +47,5 @@ if j '.labels[].name' | grep -qx security; then
   [ "$approved" = "APPROVED" ] || fail "security PR needs Mohsin's approval (gate G2)"
 fi
 
-echo "MERGE GATE: YES for #$pr ($id). Merging."
+echo "MERGE GATE: YES for #$pr ($id, closes #$issue). Merging."
 gh pr merge "$pr" --squash --delete-branch
