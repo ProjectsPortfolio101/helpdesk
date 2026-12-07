@@ -16,7 +16,8 @@ cd "${CLAUDE_PROJECT_DIR:-.}"
 B=.claude/budget.json
 P=docs/phase.json
 PROM=${PROMETHEUS_URL:-http://localhost:9090}
-METRIC=${BUDGET_METRIC:-claude_code_cost_usage_USD_total}
+# With prometheus as the only exporter, Claude Code drops the USD unit from the name.
+METRIC=${BUDGET_METRIC:-claude_code_cost_usage_total}
 agent=$(printf '%s' "$input" | jq -r '.tool_input.subagent_type // "unknown"')
 
 decide() {
@@ -43,6 +44,10 @@ q() {
 if ! spent=$(q "sum(increase(${METRIC}[${window}s]))"); then
   decide deny "Budget gate cannot reach Prometheus at $PROM. Run 'docker compose up -d prometheus' or ask Mohsin."
 fi
+# No series at all means telemetry is off, and a budget of "0 spent" would be a lie. Fail closed.
+series=$(curl -fsS --max-time 5 --get "$PROM/api/v1/query" --data-urlencode "query=count(${METRIC})" \
+  | jq -r '.data.result | length') || series=0
+[ "$series" = "0" ] && decide deny "No ${METRIC} in Prometheus, so spend cannot be measured. Telemetry must be on in ~/.claude/settings.json (README step 7) and the claude-code target UP at $PROM/targets."
 pct=$(awk -v s="$spent" -v l="$limit" 'BEGIN{printf "%d", (s/l)*100}')
 
 if [ "$agent" = "architect" ]; then

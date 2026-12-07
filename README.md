@@ -49,9 +49,23 @@ The repo is `ProjectsPortfolio101/helpdesk` (public). The bootstrap commit is al
 6. **Clone and sign in as the bot:**
    `gh auth login` (as the bot), `gh repo clone ProjectsPortfolio101/helpdesk`, `cd helpdesk`,
    `chmod +x .claude/hooks/*.sh scripts/*.sh`.
-7. **Budget telemetry:** `docker compose -f infra/observability/docker-compose.yml up -d`.
-   Prometheus is on <http://localhost:9090>, Grafana on <http://localhost:3001>.
-   Check that `.claude/budget.json` has the amounts you want.
+7. **Budget telemetry.** Claude Code ignores telemetry settings in a repo's `.claude/settings.json`,
+   so turn it on for your user on the Mac mini. Create or edit `~/.claude/settings.json` so it has:
+   ```json
+   {
+     "env": {
+       "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+       "OTEL_METRICS_EXPORTER": "prometheus",
+       "OTEL_LOG_TOOL_DETAILS": "1"
+     }
+   }
+   ```
+   (merge the `env` keys in if the file already exists). Then start Prometheus and Grafana:
+   `docker compose -f infra/observability/docker-compose.yml up -d`.
+   Prometheus is on <http://localhost:9090>, Grafana on <http://localhost:3001>. While a `claude`
+   session runs, the `claude-code` target at <http://localhost:9090/targets> must be **UP**; the budget
+   gate denies every delegation while there is no cost data. Check `.claude/budget.json` has the
+   amounts you want.
 8. **Merge gate:** add `export OWNER_LOGIN=mhussain101` to your shell profile.
 9. **Phone:** install the GitHub app and sign in as yourself (not the bot). On the Mac, run `claude`,
    then `/remote-control`, and connect from the Code tab in the Claude app.
@@ -73,4 +87,4 @@ The repo is `ProjectsPortfolio101/helpdesk` (public). The bootstrap commit is al
 - A hook blocks something you actually want done: do it yourself in a terminal. Agents cannot change
   `.claude/` or `CLAUDE.md`; you can.
 - No cost data in Prometheus: check the metric name at <http://localhost:9090> (search
-  `claude_code_cost`) and set `BUDGET_METRIC` if it differs from `claude_code_cost_usage_USD_total`.
+  `claude_code_cost`) and set `BUDGET_METRIC` if it differs from `claude_code_cost_usage_total`.
