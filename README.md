@@ -69,12 +69,15 @@ The repo is `ProjectsPortfolio101/helpdesk` (public). The bootstrap commit is al
 8. **Merge gate:** add `export OWNER_LOGIN=mhussain101` to your shell profile.
 9. **Phone:** install the GitHub app and sign in as yourself (not the bot). On the Mac, run `claude`,
    then `/remote-control`, and connect from the Code tab in the Claude app.
-10. **Start:** in that session say *"Start P0 step 1."* The project default agent is the orchestrator.
+10. **Project board:** create the "Helpdesk build" board and give the bot the `project` scope, as in
+    `docs/guides/github-projects.md` (about 15 minutes, once).
+11. **Start:** in that session say *"Start P0 step 1."* The project default agent is the orchestrator.
 
 ## Your part during the build
 
 - Review and merge the first PR (INFRA-01, which adds CI) yourself; the merge gate needs CI to exist.
-- Reply "go" to each phase backlog.
+- Reply "go" to each phase backlog (the phase milestone's issues on the board).
+- Check the board's **Needs Mohsin** column; everything waiting on you is there.
 - Approve `security` pull requests on GitHub (gate G2).
 - Sign each gate by adding `docs/gates/<gate>-SIGNED.md` to the planning PR and merging it.
 - Approve delegations when a phase passes 80% of its budget, or raise the budget.

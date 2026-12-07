@@ -100,7 +100,7 @@ The aim: one version of the truth that agents build from, readable on any device
 | PRD, feature map | Claude Docs (this project) | `docs/prd/PRD.md`, `docs/prd/feature-map.md` | Claude app (Docs), GitHub app |
 | Discovery answers, research | This project | `docs/research/` | Claude app, GitHub app |
 | Architecture decisions | Agents write them | `docs/adr/` | GitHub app |
-| Stories, backlog, gates | Orchestrator and you | `docs/stories/`, `docs/backlog/`, `docs/gates/` | GitHub app |
+| Stories, backlog, gates | Orchestrator and you | GitHub Issues and the "Helpdesk build" board; `docs/stories/`, `docs/gates/` | GitHub app |
 | Guides, changelog | docs-writer (and this guide) | `docs/guides/`, `CHANGELOG.md` | GitHub app |
 
 **Rule: the repo copy is the one that counts.** When a Claude Doc changes and you approve it, export it to Markdown and commit it to `docs/` through a small PR (ask me or the orchestrator to do the export). Agents never read Claude Docs directly, so anything not in `docs/` does not exist for the build.
@@ -120,7 +120,7 @@ docs/
 ├── adr/                    # 0001-tenancy-rls.md, 0002-event-log.md, ...
 ├── architecture/           # diagrams (Mermaid in Markdown so they render on GitHub)
 ├── stories/                # TEMPLATE.md + one file per story
-├── backlog/                # P0.md ... P6.md
+├── backlog/                # README pointing to the GitHub board and milestones
 ├── gates/                  # G0-G4 checklists and your -SIGNED files
 ├── guides/                 # this guide, tenant setup, admin guide
 ├── ops/                    # runbooks: backup, restore, tunnel, cloud move

@@ -11,7 +11,7 @@ sub-agents (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`), and only the orchestrator
 
 | Agent | Model | Effort | Purpose | Writes to | Done when |
 | --- | --- | --- | --- | --- | --- |
-| orchestrator | Opus 5.5 | high | Backlog, just-in-time story refinement, delegation, budgets, gates, merging | `docs/backlog`, `docs/phase.json`, gate checklists | Story merged through the merge gate; phase gate prepared |
+| orchestrator | Opus 5.5 | high | Backlog, just-in-time story refinement, delegation, budgets, gates, merging | GitHub Issues and board, `docs/phase.json`, gate checklists | Story merged through the merge gate; phase gate prepared |
 | architect | Fable 5.2 | high | P0 architecture, ADRs, escalations after two failed attempts | `docs/adr`, `docs/architecture`; schema and OpenAPI in P0 only | ADR written; G0 checklist ready |
 | backend-dev | Sonnet 5.5 | medium | API, domain, schema and migrations, rules, email, workers | `apps/api`, `apps/worker`, `packages/{domain,db,rules,email,api-spec}` | `@ID` tests pass; `pnpm verify` green; draft PR |
 | realtime-dev | Opus 5.5 | high | Socket.IO rooms, ordering, idempotency, presence, routing, reconnection | `packages/realtime`, `apps/api/src/realtime`, socket clients | As above, plus reconnect, multi-instance and latency checks |
@@ -21,7 +21,7 @@ sub-agents (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`), and only the orchestrator
 | security-reviewer | Opus 5.5 | high | ASVS L2 and GDPR review of sensitive PRs (read-only) | PR comments only | Verdict posted; no open critical or high finding |
 | code-reviewer | Sonnet 5.5 | medium | Correctness against the story, lanes, test quality, design (read-only) | PR comments only | Verdict posted |
 | devops-engineer | Sonnet 5.5 | medium | Docker, CI, pre-commit, tunnel, observability, backups, later the cloud move | `infra`, compose, workflows, `scripts` | Works from a clean clone; documented |
-| docs-writer | Haiku 5.5 | low | Changelog, story status, guides | `CHANGELOG.md`, `docs/guides`, backlog status | Entries match merged PRs |
+| docs-writer | Haiku 5.5 | low | Changelog, guides | `CHANGELOG.md`, `docs/guides` | Entries match merged PRs |
 
 ### Why these models
 
@@ -98,11 +98,12 @@ one `current_phase` and finishes it before starting the next.
 5. Orchestrator marks it ready. code-reviewer and test-engineer review; security-reviewer if needed.
 6. Up to 3 fix rounds.
 7. Mohsin approves on GitHub if the PR is `security`.
-8. `scripts/merge-gate.sh` squash-merges. docs-writer updates the changelog and backlog.
+8. `scripts/merge-gate.sh` squash-merges; `Closes #<issue>` closes the story issue and the board
+   moves it to Done. docs-writer updates the changelog.
 
 ## 5. Your sign-offs
 
-You approve: the phase backlog (reply "go"), every `security` PR on GitHub (G2), each phase gate
+You approve: the phase backlog (the milestone's issues; reply "go"), every `security` PR on GitHub (G2), each phase gate
 by committing `<gate>-SIGNED.md` and merging the planning PR (G0, G1), the MVP (G3), and the cloud
 move (G4). You also answer any question the orchestrator escalates and approve delegations once a
 phase passes 80% of its budget.

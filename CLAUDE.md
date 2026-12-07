@@ -40,8 +40,9 @@ TypeScript strict everywhere, pnpm workspaces + Turborepo, Node 22 LTS. Runnable
 | `packages/typescript-config`, `packages/eslint-config` | Shared tooling config | devops-engineer |
 | `infra/`, `docker-compose*.yml`, `.github/workflows/` | Docker, CI, Cloudflare Tunnel, observability | devops-engineer |
 | `docs/adr/`, `docs/architecture/` | Decisions and diagrams | architect |
-| `docs/backlog/`, `docs/phase.json`, `docs/gates/<gate>.md` | Planning (on `plan/<phase>`) | orchestrator |
-| `docs/stories/<ID>.md` | Story file, committed on the story branch | test-engineer |
+| GitHub Issues, milestones, the "Helpdesk build" board | The backlog: one issue per story | orchestrator |
+| `docs/backlog/README.md`, `docs/phase.json`, `docs/gates/<gate>.md` | Planning (on `plan/<phase>`) | orchestrator |
+| `docs/stories/<ID>.md` | Story file (copy of the issue body), committed on the story branch | test-engineer |
 | `docs/guides/`, `docs/ops/`, `CHANGELOG.md` | Guides and release notes | docs-writer |
 | `docs/prd/`, `docs/research/` | Approved PRD and research, exported from Claude Docs | Mohsin |
 
@@ -101,9 +102,15 @@ pnpm eval                                 # AI evaluation set (ai-engineer)
 
 ## How work flows
 
-The orchestrator works on `plan/<phase>` (backlog, phase tracking, gate checklists) and is the only
-agent that merges, through `scripts/merge-gate.sh`. For each story: orchestrator refines it against
-the Definition of Ready → test-engineer creates `story/<ID>-<slug>` from `origin/main`, commits the
+The backlog is GitHub Issues: one issue per story, titled `<ID>: <story title>`, in the phase's
+milestone, labelled `story`, `epic:<CODE>`, `agent:<owner>` (plus `security`, `blocked`,
+`needs-mohsin` when they apply), and tracked on the "Helpdesk build" project board. Only the
+orchestrator creates or edits issues and moves board cards; other agents read the story they are
+handed and never close, edit or delete issues. Guide: `docs/guides/github-projects.md`.
+
+The orchestrator works on `plan/<phase>` (phase tracking, gate checklists) and is the only
+agent that merges, through `scripts/merge-gate.sh`. For each story: orchestrator refines its issue
+against the Definition of Ready → test-engineer creates `story/<ID>-<slug>` from `origin/main`, commits the
 story to `docs/stories/<ID>.md` and failing tests → the owning dev agent implements until they pass
 and opens a PR → code-reviewer and test-engineer verify every scenario → security-reviewer if rule 5
 applies → Mohsin approves `security` PRs on GitHub (G2) → orchestrator merges. Mohsin merges each
@@ -111,6 +118,7 @@ applies → Mohsin approves `security` PRs on GitHub (G2) → orchestrator merge
 
 ## Pull requests
 
-Use `.github/pull_request_template.md`. Title `<ID>: <story title>`. The body maps every scenario to
+Use `.github/pull_request_template.md`. Title `<ID>: <story title>`. The body starts with
+`Closes #<issue>` for the story's issue (the merge gate checks it), maps every scenario to
 its test file and test name, lists files changed outside the agent's lane (should be none), and
 states whether the security rule applies.

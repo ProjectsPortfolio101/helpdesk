@@ -31,6 +31,10 @@ fi
 # 4. Repository settings and branch protection belong to Mohsin
 has 'branches/[^[:space:]]+/protection|gh[[:space:]]+repo[[:space:]]+(edit|delete)|gh[[:space:]]+secret' && block "repository settings and secrets are Mohsin's"
 
+# 4b. The backlog: issues, labels, milestones and the board are never deleted or restructured
+has 'gh[[:space:]]+issue[[:space:]]+(delete|transfer)|gh[[:space:]]+label[[:space:]]+(delete|edit)|gh[[:space:]]+project[[:space:]]+(delete|close|field-delete|item-delete|unlink)' && block "deleting or restructuring issues, labels or the board is Mohsin's"
+has 'gh[[:space:]]+api[^|;&]*(-X|--method)[[:space:]]*DELETE[^|;&]*/(issues|labels|milestones)' && block "deleting issues, labels or milestones is Mohsin's"
+
 # 5. Secrets
 has '(cat|less|more|head|tail|grep|rg|sed|awk|cp|scp|base64|xxd|source)[^|;&]*\.env([[:space:]]|$|\.(local|production|development|prod|dev))' && block "reading .env files is not allowed"
 has '(^|[;&|[:space:]])(printenv|env)([[:space:]]*$|[[:space:]]*[|;&])' && block "printing the environment is not allowed"

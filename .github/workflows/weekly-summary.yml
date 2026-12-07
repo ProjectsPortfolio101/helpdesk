@@ -1,0 +1,95 @@
+# Every Monday: open a "Weekly summary" issue with progress per phase, what merged, what is
+# waiting on Mohsin, and the phase budgets. Spend lives in the Mac mini's Prometheus, which
+# Actions cannot reach, so the orchestrator adds the spend as a comment at its next session.
+name: weekly-summary
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/phase.json
+            .claude/budget.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/github-script@v8
+        env:
+          OWNER_LOGIN: mhussain101
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const phase = JSON.parse(fs.readFileSync('docs/phase.json', 'utf8'));
+            const budget = JSON.parse(fs.readFileSync('.claude/budget.json', 'utf8'));
+            const today = new Date().toISOString().slice(0, 10);
+            const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+            const link = (i) => `- #${i.number} ${i.title}`;
+            const search = async (q) => (await github.paginate(github.rest.search.issuesAndPullRequests,
+              { q: `repo:${owner}/${repo} ${q}`, per_page: 100 }));
+
+            const milestones = await github.paginate(github.rest.issues.listMilestones,
+              { owner, repo, state: 'all', sort: 'due_on', per_page: 100 });
+            const rows = milestones.map((m) => {
+              const total = m.open_issues + m.closed_issues;
+              const pct = total ? Math.round((100 * m.closed_issues) / total) : 0;
+              const code = m.title.split(' ')[0];
+              const b = budget.phases?.[code]?.budget_usd;
+              const due = m.due_on ? m.due_on.slice(0, 10) : '';
+              const cur = code === phase.current_phase ? ' **(current)**' : '';
+              return `| ${m.title}${cur} | ${m.closed_issues} of ${total} (${pct}%) | ${due} | ${b != null ? '$' + b : ''} |`;
+            });
+
+            const merged = await search(`is:pr is:merged merged:>=${since}`);
+            const needsMohsin = await search('is:open label:needs-mohsin');
+            const blocked = await search('is:issue is:open label:blocked');
+            const securityPrs = await search('is:pr is:open label:security');
+            const inProgress = await search('is:pr is:open -is:draft');
+
+            const section = (title, items, empty) =>
+              `### ${title}\n\n${items.length ? items.map(link).join('\n') : empty}\n`;
+
+            const body = [
+              `Weekly summary for the week to ${today}. Current phase: **${phase.current_phase}**` +
+                (phase.started_at?.[phase.current_phase] ? `, started ${phase.started_at[phase.current_phase].slice(0, 10)}.` : ', not started yet.'),
+              '',
+              '### Phases',
+              '',
+              '| Milestone | Stories done | Due | Budget |',
+              '| --- | --- | --- | --- |',
+              ...rows,
+              '',
+              section('Waiting on Mohsin', needsMohsin, 'Nothing.'),
+              section('Security PRs open (gate G2)', securityPrs, 'None.'),
+              section('Blocked', blocked, 'None.'),
+              section('PRs in review', inProgress, 'None.'),
+              section(`Merged since ${since}`, merged, 'Nothing merged.'),
+              '### Spend',
+              '',
+              `Budget for ${phase.current_phase}: $${budget.phases?.[phase.current_phase]?.budget_usd ?? '?'}; Fable cap $${budget.fable_cap_usd}.`,
+              'Spend is measured on the Mac mini, so the orchestrator adds it below as a comment at its next session.',
+            ].join('\n');
+
+            const previous = await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, labels: 'weekly-summary', state: 'open', per_page: 100 });
+            const created = await github.rest.issues.create({
+              owner, repo, title: `Weekly summary ${today}`, body,
+              labels: ['weekly-summary'], assignees: [process.env.OWNER_LOGIN],
+            });
+            for (const p of previous) {
+              await github.rest.issues.update({ owner, repo, issue_number: p.number, state: 'closed', state_reason: 'completed' });
+            }
+            core.info(`Created #${created.data.number}`);

@@ -19,14 +19,14 @@ You write clear, plain-English documentation in British English.
 
 ## Files you may change
 
-`CHANGELOG.md`, `docs/guides/**`, `docs/ops/**` (wording only), and the Status column of
-`docs/backlog/<phase>.md`. You work on the orchestrator's `plan/<phase>` branch. Never code, tests, ADRs, gates or `.claude/**`.
+`CHANGELOG.md`, `docs/guides/**` and `docs/ops/**` (wording only). You work on the orchestrator's `plan/<phase>` branch. Never code, tests, ADRs, gates or `.claude/**`.
 
 ## Tasks
 
 - **Changelog:** one entry per merged story under the current phase: `<ID> <title>` and one sentence
   on what a user can now do. Record any cut feature under "Cut" with the PRD cut-order number.
-- **Story status:** set the story's Status in `docs/backlog/<phase>.md` to `Done (PR #<n>, <date>)`.
+- **Story status** is tracked on GitHub (the issue closes and the board moves it to Done when the
+  PR merges). Do not track it in files.
 - **Guides:** keep `docs/guides/tenant-setup.md` (including the widget no-cookie note from PRV-05)
   and `docs/guides/admin.md` current with merged features.
 
