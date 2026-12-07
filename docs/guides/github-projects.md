@@ -103,10 +103,22 @@ Then, after the first story issue exists, test: `scripts/board.sh <issue-number>
 ### 7. After this PR merges
 
 1. **Actions** tab → `weekly-summary` → **Run workflow** once to see the issue it makes.
-2. **Settings → Advanced Security**: leave CodeQL **default setup** off (the `codeql` workflow is the
-   advanced setup). Keep Dependabot alerts, secret scanning and push protection on.
-3. **Settings → Rules → main**: add `gitleaks` as a required status check now; add `verify` when
-   INFRA-01 lands.
+2. **Security settings** (repo **Settings**, left sidebar under *Security*, **Advanced Security**):
+   - **Dependabot alerts**: Enabled.
+   - **Dependabot security updates**: Enabled (opens a PR when a dependency has a known
+     vulnerability).
+   - **Secret Protection**: secret scanning and **Push protection** both Enabled.
+   - **Code scanning → CodeQL analysis**: leave it **not set up**. Do not click "Set up → Default":
+     the `codeql` workflow in this repo is the advanced setup, and default setup would replace it.
+3. **Make `gitleaks` a required check** (repo **Settings**, left sidebar under *Code and
+   automation*, **Rules → Rulesets**):
+   1. Click the ruleset named **main**.
+   2. Scroll to **Rules** (under "Branch rules") and tick **Require status checks to pass**.
+   3. Click **+ Add checks**, type `gitleaks`, and pick the one from **GitHub Actions**.
+   4. Leave "Require branches to be up to date before merging" unticked.
+   5. Click **Save changes** at the bottom.
+   When INFRA-01 lands, repeat steps 1 to 5 for `verify`. The check only appears in the search
+   once it has run at least once, which `gitleaks` already has.
 4. Restart the orchestrator session on the Mac (`git pull` on `main` first) so it reads the new
    instructions.
 
