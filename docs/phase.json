@@ -1,0 +1,13 @@
+{
+  "_note": "Orchestrator updates this at phase start (current_phase, started_at UTC). Budget amounts live in .claude/budget.json and only Mohsin changes them.",
+  "current_phase": "P0",
+  "started_at": {
+    "P0": null,
+    "P1": null,
+    "P2": null,
+    "P3": null,
+    "P4": null,
+    "P5": null,
+    "P6": null
+  }
+}

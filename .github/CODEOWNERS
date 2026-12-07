@@ -1,0 +1,21 @@
+# Gate G2: changes to these paths need Mohsin's approval before merge.
+# Enable "Require review from Code Owners" in the main branch protection rule.
+# Owner: @mhussain101 (org admin of ProjectsPortfolio101). The bot account must never be listed here.
+
+/CLAUDE.md                          @mhussain101
+/.claude/                           @mhussain101
+/.github/                           @mhussain101
+/scripts/merge-gate.sh              @mhussain101
+/docs/gates/                        @mhussain101
+
+/packages/db/                       @mhussain101
+/apps/api/src/auth/                 @mhussain101
+/apps/api/src/realtime/             @mhussain101
+/apps/api/src/routes/uploads/       @mhussain101
+/apps/api/src/routes/webhooks/      @mhussain101
+/apps/api/src/routes/privacy/       @mhussain101
+/apps/worker/src/jobs/webhooks/     @mhussain101
+/apps/worker/src/jobs/privacy/      @mhussain101
+/packages/realtime/                 @mhussain101
+/packages/email/                    @mhussain101
+/packages/ai/                       @mhussain101

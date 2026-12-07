@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# PreToolUse hook (Agent). Compares this phase's Claude Code spend with .claude/budget.json
+# (amounts, Mohsin only) using the phase and start time in docs/phase.json (orchestrator).
+#   under 80%    -> allow
+#   80% to 100%  -> ask Mohsin to approve the delegation
+#   100% or more -> deny
+# Architect (Fable) delegations also check the separate Fable cap.
+# Spend comes from Claude Code's OpenTelemetry metric scraped by the local Prometheus.
+# It is API-equivalent USD; on a subscription it is a proxy for usage limits, not a bill.
+# Fails closed if Prometheus is unreachable. Mohsin can run `BUDGET_GATE=off claude` to bypass.
+set -euo pipefail
+input=$(cat)
+[ "${BUDGET_GATE:-on}" = "off" ] && exit 0
+cd "${CLAUDE_PROJECT_DIR:-.}"
+
+B=.claude/budget.json
+P=docs/phase.json
+PROM=${PROMETHEUS_URL:-http://localhost:9090}
+METRIC=${BUDGET_METRIC:-claude_code_cost_usage_USD_total}
+agent=$(printf '%s' "$input" | jq -r '.tool_input.subagent_type // "unknown"')
+
+decide() {
+  jq -n --arg d "$1" --arg r "$2" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'
+  exit 0
+}
+
+phase=$(jq -r '.current_phase' "$P")
+start=$(jq -r --arg p "$phase" '.started_at[$p]' "$P")
+limit=$(jq -r --arg p "$phase" '.phases[$p].budget_usd' "$B")
+fable_limit=$(jq -r '.fable_cap_usd' "$B")
+[ "$start" = "null" ] && decide deny "Phase $phase has no started_at in $P. Orchestrator: record the phase start first."
+
+now=$(date -u +%s)
+start_s=$(date -u -j -f "%Y-%m-%dT%H:%M:%SZ" "$start" +%s 2>/dev/null || date -u -d "$start" +%s)
+window=$(( now - start_s )); [ "$window" -lt 60 ] && window=60
+
+q() {
+  curl -fsS --max-time 5 --get "$PROM/api/v1/query" --data-urlencode "query=$1" \
+    | jq -r '.data.result[0].value[1] // "0"'
+}
+
+if ! spent=$(q "sum(increase(${METRIC}[${window}s]))"); then
+  decide deny "Budget gate cannot reach Prometheus at $PROM. Run 'docker compose up -d prometheus' or ask Mohsin."
+fi
+pct=$(awk -v s="$spent" -v l="$limit" 'BEGIN{printf "%d", (s/l)*100}')
+
+if [ "$agent" = "architect" ]; then
+  fable=$(q "sum(increase(${METRIC}{model=~\"claude-fable.*\"}[120d]))") || fable=0
+  if awk -v s="$fable" -v l="$fable_limit" 'BEGIN{exit !(s>=l)}'; then
+    decide deny "Fable cap reached (\$${fable} of \$${fable_limit}). Ask Mohsin before using the architect again."
+  fi
+fi
+
+[ "$pct" -ge 100 ] && decide deny "Phase $phase budget used: \$${spent} of \$${limit} (${pct}%). Stop and ask Mohsin to raise it in .claude/budget.json."
+[ "$pct" -ge 80 ] && decide ask "Phase $phase is at ${pct}% of budget (\$${spent} of \$${limit}). Approve this delegation to ${agent}?"
+exit 0

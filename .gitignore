@@ -1,0 +1,11 @@
+.plan/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+.turbo/
+.next/
+coverage/
+playwright-report/
