@@ -35,11 +35,14 @@ The repo is `ProjectsPortfolio101/helpdesk` (public). The bootstrap commit is al
 2. **Bot account for the agents.** Create a second GitHub account (for example `portfolio101-bot`),
    invite it to the org, and give it **Write** on `helpdesk` only. GitHub does not let you approve
    your own pull requests, so the agents open PRs as the bot and you approve them (gate G2).
-3. **Ruleset on `main`** (repo Settings, Rules, Rulesets, New branch ruleset): target the default
-   branch; enforcement Active; bypass list: you (`mhussain101`), mode **For pull requests only**;
-   rules: restrict deletions, block force pushes, require a pull request with 1 approval,
-   **require review from Code Owners**, dismiss stale approvals. Add the required status check
-   `verify` once INFRA-02 adds CI in P0.
+3. **Ruleset on `main`** (repo Settings, Rules, Rulesets, New branch ruleset): name `main`;
+   enforcement Active; bypass list: **Organization admin**, mode **For pull requests only**; target
+   the default branch; rules: restrict deletions, block force pushes, require a pull request with
+   **0 required approvals**, **require review from Code Owners**, dismiss stale approvals, allowed
+   merge method **Squash**. Code-owner review means you approve only PRs that touch the G2 paths in
+   `.github/CODEOWNERS`; every other story PR is merged by the orchestrator through
+   `scripts/merge-gate.sh` once CI, code review and QA pass. Add the required status check `verify`
+   once INFRA-02 adds CI in P0.
 4. **Security** (repo Settings, Advanced Security): Dependabot alerts on; secret scanning on with
    **push protection** on.
 5. **Mac mini tools:** `brew install gh jq pnpm`, Docker Desktop, and Claude Code (latest).
