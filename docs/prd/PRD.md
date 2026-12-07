@@ -4,6 +4,8 @@ Dec 6, 2026 · @Mohsin
 
 Revised 7 Dec 2026 after the wireframe review. The decisions are listed in section 20.
 
+Revised again 7 Dec 2026 after an acceptance-criteria audit: every story now covers its success path, failure paths, edge cases, cross-tenant isolation and, for screens, accessibility. New behaviours that the audit had to pin down are listed in section 20.
+
 ## 1. Summary
 
 We are building a multi-tenant helpdesk and live chat product for global SMBs with 2 to 25 agents. The MVP gives a tenant email, web form and live chat channels feeding one ticket queue, the core Zendesk admin model (groups, organisations, custom fields, views, macros, triggers, automations, one SLA policy), a versioned multilingual knowledge base, and AI assist that drafts and summarises but never sends on its own. It ships in 8 to 12 weeks, built by Claude Code agents, and runs free on a Mac mini with demo data until a signed gate moves it to an EU cloud.
@@ -166,6 +168,31 @@ Scenario: Unverified owner is held at verification
   Given I signed up more than 24 hours ago and have not verified my email
   When I log in
   Then I only see the verify-email screen with a resend option
+
+Scenario Outline: Invalid signup details are rejected
+  Given I fill in the signup form with <field> set to "<value>"
+  When I submit the signup form
+  Then I see "<message>" next to that field
+  And no workspace or user is created
+  Examples:
+    | field     | value        | message                                           |
+    | password  | elevenchars  | Use at least 12 characters                        |
+    | subdomain | Acme!        | Use lowercase letters, numbers and hyphens only   |
+    | email     | not-an-email | Enter a valid email address                       |
+    | timezone  | Mars/Base    | Choose a timezone from the list                   |
+
+Scenario: Two signups race for the same subdomain
+  Given two people submit the signup form with subdomain "acme" at the same moment
+  When both requests are processed
+  Then exactly one workspace "acme" exists
+  And the other person sees "Subdomain unavailable" and has no account
+
+Scenario: Signup works with a keyboard and a screen reader
+  Given I use only a keyboard and a screen reader
+  When I submit the signup form with one invalid field
+  Then focus moves to an error summary that links to the invalid field
+  And every field has a visible label and its error is announced
+  And axe reports no serious or critical violations on the page
 ```
 
 **Out of scope:** billing, plan selection, custom domains.
@@ -192,6 +219,28 @@ Scenario: A table without a policy cannot ship
   Given a migration adds a tenant-owned table without a row-level security policy
   When CI runs
   Then the build fails naming the table
+
+Scenario: Missing tenant context fails closed
+  Given a database transaction in which app.tenant_id has not been set
+  When the application role reads or writes any tenant-owned table
+  Then no rows are returned and every insert, update or delete is refused
+
+Scenario: A request cannot write into another tenant
+  Given I am signed in as an admin of tenant B
+  When I send a create or update request that names tenant A's ID or one of tenant A's records
+  Then I receive 404 or 422
+  And no record in tenant A changes
+
+Scenario: Background jobs stay inside their tenant
+  Given a queued job created for tenant A
+  When the worker processes it
+  Then it can read and write only tenant A's rows
+  And a job with no tenant ID is moved to the dead-letter queue without running
+
+Scenario: The application cannot bypass row-level security
+  Given the database roles used by the API and the workers
+  When CI checks their attributes
+  Then neither is a superuser, a table owner or a role with BYPASSRLS
 ```
 
 **Rules:**
@@ -225,6 +274,16 @@ Scenario: The close automation cannot be deleted
   Given the seeded automation "Close 96h after solved"
   When I try to delete it
   Then I see "This automation can be edited but not deleted"
+
+Scenario: Each workspace gets its own copy of the starter pack
+  Given workspaces A and B were both created with the starter pack
+  When an admin of A deactivates "Notify requester of solved request"
+  Then B's copy of that trigger stays active
+
+Scenario: Agents cannot change the starter rules
+  Given I am signed in as an agent
+  When I try to edit or deactivate a seeded trigger or automation
+  Then I receive 403 and the rule is unchanged
 ```
 
 #### TEN-04 Try the product with realistic demo data
@@ -249,6 +308,22 @@ Scenario: Agents cannot load demo data
   Given I am signed in as an agent
   When I request to load demo data
   Then I receive 403
+
+Scenario: Demo data loads only once
+  Given demo data is already loaded
+  When I choose Load demo data again
+  Then I see "Demo data is already loaded"
+  And no records are duplicated
+
+Scenario: Demo data uses synthetic people only
+  When demo data is loaded
+  Then every generated email address ends in "@example.com"
+  And every generated phone number is in the range +44 7700 900000 to +44 7700 900999
+
+Scenario: Removing demo data stays inside my workspace
+  Given workspaces A and B both have demo data loaded
+  When the owner of A chooses Remove demo data
+  Then B's demo data is untouched
 ```
 
 #### TEN-05 Control who can raise tickets
@@ -291,6 +366,18 @@ Scenario: Only the owner and admins change the mode
   Given I am an agent
   When I try to change the access mode
   Then I receive 403
+
+Scenario: Known customers keep access when the mode tightens
+  Given sam@other.com is an existing customer
+  And the access mode has just changed from Open to Closed
+  When Sam emails support
+  Then a ticket is created for Sam
+
+Scenario: Allow and block lists belong to one workspace
+  Given workspace B allowlists other.com
+  And workspace A is Restricted and does not
+  When sam@other.com emails workspace A
+  Then the email is suspended with reason "Not allowed"
 ```
 
 #### TEN-06 Follow a getting-started checklist
@@ -318,6 +405,18 @@ Scenario: Steps for unbuilt channels are hidden
 Scenario: Agents do not see the checklist
   When Aisha opens the admin area
   Then she receives 403
+
+Scenario: Checklist state is not shown by colour alone
+  Given I use a screen reader
+  When I open Admin > Getting started
+  Then each step announces whether it is done or still to do
+  And axe reports no serious or critical violations on the page
+
+Scenario: Checklist reflects only my workspace
+  Given workspace B has connected its support email
+  And workspace A has not
+  When Priya opens workspace A's checklist
+  Then "Connect support email" is not ticked
 ```
 
 **Out of scope:** guided tours, progress emails.
@@ -352,6 +451,33 @@ Scenario: Unknown email does not reveal accounts
   Given no account exists for "ghost@example.com"
   When I request a password reset for it
   Then I see the same confirmation message as for a real account
+
+Scenario: Wrong password gives a generic error
+  Given a verified account for "tom@example.com"
+  When I sign in with a wrong password
+  Then I see "Email or password is incorrect"
+  And the response is the same as for an email with no account
+
+Scenario Outline: Reset links are single-use and short-lived
+  Given a password reset link that <state>
+  When I open it
+  Then I see "This link has expired. Request a new one."
+  And my password is unchanged
+  Examples:
+    | state                        |
+    | was issued 61 minutes ago    |
+    | has already been used        |
+
+Scenario: A session from one workspace does not open another
+  Given I am signed in to workspace "acme"
+  When my session cookie is sent to workspace "globex"
+  Then I am treated as signed out there and see the sign-in page
+
+Scenario: Sign-in works with a keyboard and a screen reader
+  Given I use only a keyboard and a screen reader
+  When I submit the sign-in form with a wrong password
+  Then the error is announced and focus stays on the form
+  And axe reports no serious or critical violations on the page
 ```
 
 #### IAM-02 Protect agent accounts with two-factor authentication
@@ -391,6 +517,16 @@ Scenario: An admin resets a lost second factor
 Scenario: Only the owner can reset an admin's or the owner's second factor
   When Marco tries to reset Priya's two-factor authentication
   Then he receives 403
+
+Scenario: A code cannot be used twice
+  Given I signed in with TOTP code 123456 a moment ago
+  When the same code is entered again within its 30-second window
+  Then it is rejected
+
+Scenario: An admin cannot reset a second factor in another workspace
+  Given Marco is an admin of workspace A
+  When he asks to reset the two-factor authentication of an agent in workspace B
+  Then he receives 404 and nothing changes
 ```
 
 #### IAM-03 Link my Google or Apple account for quicker sign-in
@@ -433,6 +569,27 @@ Scenario: Agents cannot link social accounts
   Given I am an agent
   When I call the link endpoint
   Then I receive 403
+
+Scenario Outline: Linking does not complete
+  Given I am signed in on Security settings
+  When I start Link Google and <problem>
+  Then nothing is linked and I see "<message>"
+  Examples:
+    | problem                                    | message                                  |
+    | enter the wrong password                   | Password is incorrect                    |
+    | cancel at Google                           | Linking was cancelled                    |
+    | return with a state that does not match    | Linking failed. Please try again.        |
+
+Scenario: A provider identity links to one account only
+  Given Jo's account already has this Google identity linked
+  When I try to link the same Google identity to my account
+  Then I see "This Google account is linked to another account"
+  And nothing changes on either account
+
+Scenario: A linked identity signs in to its own workspace only
+  Given my Google identity is linked to my account in workspace "acme"
+  When I choose Sign in with Google on workspace "globex"'s portal
+  Then I see "No account linked. Sign in with email and link it from Security settings."
 ```
 
 **Agent notes:** OIDC with PKCE; store provider subject and email in `identity_link`; on demo tenants only, log returned claims to a dev table so the team can document what each provider shares.
@@ -456,6 +613,22 @@ Scenario: Revoke another session
 Scenario: Cannot see other users' sessions
   When I request sessions for another user ID
   Then I receive 404
+
+Scenario: Sign out of every other device
+  Given I am signed in on a laptop, a phone and a tablet
+  When I choose Sign out of all other sessions on the laptop
+  Then the phone and tablet sessions are revoked
+  And the laptop stays signed in
+
+Scenario: A session ID from another workspace
+  When I ask to revoke a session ID that belongs to another workspace
+  Then I receive 404 and that session continues
+
+Scenario: Session list is usable with a screen reader
+  Given I use a screen reader
+  When I open Sessions
+  Then each revoke control names the device and the current session is marked "This device"
+  And axe reports no serious or critical violations on the page
 ```
 
 #### IAM-05 Give each role exactly the access it needs
@@ -475,6 +648,27 @@ Scenario Outline: Capability checks follow the matrix
     | admin    | rules.manage               | allowed |
     | admin    | tenant.transfer_ownership  | 403     |
     | end user | ticket.comment.internal    | 403     |
+    | owner    | tenant.transfer_ownership  | allowed |
+    | admin    | user.reset_2fa on an admin | 403     |
+    | admin    | tenant.settings retention  | 403     |
+    | agent    | ticket.export_csv          | 403     |
+    | agent    | audit.view                 | 403     |
+    | end user | ticket.read on own ticket  | allowed |
+
+Scenario: Signed-out requests are refused
+  Given I have no session
+  When I call any route other than sign-in, signup, password reset, the public help centre or widget bootstrap
+  Then I receive 401
+
+Scenario: A role does not reach another workspace
+  Given I am an admin of workspace B
+  When I attempt rules.manage on a rule that belongs to workspace A
+  Then I receive 404
+
+Scenario: Deactivated users have no capabilities
+  Given my account was deactivated after I signed in
+  When I make any request with my old session
+  Then I receive 401
 ```
 
 **Rules:**
@@ -508,6 +702,32 @@ Scenario: CC does not leak a ticket
   When ticket 99 is updated
   Then Aisha receives no notification containing its content
   And the assignee sees a warning that a CC is out of scope
+
+Scenario: A ticket leaves my scope while I have it open
+  Given Aisha has ticket 77 open and her scope is My groups
+  And ticket 77 is moved to Escalations
+  When she submits a reply on ticket 77
+  Then she sees "You no longer have access to this ticket" and nothing is saved
+
+Scenario Outline: Scope applies on every path
+  Given Aisha's scope is My groups and ticket 99 is in Escalations
+  When she reaches ticket 99 through <path>
+  Then ticket 99 is not included
+  Examples:
+    | path                          |
+    | a view's ticket count         |
+    | the live queue's updates      |
+    | an attachment download link   |
+    | the REST API                  |
+
+Scenario: Only admins and the owner change an agent's scope
+  Given I am signed in as an agent
+  When I try to change any agent's ticket-access scope
+  Then I receive 403
+
+Scenario: A group from another workspace cannot be used
+  When Marco sets Aisha's group to a group ID that belongs to another workspace
+  Then he sees "Group not found" and her scope is unchanged
 ```
 
 #### IAM-07 Invite and remove agents
@@ -537,6 +757,28 @@ Scenario: Deactivate an agent
   When I deactivate her
   Then all her sessions end at once
   And her tickets keep her as assignee but are flagged in Unassigned in my group
+
+Scenario: An invite link works once
+  Given Aisha has accepted her invite
+  When the same invite link is opened again
+  Then I see "This invite has already been used"
+
+Scenario Outline: Invalid invites are refused
+  When I invite "<email>" as an agent
+  Then I see "<message>" and no invite is sent
+  Examples:
+    | email              | message                       |
+    | aisha@acme.com     | Already in this workspace     |
+    | not-an-email       | Enter a valid email address   |
+
+Scenario: Agents cannot invite or deactivate
+  Given I am signed in as an agent
+  When I try to invite, change the role of or deactivate any user
+  Then I receive 403
+
+Scenario: The owner cannot be deactivated
+  When Marco, an admin, tries to deactivate or demote Priya, the owner
+  Then he receives 403 with "Ownership must be transferred first"
 ```
 
 #### IAM-08 Recognise signed-in shoppers in chat
@@ -560,6 +802,27 @@ Scenario Outline: Bad identity stays anonymous
     | no signature             |
     | an expired timestamp     |
     | a signature for another email |
+
+Scenario: A new identified visitor becomes a customer
+  Given the access mode is Open and "jo@example.com" has never contacted us
+  When the host page identifies Jo with a valid signature and Jo starts a chat
+  Then a customer record for Jo is created and linked to the chat
+
+Scenario: The signing secret belongs to one workspace
+  Given a signature made with workspace B's identity secret
+  When it is used on workspace A's widget
+  Then the visitor is anonymous and no history is shown
+
+Scenario: A new identity on a shared browser hides the previous one
+  Given Tom was identified on this browser and has an open chat
+  When the host page identifies Jo on the same browser
+  Then only Jo's history is shown
+  And Tom's chat is no longer visible in this browser
+
+Scenario: Only admins see or rotate the identity secret
+  Given I am signed in as an agent
+  When I request the widget identity secret
+  Then I receive 403
 ```
 
 ## 6. User stories: tickets and agent workspace
@@ -609,6 +872,24 @@ Scenario: Agent creates a ticket for a customer
   Then a ticket is created with channel "agent" and Tom as requester
   And Tom is emailed the comment
   And a new end user is created first if Tom is unknown and the access mode allows it
+
+Scenario: Status cannot go back to New
+  Given ticket 101 is Open
+  When I try to set its status to New
+  Then I see "A ticket can't return to New" and the status stays Open
+
+Scenario: A stale update is refused
+  Given I loaded ticket 101 at version 3
+  And a colleague has since saved version 4
+  When I submit my change based on version 3
+  Then I receive 412 and see "This ticket changed. Review the latest and try again."
+  And my colleague's change is kept
+
+Scenario: Ticket numbers are counted per workspace
+  Given workspace A has tickets 1 to 100 and workspace B has none
+  When workspace B receives its first ticket
+  Then that ticket is number 1
+  And workspace A's next ticket is number 101
 ```
 
 **Agent notes:** status set new, open, pending, on-hold, solved, closed; store `status_category` now for V1 custom statuses; ticket `number` is sequential per tenant.
@@ -634,6 +915,28 @@ Scenario: Metrics stay in step with events
   Given a solved ticket that the requester reopens
   When the reopen event is written
   Then the ticket's reopen count is updated in the same transaction
+
+Scenario Outline: Every source is labelled
+  Given ticket 101
+  When its priority is changed by <actor>
+  Then the history entry shows source <source>
+  Examples:
+    | actor                         | source                  |
+    | Aisha in the agent app        | agent (Aisha)           |
+    | the macro "Escalate"          | macro "Escalate"        |
+    | the automation "Stalled 24h"  | automation "Stalled 24h"|
+    | an API client                 | api                     |
+    | the platform itself           | system                  |
+
+Scenario: Customers never see internal history
+  Given ticket 101 has an internal note and a priority change
+  When the requester views ticket 101 in the portal or through the API
+  Then they see public comments and the current status only
+
+Scenario: Another workspace's history
+  Given ticket 101 belongs to workspace A
+  When an admin of workspace B requests its history
+  Then they receive 404
 ```
 
 #### TKT-03 Reply publicly or leave private notes
@@ -662,6 +965,16 @@ Scenario: Mentioning someone out of scope
   Given Lee cannot see ticket 101
   When I mention @Lee
   Then I am warned that Lee cannot see this ticket and Lee is not notified
+
+Scenario: An empty reply is refused
+  Given ticket 101
+  When I submit a public reply with no text and no attachment
+  Then I see "Write a reply or attach a file" and nothing is saved
+
+Scenario: Mentions only match people in my workspace
+  Given Sam is an agent in another workspace
+  When I write "@Sam" in an internal note on ticket 101
+  Then no one is suggested or notified
 ```
 
 #### TKT-04 Share files safely
@@ -694,6 +1007,25 @@ Scenario: Another tenant cannot download
   Given an attachment on tenant A's ticket
   When a tenant B user requests its download link
   Then they receive 404
+
+Scenario: Files cannot be downloaded before the scan finishes
+  Given an attachment whose malware scan is still running
+  When an agent opens the ticket
+  Then the file shows "Scanning" with no download link
+
+Scenario: An expired download link stops working
+  Given a download link issued 6 minutes ago
+  When it is opened
+  Then the download is refused and a fresh link is needed
+
+Scenario: File type is checked by content, not by name
+  When I attach an executable renamed to "photo.jpg"
+  Then it is rejected with "This file type is not allowed"
+
+Scenario: Customers download only from their own tickets
+  Given Tom is the requester of ticket 101 but not of ticket 102
+  When Tom requests a download link for an attachment on ticket 102
+  Then he receives 404
 ```
 
 #### TKT-05 Keep everyone copied in
@@ -712,6 +1044,25 @@ Scenario: CC respects access mode
   Given access mode is Closed and jo@acme.com is not a known customer
   When I CC jo@acme.com
   Then jo is not added and the agent sees a note explaining why
+
+Scenario: CCs never receive internal notes
+  Given jo@acme.com is a CC on ticket 101
+  When an agent adds an internal note
+  Then jo receives nothing
+
+Scenario: An agent adds and removes a CC
+  Given ticket 101 has no CCs
+  When I add jo@acme.com as a CC and later remove her
+  Then jo receives public replies only while she is a CC
+  And both changes appear in the ticket history
+
+Scenario Outline: Invalid CCs are not added
+  When I add "<address>" as a CC
+  Then it is not added and I see "<message>"
+  Examples:
+    | address          | message                         |
+    | not-an-email     | Enter a valid email address     |
+    | bad@spam.test    | This address is blocked         |
 ```
 
 #### TKT-06 Update many tickets at once
@@ -739,6 +1090,22 @@ Scenario: Out-of-scope tickets are skipped
   Given 2 of my selected tickets are outside my access scope
   When I apply a bulk update
   Then those 2 are skipped and listed in the result
+
+Scenario: Locked tickets are skipped with a reason
+  Given 1 of my 30 selected tickets is Closed
+  When I set them all to group Escalations
+  Then 29 tickets are updated
+  And the Closed ticket is listed with "Closed tickets can't be changed"
+
+Scenario: IDs from another workspace are not touched
+  Given a bulk update request that includes 2 ticket IDs from another workspace
+  When it is applied
+  Then those 2 are reported as not found and stay unchanged
+
+Scenario: Bulk selection works with a keyboard and a screen reader
+  Given I use only a keyboard and a screen reader
+  When I select 3 tickets in a view
+  Then "3 tickets selected" is announced and the bulk actions are reachable by keyboard
 ```
 
 #### TKT-07 Mark a duplicate request
@@ -757,6 +1124,15 @@ Scenario: Close as duplicate
 Scenario: Cannot point at itself or a closed ticket
   When I mark 102 as a duplicate of 102, or of a Closed ticket
   Then the action is rejected with a reason
+
+Scenario Outline: The original ticket must be one I can reach
+  When I mark 102 as a duplicate of a ticket that <problem>
+  Then I see "Ticket not found" and 102 is unchanged
+  Examples:
+    | problem                          |
+    | does not exist                   |
+    | is outside my access scope       |
+    | belongs to another workspace     |
 ```
 
 **Out of scope:** full merge (V1).
@@ -789,6 +1165,24 @@ Scenario: Results respect my scope
   Given my scope is My groups
   When I search
   Then no ticket outside my groups appears
+
+Scenario: No results
+  When I search "zzzz-no-match"
+  Then I see "No results for zzzz-no-match" and a suggestion to remove filters
+
+Scenario: Malformed operator value
+  When I search "created>yesterday"
+  Then I see "Dates must be written as YYYY-MM-DD" and no search runs
+
+Scenario: Another workspace's records never appear
+  Given workspace B has a ticket containing "refund delayed"
+  When I search "refund delayed" in workspace A
+  Then that ticket is not returned
+
+Scenario: Result counts are announced
+  Given I use a screen reader
+  When a search completes
+  Then the number of results is announced without moving focus
 ```
 
 **Rules:**
@@ -816,6 +1210,27 @@ Scenario: Taken ticket leaves the list
 Scenario: Sorting and paging
   When I sort by any visible column
   Then the list re-orders and pages in 50s
+
+Scenario: The live queue recovers after a lost connection
+  Given I am viewing "Unassigned in my group" and my connection drops for 30 seconds
+  When it comes back
+  Then the list refreshes to the current matching tickets without a page reload
+  And I see "Reconnecting" while the connection is down
+
+Scenario: Updates outside my scope never reach me
+  Given my scope is My groups
+  When a ticket is created in Escalations or in another workspace
+  Then no update about it reaches my browser
+
+Scenario: An empty view says so
+  Given no ticket matches "Unassigned in my group"
+  When I open the view
+  Then I see "No tickets here" instead of an empty table
+
+Scenario: New tickets are announced politely
+  Given I use a screen reader
+  When a matching ticket appears in my list
+  Then "1 new ticket" is announced without moving focus
 ```
 
 #### WS-02 See the whole story on one screen
@@ -832,6 +1247,20 @@ Scenario: Ticket detail
 Scenario: Accessible layout
   When I navigate ticket 101 using only the keyboard and a screen reader
   Then every panel and control is reachable and labelled
+
+Scenario: Requester with no other tickets
+  Given ticket 101 is Tom's first ticket and he has no organisation
+  When I open ticket 101
+  Then the history panel says "No other tickets" and the organisation shows "None"
+
+Scenario: Ticket outside my scope or workspace
+  When I open a ticket ID that is outside my scope or belongs to another workspace
+  Then I see "Ticket not found" and no part of it is shown
+
+Scenario: Internal notes are clearly marked
+  Given ticket 101 has public replies and internal notes
+  When I read the conversation
+  Then each internal note is labelled "Internal note" in text, not by colour alone
 ```
 
 **Rules:**
@@ -858,6 +1287,25 @@ Scenario: Composer remembers my last mode per ticket
 Scenario: Markdown preview
   When I write markdown and choose Preview
   Then I see it rendered as the customer will
+
+Scenario: Customer-only tickets start in public mode
+  Given ticket 101 has never had an internal note from me
+  When I open ticket 101
+  Then the composer starts in public reply mode
+
+Scenario: Switching mode keeps my draft
+  Given I have typed a reply in public mode
+  When I switch to internal note
+  Then my text is kept and nothing is sent
+
+Scenario: Unsafe markdown is not rendered
+  When I preview markdown containing a script tag or a javascript: link
+  Then the preview shows them as plain text and no script runs
+
+Scenario: Mode can be changed from the keyboard
+  Given I use only a keyboard
+  When I switch between public reply and internal note
+  Then the switch is reachable with Tab and operable with Space or Enter
 ```
 
 #### WS-04 Avoid working on the same ticket as a colleague
@@ -876,6 +1324,26 @@ Scenario: Replying warning
   Given Marco is typing a public reply on ticket 101
   When I start a public reply
   Then I see "Marco is replying" with a warning
+
+Scenario: Indicator clears when a colleague leaves
+  Given Marco's avatar shows on ticket 101
+  When Marco closes the ticket or disconnects
+  Then his avatar disappears within 10 seconds
+
+Scenario: Internal notes do not trigger the reply warning
+  Given Marco is typing an internal note on ticket 101
+  When I start a public reply
+  Then I see that Marco is viewing, but no "Marco is replying" warning
+
+Scenario: Presence never crosses workspaces
+  Given an agent in another workspace has their own ticket 101 open
+  When I open ticket 101 in my workspace
+  Then I see no indicator for them
+
+Scenario: Presence is readable without the avatar image
+  Given I use a screen reader
+  When Marco is viewing ticket 101
+  Then "Marco is also viewing" is available as text
 ```
 
 #### WS-05 Control my availability for chats
@@ -902,6 +1370,31 @@ Scenario: Capacity is respected
 Scenario: Only admins change capacity
   When I try to change my own capacity as an agent
   Then I receive 403
+
+Scenario: Going Online resumes routing
+  Given I am Away with 0 active chats
+  When I set myself Online and a chat arrives
+  Then it can be offered to me
+
+Scenario: Going Offline keeps my active chats
+  Given I have 2 active chats
+  When I set myself Offline
+  Then my 2 chats stay with me and no new chats are routed to me
+
+Scenario Outline: Admins set capacity within limits
+  When an admin sets an agent's chat capacity to <value>
+  Then the result is <result>
+  Examples:
+    | value | result                                  |
+    | 1     | saved                                   |
+    | 10    | saved                                   |
+    | 0     | rejected with "Choose 1 to 10 chats"    |
+    | 11    | rejected with "Choose 1 to 10 chats"    |
+
+Scenario: Status control is accessible
+  Given I use a screen reader
+  When I change my status
+  Then the current status is announced as text and not shown by colour alone
 ```
 
 #### WS-06 Get told about what matters
@@ -921,6 +1414,25 @@ Scenario Outline: Notification is delivered
     | I am mentioned    |
     | a chat is routed  |
     | my ticket breaches SLA |
+
+Scenario: Browser notifications denied
+  Given I have blocked browser notifications
+  When a ticket is assigned to me while the tab is hidden
+  Then I still get the in-app notification and no browser prompt appears
+
+Scenario: Notifications I missed while offline
+  Given I was signed out when a ticket was assigned to me
+  When I sign in
+  Then the notification is waiting in my notification list
+
+Scenario: Notifications never cross scope or workspace
+  When a ticket in another workspace, or outside my scope, is updated
+  Then I receive no notification about it
+
+Scenario: Notifications are announced politely
+  Given I use a screen reader
+  When an in-app notification appears
+  Then it is announced through a polite live region without moving focus
 ```
 
 #### WS-07 Sign my emails consistently
@@ -935,6 +1447,21 @@ Scenario: Signature on email replies only
   When I reply publicly to an email ticket
   Then the email ends with my signature then the company signature
   And chat messages and internal notes have no signature
+
+Scenario: No personal signature
+  Given only a company signature exists
+  When I reply publicly to an email ticket
+  Then the email ends with the company signature only
+
+Scenario: Unknown placeholder in a signature
+  When an admin saves a company signature with "{{agent.shoe_size}}"
+  Then they see "Unknown placeholder agent.shoe_size" and it is not saved
+
+Scenario: Only admins edit the company signature
+  Given I am signed in as an agent
+  When I try to change the company signature
+  Then I receive 403
+  But I can still edit my own personal signature
 ```
 
 #### WS-08 See and edit a customer or organisation
@@ -965,6 +1492,15 @@ Scenario: Organisation page
 Scenario: Another tenant's customer
   When I open a customer ID from another workspace
   Then I see "Customer not found"
+
+Scenario: Invalid edit is refused
+  When I change Tom's language to a value that is not a supported locale, or clear his name
+  Then I see a validation error and nothing is saved
+
+Scenario: Tickets outside my scope stay hidden on the customer page
+  Given Tom has 3 tickets and 1 is outside my scope
+  When I open Tom's customer page
+  Then I see 2 tickets and no hint of the third
 ```
 
 **Out of scope:** merging two customer records (V1); changing a customer's email (support-assisted in MVP).
@@ -994,6 +1530,24 @@ Scenario: Forged inbound webhook is rejected
 Scenario: Inbound is acknowledged quickly
   When the provider posts an email
   Then the endpoint responds within 500 ms and processing continues in the background
+
+Scenario: The same email delivered twice creates one ticket
+  Given the provider retries a delivery with the same Message-ID
+  When the second copy arrives
+  Then no second ticket or comment is created
+
+Scenario: Mail to an unknown inbound address
+  When an email arrives for an inbound address no workspace owns
+  Then it is dropped and logged without content, and no ticket is created in any workspace
+
+Scenario: Email lands only in its own workspace
+  Given workspaces A and B both forward support mail
+  When a customer emails workspace A's address
+  Then the ticket is created in workspace A only
+
+Scenario: Oversized email
+  When an email larger than the provider's 25 MB limit is reported
+  Then no ticket is created and the admin sees it in Suspended with reason "Too large"
 ```
 
 #### EML-02 Keep replies in the right conversation
@@ -1021,6 +1575,20 @@ Scenario: Reference from a stranger starts a new ticket
 Scenario: Quoted history is trimmed
   When my reply includes the previous messages below "Reply above this line"
   Then only my new text shows in the conversation and the original is viewable on request
+
+Scenario: Reference to a ticket in another workspace
+  Given "[#101]" is in the subject and the sender is the requester of ticket 101 in workspace B
+  When the email arrives at workspace A
+  Then a new ticket is created in workspace A and workspace B's ticket 101 is unchanged
+
+Scenario: Reply to a closed ticket
+  Given ticket 101 is Closed
+  When the requester replies to its email
+  Then a follow-up ticket is created and linked to 101 (TKT-01)
+
+Scenario: Reply with nothing but quoted text
+  When my reply contains only the quoted previous messages
+  Then nothing is added to the conversation and the original is kept for agents to view
 ```
 
 #### EML-03 Send replies that look like they come from us
@@ -1047,6 +1615,21 @@ Scenario: Bounces are visible
 Scenario: Domain setup guidance
   When I add the domain acme.com
   Then I see the exact SPF and DKIM records to add and a live check of each
+
+Scenario: Internal notes are never emailed
+  When Aisha adds an internal note to ticket 101
+  Then no email is sent to the requester or any CC
+
+Scenario: A send failure is retried and then shown
+  Given the email provider is unavailable
+  When Aisha replies publicly
+  Then the reply is saved and sending is retried with backoff
+  And after the final retry fails the reply shows "Not delivered" to agents
+
+Scenario: A domain can be verified by one workspace only
+  Given workspace B has verified acme.com
+  When workspace A adds acme.com
+  Then workspace A sees "This domain is already in use" and cannot send from it
 ```
 
 #### EML-04 Keep spam and loops out of the queue
@@ -1078,6 +1661,15 @@ Scenario: Suspended emails expire
 Scenario: Only admins work the suspended queue
   When Aisha, an agent, opens the suspended emails list
   Then she receives 403
+
+Scenario: Agents cannot recover or delete suspended email through the API
+  Given I am signed in as an agent
+  When I call recover or delete on a suspended email
+  Then I receive 403
+
+Scenario: Suspended email from another workspace
+  When an admin of workspace A asks to recover a suspended email that belongs to workspace B
+  Then they receive 404
 ```
 
 #### EML-05 Allow and block senders
@@ -1094,6 +1686,25 @@ Scenario: Add a blocked domain
 Scenario: Invalid entry
   When I add "not a domain"
   Then I see a validation error and nothing is saved
+
+Scenario: Allow a domain
+  Given the access mode is Restricted
+  When I allow acme.com
+  Then new email from any acme.com address creates a ticket
+
+Scenario: Duplicate entry
+  Given spammy.example is already blocked
+  When I block spammy.example again
+  Then I see "Already on the list" and nothing changes
+
+Scenario: Agents cannot change the lists
+  Given I am signed in as an agent
+  When I try to add or remove an entry
+  Then I receive 403
+
+Scenario: List changes are audited
+  When I remove spammy.example from the block list
+  Then the audit log records the change with me as actor
 ```
 
 ### Epic WEB: Web form and customer portal
@@ -1121,6 +1732,23 @@ Scenario: Bots are stopped
 Scenario: Accessible form
   When I complete the form with a keyboard and screen reader
   Then every field has a label and errors are announced
+
+Scenario Outline: Disallowed attachments
+  When I submit the form with <file>
+  Then I see "<message>" and nothing is created
+  Examples:
+    | file              | message                         |
+    | setup.exe         | This file type is not allowed   |
+    | a 25 MB video     | Files must be 20 MB or less     |
+
+Scenario: Too many submissions
+  Given 10 forms were submitted from my IP address in the last minute
+  When I submit another
+  Then I see "Too many requests. Try again in a minute." and nothing is created
+
+Scenario: The form creates a ticket only in its own workspace
+  When I submit the form on workspace A's help centre
+  Then the ticket is created in workspace A, and its fields come only from workspace A
 ```
 
 #### WEB-02 Get an answer before I even submit
@@ -1142,6 +1770,20 @@ Scenario: Deflection is recorded
 Scenario: Too little text
   When I have typed fewer than 3 words
   Then no suggestions are shown
+
+Scenario: No matching article
+  When I type "my parrot ate the invoice" and pause
+  Then no suggestions are shown and the form continues as normal
+
+Scenario: Only articles I may read are suggested
+  Given an article about returns is in a signed-in-only section, or belongs to another workspace
+  When I type "how do I return" as an anonymous visitor
+  Then that article is not suggested
+
+Scenario: Suggestions are announced
+  Given I use a screen reader
+  When suggestions appear
+  Then "3 suggested articles" is announced without moving focus from the description field
 ```
 
 #### WEB-03 Follow my requests in one place
@@ -1174,6 +1816,15 @@ Scenario: Email link asks me to sign in
 Scenario: Other customers' requests stay private
   When I open another customer's ticket URL
   Then I see "Request not found"
+
+Scenario: No requests yet
+  Given I have never raised a request
+  When I open My requests
+  Then I see "You have no requests yet" and a link to the web form
+
+Scenario: Statuses are not shown by colour alone
+  When I open My requests
+  Then each status is shown as text with an icon
 ```
 
 #### WEB-04 Manage my profile and security
@@ -1193,6 +1844,23 @@ Scenario: Change preferred language
 Scenario: Change password requires the current one
   When I change my password without entering my current password
   Then the change is refused
+
+Scenario: Wrong current password
+  When I change my password and enter my current password wrongly
+  Then I see "Current password is incorrect" and nothing changes
+
+Scenario: New password must be acceptable
+  When I choose a new password shorter than 12 characters or on the breached-password list
+  Then I see why it was refused and my password is unchanged
+
+Scenario: Changing my password signs out my other devices
+  Given I am signed in on a laptop and a phone
+  When I change my password on the laptop
+  Then the phone session is revoked
+
+Scenario: I can only edit my own profile
+  When I send a profile update for another customer's ID
+  Then I receive 404
 ```
 
 #### WEB-05 Create a portal account
@@ -1230,6 +1898,19 @@ Scenario: Existing account does not leak
 Scenario: Access mode
   Given the access mode is Closed
   Then the portal shows no "Create an account" option (TEN-05)
+
+Scenario Outline: Invalid sign-up details
+  When I sign up with <field> set to "<value>"
+  Then I see "<message>" and nothing is created
+  Examples:
+    | field    | value        | message                      |
+    | email    | not-an-email | Enter a valid email address  |
+    | password | elevenchars  | Use at least 12 characters   |
+
+Scenario: Accounts belong to one workspace
+  Given "tom@example.com" has a portal account in workspace B
+  When Tom signs up on workspace A's portal
+  Then a separate account is created in workspace A and he sees none of workspace B's requests
 ```
 
 **Out of scope:** signing up with Google or Apple (linking only, IAM-03); agent accounts (IAM-07).
@@ -1269,6 +1950,17 @@ Scenario: Branding applies
   When a visitor opens the widget
   Then the launcher and header use that colour and the greeting shows
   And text keeps at least 4.5:1 contrast or the admin sees a contrast warning
+
+Scenario: Only admins change widget settings
+  Given I am signed in as an agent
+  When I try to change the allow list, branding or install key
+  Then I receive 403
+
+Scenario: Widget works with a keyboard and a screen reader
+  Given I use only a keyboard and a screen reader on a host page
+  When I open the launcher, then close the widget
+  Then focus moves into the widget while it is open and returns to the launcher when it closes
+  And every control has an accessible name and axe reports no serious or critical violations
 ```
 
 **Rules:** keyboard operable and screen-reader labelled (WCAG 2.2 AA); widget runs in an iframe so host-page CSS cannot leak in. **Out of scope:** mobile SDKs, proactive chat triggers (V1).
@@ -1297,6 +1989,21 @@ Scenario: Returning customer is matched
   When Tom starts a chat with that email
   Then the chat is linked to the existing user and not a duplicate
   But the chat does not grant access to Tom's other tickets until he signs in
+
+Scenario: Too many chats from one visitor
+  Given 5 chats were started from the same IP address in the last minute
+  When the visitor submits the pre-chat form again
+  Then they see "Too many requests. Try again in a minute." and no ticket is created
+
+Scenario: A matched email links only within this workspace
+  Given "tom@example.com" is a customer in workspace B but not in workspace A
+  When Tom starts a chat on workspace A's widget with that email
+  Then a new customer is created in workspace A and nothing from workspace B is linked
+
+Scenario: Pre-chat form errors are announced
+  Given I use a screen reader
+  When I submit the form with an invalid email
+  Then the error is announced and focus moves to the email field
 ```
 
 **Rules:** the privacy notice link is shown on the form; consent text is admin-editable.
@@ -1320,13 +2027,28 @@ Scenario: Token from another workspace is refused
   Given a visitor token issued by workspace A
   When it is presented to workspace B's widget
   Then the connection is rejected with 403 and nothing from either workspace is returned
+
+Scenario: A tampered token is refused
+  Given Tom's visitor token has been edited by hand
+  When he opens the widget
+  Then the token is rejected, a new chat starts and the old transcript is not shown
+
+Scenario: The token is rotated when a chat resumes
+  Given Tom resumed his chat with token T1
+  When T1 is presented again after the resume
+  Then it is refused
+
+Scenario: A finished chat does not resume
+  Given Tom's chat was ended by the agent
+  When he reloads the page
+  Then the widget shows a new chat with an option to request the previous transcript by email
 ```
 
 **Agent notes:** visitor token = signed JWT, 24 h, bound to tenant\_id and chat\_id; rotate on resume.
 
 #### CHT-04 Route a new chat to an available agent
 
-**As** Aisha, an agent, **I want** new chats offered to me when I'm online and have capacity, **so that** customers get a fast first reply without me watching a queue. Size L · Depends on: CHT-02, WS-05 · NFR: PERF-03
+**As** Aisha, an agent, **I want** new chats offered to me when I'm online and have capacity, **so that** customers get a fast first reply without me watching a queue. Size L (split CHT-04a offers and acceptance, CHT-04b queue and no-agent fallback) · Depends on: CHT-02, WS-05 · NFR: PERF-03
 
 ```gherkin
 Scenario: Chat is offered to an available agent
@@ -1354,13 +2076,33 @@ Scenario: Nobody is available
 Scenario: Queue position is shown
   Given 2 chats are ahead of Tom
   Then Tom sees "You are number 3 in the queue"
+
+Scenario: Two agents accept at the same moment
+  Given a chat was re-offered and both Aisha and Lee accept within the same second
+  When both acceptances are processed
+  Then exactly one of them gets the chat and the other sees "This chat was taken"
+
+Scenario: Agents only get chats from their own workspace and groups
+  Given Lee is Online in workspace B, and Sam is Online in workspace A but only in the Billing group
+  When a chat arrives for workspace A's Support group
+  Then neither Lee nor Sam is offered it
+
+Scenario: Visitor leaves while queued
+  Given Tom is waiting in the queue
+  When he ends the chat before any agent accepts
+  Then the offer is withdrawn from every agent and the ticket records "visitor left before answer"
+
+Scenario: Offer alerts are accessible
+  Given Aisha uses a screen reader
+  When a chat is offered to her
+  Then the offer is announced and Accept and Decline are reachable by keyboard
 ```
 
 **Rules:** capacity per agent set by admin (default 3); "Away" agents receive no offers; routing is least-busy then longest-idle. **Out of scope:** skills-based routing (V1).
 
 #### CHT-05 Exchange messages in real time
 
-**As** Aisha, an agent, **I want** messages to arrive instantly and in order with typing indicators, **so that** the chat feels like a conversation. Size L · Depends on: CHT-04 · NFR: PERF-03, OBS-02
+**As** Aisha, an agent, **I want** messages to arrive instantly and in order with typing indicators, **so that** the chat feels like a conversation. Size L (split CHT-05a delivery, ordering and isolation, CHT-05b typing, limits and announcements) · Depends on: CHT-04 · NFR: PERF-03, OBS-02
 
 ```gherkin
 Scenario: Message delivery
@@ -1384,6 +2126,24 @@ Scenario: Cross-tenant isolation
   Given an agent of workspace B
   When they subscribe to a room of workspace A
   Then the subscription is refused and an audit event is written
+
+Scenario: Message too long
+  When Tom sends a message of 10,001 characters
+  Then it is rejected with "Messages must be 10,000 characters or less" and nothing is stored
+
+Scenario: Messages are stored as plain text
+  When Tom sends "<script>alert(1)</script>"
+  Then both sides see the text exactly as typed and no script runs
+
+Scenario: A visitor cannot join another chat
+  Given Tom's visitor token is for chat 7
+  When his client asks to join chat 8 in the same workspace
+  Then the request is refused and nothing from chat 8 is returned
+
+Scenario: New messages are announced politely
+  Given Tom uses a screen reader
+  When Aisha's message arrives
+  Then it is announced through a polite live region and the typing indicator is not announced
 ```
 
 **Rules:** per-chat monotonic sequence number; at-least-once delivery with idempotency key; messages over 10,000 characters rejected.
@@ -1408,6 +2168,25 @@ Scenario Outline: Rejected files
 Scenario: Malware scan
   Given an uploaded file fails the malware scan
   Then it is quarantined and the agent sees "File blocked"
+
+Scenario: The file is held until the scan passes
+  Given Tom has sent a file whose scan is still running
+  When Aisha views the chat
+  Then she sees "Scanning" and no download link until the scan passes
+
+Scenario: File type is checked by content, not by name
+  When Tom attaches an executable renamed to "screenshot.png"
+  Then he sees "This file type is not allowed" and nothing is stored
+
+Scenario: Files from another chat or workspace cannot be downloaded
+  Given a file sent in chat 7 of workspace A
+  When a visitor of chat 8, or anyone in workspace B, requests it
+  Then they receive 404
+
+Scenario: Upload control is accessible
+  Given Tom uses only a keyboard and a screen reader
+  When he attaches a file
+  Then the attach button has an accessible name and upload progress and errors are announced
 ```
 
 #### CHT-07 Transfer or end a chat
@@ -1428,6 +2207,20 @@ Scenario: End a chat
 Scenario: Visitor leaves
   Given Tom closes the tab and does not return within 10 minutes
   Then the chat ends with reason "visitor left" and the ticket stays Open for follow-up
+
+Scenario: Transfer to a group with nobody available
+  Given nobody in Billing is Online with free capacity
+  When Aisha transfers the chat to Billing
+  Then she sees "Nobody in Billing is available" and the chat stays with her
+
+Scenario: Only agents can transfer or end a chat
+  Given a visitor client
+  When it sends a transfer or end-for-everyone request
+  Then it is refused with 403
+
+Scenario: Transfer cannot target another workspace
+  When Aisha transfers a chat to a group or agent ID from another workspace
+  Then she sees "Group not found" and the chat stays with her
 ```
 
 #### CHT-08 Leave a message when the team is offline
@@ -1444,6 +2237,29 @@ Scenario: Offline message creates a ticket
   When Tom submits the offline form
   Then a ticket is created with channel "chat_offline" and Tom gets an email acknowledgement
   And agent replies go to Tom by email
+
+Scenario: Online hours but no agent free
+  Given it is within business hours but no agent is Online
+  When Tom opens the widget
+  Then he sees the offline form instead of the pre-chat form
+
+Scenario Outline: Offline form validation
+  When Tom submits the offline form with <field> set to <value>
+  Then he sees "<error>" and no ticket is created
+  Examples:
+    | field   | value     | error                   |
+    | email   | not-email | Enter a valid email     |
+    | message | (blank)   | Tell us how we can help |
+
+Scenario: Offline form spam is limited
+  Given 5 offline messages were sent from the same IP address in the last minute
+  When another is submitted
+  Then it is refused with "Too many requests. Try again in a minute."
+
+Scenario: Offline form is accessible
+  Given I use only a keyboard and a screen reader
+  When I complete the offline form with one invalid field
+  Then every field has a label and the error is announced
 ```
 
 #### CHT-09 Work chats in the agent workspace
@@ -1463,6 +2279,20 @@ Scenario: Macros and KB in chat
 Scenario: Status control
   When Aisha sets her status to "Away"
   Then she receives no new offers and her active chats stay with her
+
+Scenario: Unread count clears when I read a chat
+  Given chat 2 has 3 unread messages
+  When Aisha switches to chat 2
+  Then its unread count clears
+
+Scenario: Agent-only macro text is not sent automatically
+  When Aisha applies a macro whose body contains an internal note
+  Then the note is added to the ticket as internal and only the public part goes into the chat composer
+
+Scenario: Chat tabs work with a keyboard and a screen reader
+  Given Aisha uses only a keyboard and a screen reader
+  When she moves between chat tabs
+  Then each tab announces the requester and its unread count
 ```
 
 #### CHT-10 Recover from a lost connection
@@ -1486,6 +2316,21 @@ Scenario: Visitor gone for 10 minutes
 Scenario: Server restart
   Given the API process restarts during a chat
   Then both clients reconnect and no persisted message is lost
+
+Scenario: Agent reconnects inside the grace period
+  Given Aisha's connection dropped 90 seconds ago
+  When it reconnects
+  Then her chats are still assigned to her and nothing is re-queued
+
+Scenario: Replay never crosses chats or workspaces
+  Given a client reconnects claiming a last sequence number for chat 8
+  When its token is for chat 7
+  Then the replay is refused and nothing from chat 8 is sent
+
+Scenario: Connection state is shown and announced
+  Given Tom's connection drops
+  When the widget is reconnecting
+  Then he sees "Reconnecting" as text and it is announced once, and his unsent messages are kept and sent on reconnect
 ```
 
 **Agent notes:** Socket.IO Redis adapter; sticky sessions not required because state lives in Redis and Postgres.
@@ -1519,6 +2364,24 @@ Scenario: Delete a group with open tickets
 Scenario: Agents cannot manage groups
   When Aisha calls the group API to create a group
   Then the API returns 403
+
+Scenario Outline: Invalid group names
+  When Marco creates a group named "<name>"
+  Then he sees "<message>" and nothing is saved
+  Examples:
+    | name    | message                         |
+    | (blank) | Enter a group name              |
+    | Support | A group with this name exists   |
+
+Scenario: Groups belong to one workspace
+  Given workspace B has a group "Billing"
+  When Marco in workspace A adds an agent to that group's ID
+  Then he sees "Group not found"
+
+Scenario: The last group cannot be deleted
+  Given Support is the workspace's only group
+  When Marco tries to delete it
+  Then he sees "A workspace needs at least one group" and nothing changes
 ```
 
 #### ADM-02 Recognise customers' organisations
@@ -1544,6 +2407,21 @@ Scenario: Old tickets are not rewritten
 Scenario: Duplicate domain
   When Marco adds "acme.com" to a second organisation
   Then he sees "acme.com already belongs to Acme" and nothing is saved
+
+Scenario: Agents can read organisations but only edit notes
+  Given I am signed in as an agent
+  When I try to change Acme's domains, tags or tier
+  Then I receive 403
+  But I can edit Acme's notes
+
+Scenario: Domain mapping is per workspace
+  Given workspace B has an organisation with domain "acme.com"
+  When Marco adds "acme.com" to an organisation in workspace A
+  Then it is saved in workspace A, and new end users in workspace B are unaffected
+
+Scenario: Public email domains are refused
+  When Marco adds "gmail.com" as an organisation domain
+  Then he sees "Free email domains can't be mapped to an organisation" and nothing is saved
 ```
 
 **Rules:** tier is a drop-down seeded with Standard, Premium, Enterprise.
@@ -1585,6 +2463,25 @@ Scenario: Delete archives the field
 Scenario: Drop-down option keys are stable
   When Marco renames the option "Basic plan" to "Starter plan"
   Then tickets and rules that used that option keep working
+
+Scenario Outline: Field values are validated by type
+  Given a <type> field "<title>"
+  When Aisha saves the value "<value>"
+  Then she sees "<message>" and the value is not saved
+  Examples:
+    | type    | title        | value      | message                        |
+    | integer | Seats        | 3.5        | Enter a whole number           |
+    | date    | Renewal date | 31/02/2027 | Enter a valid date             |
+    | regex   | VAT number   | XX123      | Does not match the required format |
+
+Scenario: Agents cannot manage fields
+  Given I am signed in as an agent
+  When I try to create, edit or delete a custom field
+  Then I receive 403
+
+Scenario: Fields belong to one workspace
+  When an admin of workspace A sets a value on a field ID from workspace B
+  Then they receive 422 with "Unknown field" and nothing is saved
 ```
 
 **Agent notes:** `ticket_field_values` with typed columns; rule conditions use `field:<key>`.
@@ -1606,6 +2503,20 @@ Scenario: Hidden from customers
   Given "Refund issued" is not visible to end users
   When Tom opens the web form
   Then he does not see that field
+
+Scenario: Moving the first field up does nothing
+  Given "Product" is the first field
+  Then its Move up button is disabled and announced as unavailable
+
+Scenario: Agents cannot change the form
+  Given I am signed in as an agent
+  When I try to reorder the ticket form
+  Then I receive 403
+
+Scenario: Hidden fields cannot be set by customers
+  Given "Refund issued" is not editable by end users
+  When Tom submits the web form with a value for "Refund issued" added to the request
+  Then the value is ignored and the ticket has no value for that field
 ```
 
 **Out of scope:** multiple ticket forms and conditional fields (V1).
@@ -1631,6 +2542,29 @@ Scenario: Daylight saving change
 Scenario: Overlapping intervals
   When Marco enters 09:00 to 13:00 and 12:00 to 17:00 on the same day
   Then he sees "Intervals overlap" and nothing is saved
+
+Scenario Outline: Invalid hours
+  When Marco enters <interval> on Monday
+  Then he sees "<message>" and nothing is saved
+  Examples:
+    | interval          | message                          |
+    | 17:30 to 09:00    | End time must be after start time |
+    | 09:00 to 09:00    | End time must be after start time |
+
+Scenario: Agents cannot change business hours
+  Given I am signed in as an agent
+  When I try to change the schedule or holidays
+  Then I receive 403
+
+Scenario: Each workspace has its own schedule
+  Given workspace B is open 24 hours on Saturday
+  When workspace A's chat widget is opened on Saturday
+  Then it shows offline mode because workspace A is closed
+
+Scenario: Schedule editor is accessible
+  Given I use only a keyboard and a screen reader
+  When I set Monday's hours and add a holiday
+  Then every time and date input has a label and errors are announced
 ```
 
 #### ADM-06 Clone a rule or view
@@ -1642,6 +2576,21 @@ Scenario: Clone is inactive
   When Marco clones the trigger "Notify group on new ticket"
   Then a copy named "Notify group on new ticket (copy)" opens inactive
   And the original is unchanged
+
+Scenario: A cloned name that already exists
+  Given "Notify group on new ticket (copy)" already exists
+  When Marco clones "Notify group on new ticket" again
+  Then the new copy is named "Notify group on new ticket (copy 2)"
+
+Scenario: Agents can clone only their personal views and macros
+  Given I am signed in as an agent
+  When I clone a shared trigger
+  Then I receive 403
+  But cloning my personal view creates a personal copy only I can see
+
+Scenario: Cloning a rule from another workspace
+  When Marco clones a rule ID from another workspace
+  Then he receives 404
 ```
 
 ### Rule engine (RUL)
@@ -1705,6 +2654,16 @@ Scenario: Access scope
   Given Aisha can see only tickets in her groups
   When she opens a view shared with everyone
   Then it lists only tickets she is allowed to see
+
+Scenario: Agents cannot create shared views
+  Given I am signed in as an agent
+  When I try to share a view with a group
+  Then I receive 403
+
+Scenario: Views never show another workspace's tickets
+  Given workspace B has open Billing tickets
+  When Marco opens a view "status is Open and group is Billing" in workspace A
+  Then only workspace A's tickets are listed
 ```
 
 #### RUL-02 Answer common questions with macros
@@ -1733,6 +2692,25 @@ Scenario Outline: Visibility
     | all agents   | any agent              | can    |
     | Billing only | an agent not in Billing | cannot |
     | personal     | another agent          | cannot |
+
+Scenario: Agents cannot edit shared macros
+  Given I am signed in as an agent
+  When I try to edit or delete a macro shared with all agents
+  Then I receive 403
+
+Scenario: A macro that changes nothing on a locked ticket
+  Given ticket 101 is Closed
+  When Aisha applies a macro
+  Then she sees "Closed tickets can't be changed" and nothing is saved
+
+Scenario: Macros from another workspace are not listed
+  When Aisha asks for macro 42 that belongs to another workspace
+  Then she receives 404
+
+Scenario: The macro picker is accessible
+  Given Aisha uses only a keyboard and a screen reader
+  When she searches for and applies a macro
+  Then the list is navigable with arrow keys and the preview is announced
 ```
 
 #### RUL-03 Act on ticket changes with triggers
@@ -1764,6 +2742,25 @@ Scenario: Cascade cap
 Scenario: Reorder
   When Marco drags trigger B above trigger A, or moves it with the Move up button
   Then the stored positions change and the next update uses the new order (NFR A11Y-06)
+
+Scenario: Inactive triggers never fire
+  Given trigger A matches but is inactive
+  When a ticket is updated
+  Then A's actions do not apply
+
+Scenario: A trigger that cannot be saved
+  When Marco saves a trigger with no conditions, or with no actions
+  Then he sees what is missing and nothing is saved
+
+Scenario: Agents cannot manage triggers
+  Given I am signed in as an agent
+  When I try to create, edit or reorder a trigger
+  Then I receive 403
+
+Scenario: Triggers only see their own workspace
+  Given workspace B has a trigger matching "channel is email"
+  When a ticket arrives by email in workspace A
+  Then workspace B's trigger does not run
 ```
 
 **Rules:** triggers run synchronously inside the update transaction; p95 evaluation under 50 ms for 100 active triggers.
@@ -1799,6 +2796,16 @@ Scenario: No silent caps
 Scenario: Triggers run after
   When an automation changes a ticket
   Then triggers evaluate it with source "automation:<id>"
+
+Scenario: A failing ticket does not stop the run
+  Given 100 tickets match and one of them fails to update
+  When the scheduler runs
+  Then the other 99 are processed, the failure is shown as a rule error and the job retries that ticket
+
+Scenario: Automations only touch their own workspace
+  Given workspace B has an automation that matches Pending tickets
+  When the scheduler runs
+  Then no ticket in workspace A is changed by it
 ```
 
 **Rules:** runs every 5 minutes; does not depend on agent logins or recent activity; fire record = automation\_id, ticket\_id, matched\_state\_hash.
@@ -1815,6 +2822,20 @@ Scenario: Preview
 Scenario: No side effects
   When Marco previews an automation
   Then no ticket is changed and no fire record is written
+
+Scenario: Preview with no matches
+  When Marco's conditions match no tickets
+  Then he sees "No tickets match" and the count 0
+
+Scenario: Preview respects the workspace
+  Given workspace B has 50 matching tickets and workspace A has 3
+  When Marco previews in workspace A
+  Then the count is 3
+
+Scenario: Agents preview only what they can see
+  Given Aisha's scope is My groups
+  When she previews her personal view
+  Then the count includes only tickets she is allowed to see
 ```
 
 #### RUL-06 Personalise messages with placeholders
@@ -1840,6 +2861,20 @@ Scenario: Unsafe template
   Given a template with a loop over 50 iterations or rendering longer than 100 ms
   When it renders
   Then rendering stops and the rule error log records it
+
+Scenario: Missing value renders as blank
+  Given Tom has no first name
+  When "Hi {{ticket.requester.first_name}}," renders
+  Then the body reads "Hi ,", without an error, and the agent preview shows the placeholder is empty
+
+Scenario: Placeholders cannot read another workspace's data
+  When a template refers to a ticket or user ID from another workspace
+  Then nothing from that workspace is rendered
+
+Scenario: Placeholders cannot read internal notes into public messages
+  Given a public notification uses {{ticket.latest_comment}}
+  When the latest comment is an internal note
+  Then the latest public comment is rendered instead
 ```
 
 **Rules:** allowed Liquid tags are if, elsif, else, unless, case and for; placeholder list as in the catalogue.
@@ -1862,6 +2897,18 @@ Scenario Outline: Audited actions
 Scenario: Agents cannot read the audit
   When Aisha opens the audit log
   Then she gets 403
+
+Scenario: Deleting a rule is audited
+  When Marco deletes a trigger
+  Then an audit event stores the rule's JSON before deletion
+
+Scenario: Audit stays in its workspace
+  When an admin of workspace A requests audit events
+  Then no event from workspace B is returned
+
+Scenario: Audit events cannot be changed
+  When anyone tries to edit or delete a rule audit event
+  Then the change is refused (PRV-04)
 ```
 
 ## 10. User stories: SLAs and business hours (SLA)
@@ -1924,6 +2971,24 @@ Scenario: Warning and breach
   Then an sla.warning event fires
   And when 100% has elapsed an sla.breached event fires
   And both are available as trigger conditions and webhook events
+
+Scenario Outline: Invalid targets are refused
+  When Marco sets the <metric> target for High to <value>
+  Then he sees "<message>" and the policy is unchanged
+  Examples:
+    | metric      | value | message                                 |
+    | first reply | 0h    | Targets must be at least 1 minute       |
+    | resolution  | -4h   | Targets must be at least 1 minute       |
+
+Scenario: Agents cannot change the SLA policy
+  Given I am signed in as an agent
+  When I try to change any SLA target
+  Then I receive 403
+
+Scenario: Policies belong to one workspace
+  Given workspace B's Urgent first reply target is 15 minutes
+  When an Urgent ticket is created in workspace A
+  Then its target comes from workspace A's policy only
 ```
 
 **Rules:** clock maths in the workspace timezone and DST-safe; breach evaluation runs at least every minute; each target can be set to calendar hours instead. **Out of scope:** multiple SLA policies and per-organisation policies (V1).
@@ -1946,6 +3011,20 @@ Scenario: Schedule change is not retroactive
 Scenario: Agents see but cannot edit
   When Aisha opens the SLA panel
   Then she can read the timeline and there is no way to edit it
+
+Scenario: Ticket with no SLA target
+  Given a ticket created before the SLA policy existed
+  When Marco opens its SLA panel
+  Then he sees "No SLA applies to this ticket"
+
+Scenario: SLA panel outside my scope or workspace
+  When Aisha requests the SLA timeline for a ticket outside her scope or in another workspace
+  Then she receives 404
+
+Scenario: Timeline is readable with a screen reader
+  Given I use a screen reader
+  When I open the SLA panel
+  Then each start, pause, resume and breach is read as text with its time and cause
 ```
 
 #### SLA-03 Spot tickets about to breach
@@ -1965,6 +3044,19 @@ Scenario Outline: Badge state
 Scenario: SLA at risk view
   When Aisha opens the seeded view "SLA at risk"
   Then it lists tickets with a breach due within 2 business hours, soonest first
+
+Scenario: Paused target
+  Given a ticket whose resolution clock is paused because it is Pending
+  Then the badge shows "Paused" with an icon and text, and the remaining time does not count down
+
+Scenario: Fulfilled target
+  Given every active target on a ticket is fulfilled
+  Then no SLA badge is shown
+
+Scenario: The at-risk view respects my scope
+  Given my scope is My groups and an at-risk ticket is in Escalations
+  When I open "SLA at risk"
+  Then that ticket is not listed
 ```
 
 ## 11. User stories: knowledge base (KB)
@@ -1995,6 +3087,24 @@ Scenario: Delete a non-empty section
   Given "Returns" contains articles
   When Marco deletes it
   Then he must move the articles to another section first
+
+Scenario Outline: Invalid structure changes
+  When Marco <action>
+  Then he sees "<message>" and nothing is saved
+  Examples:
+    | action                                          | message                       |
+    | creates a category with a blank name            | Enter a name                  |
+    | gives a section the slug of an existing section | This address is already used  |
+
+Scenario: Agents cannot change the structure
+  Given I am signed in as an agent with kb.edit
+  When I try to create, move or delete a category or section
+  Then I receive 403
+
+Scenario: Help centres are separate per workspace
+  Given workspace B has a public section "Returns"
+  When a visitor opens workspace A's help centre
+  Then workspace B's section is not shown and its URL returns not found
 ```
 
 #### KB-02 Write and publish an article
@@ -2027,6 +3137,15 @@ Scenario: Permission
   Given an agent without kb.edit
   When they try to save an article
   Then the API returns 403
+
+Scenario: Article from another workspace
+  When an editor in workspace A requests an article ID from workspace B
+  Then they receive 404
+
+Scenario: The editor is accessible
+  Given Aisha uses only a keyboard and a screen reader
+  When she writes, previews and publishes an article
+  Then every control is reachable and labelled and the result is announced
 ```
 
 #### KB-03 See and restore earlier versions
@@ -2045,6 +3164,19 @@ Scenario: Compare
 Scenario: Restore
   When she restores revision 3 of 7
   Then revision 8 is created with revision 3's content and the history is unchanged
+
+Scenario: Restoring needs kb.edit
+  Given an agent without kb.edit
+  When they try to restore a revision
+  Then they receive 403
+
+Scenario: Revisions from another workspace
+  When an editor in workspace A requests revision history for an article in workspace B
+  Then they receive 404
+
+Scenario: Restoring the current revision
+  When Aisha restores the revision that is already live
+  Then she sees "This is already the current version" and no revision is created
 ```
 
 #### KB-04 Publish help in several languages
@@ -2080,6 +3212,15 @@ Scenario: Missing translation
 Scenario: hreflang
   When a page with published translations renders
   Then it includes hreflang alternates for each published locale
+
+Scenario: Only admins enable languages
+  Given I am signed in as an agent with kb.edit
+  When I try to enable a language
+  Then I receive 403
+
+Scenario: An unsupported locale
+  When Marco enables the locale "xx"
+  Then he sees "Choose a supported language" and nothing changes
 ```
 
 **Out of scope:** machine translation; translated UI strings (UI is English only, i18n-ready).
@@ -2109,6 +3250,20 @@ Scenario: Failed search recorded
 Scenario: Visibility respected
   When an anonymous visitor searches
   Then agents-only and signed-in-only articles never appear
+
+Scenario: Search never crosses workspaces
+  Given workspace B has a public article "Return an item"
+  When Tom searches "return" on workspace A's help centre
+  Then workspace B's article is not returned
+
+Scenario: Very long or empty search
+  When Tom searches with an empty query, or one longer than 200 characters
+  Then he sees "Enter up to 200 characters" and no search runs
+
+Scenario: Results are announced
+  Given Tom uses a screen reader
+  When results load
+  Then the number of results is announced without moving focus
 ```
 
 #### KB-06 Browse a branded public help centre
@@ -2126,6 +3281,18 @@ Scenario: SEO
 
 Scenario: Speed
   Then an article page reaches LCP under 1.5 seconds
+
+Scenario: Unknown or unpublished page
+  When Tom opens the URL of a draft article or a slug that does not exist
+  Then he sees a not found page with a search box and the response is 404
+
+Scenario: Only published public articles reach the sitemap
+  When a crawler requests /sitemap.xml
+  Then it lists only published articles in public sections of this workspace
+
+Scenario: Help centre is accessible
+  When Tom browses home, a section and an article with a keyboard and screen reader
+  Then there is a skip link, headings are in order, and axe reports no serious or critical violations
 ```
 
 #### KB-07 Tell us if an article helped
@@ -2144,6 +3311,19 @@ Scenario: Comment on No
 Scenario: One vote per visitor
   When Tom votes twice on the same article in one day
   Then only his last vote counts
+
+Scenario: Feedback comment is limited and plain text
+  When Tom submits a comment longer than 1,000 characters, or containing HTML
+  Then a comment over the limit is refused with "Keep it under 1,000 characters" and HTML is stored as plain text
+
+Scenario: Votes are counted per workspace article
+  When a visitor votes on an article in workspace B
+  Then no count changes in workspace A
+
+Scenario: Voting is accessible
+  Given Tom uses only a keyboard and a screen reader
+  When he votes
+  Then the Yes and No controls are labelled and "Thanks for your feedback" is announced
 ```
 
 #### KB-08 Use articles while replying
@@ -2166,6 +3346,19 @@ Scenario: Insert is recorded
 Scenario: Agents-only article in a public reply
   When Aisha inserts a link to an agents-only article in a public reply
   Then she is warned that the customer cannot open it
+
+Scenario: No matching articles
+  When Aisha searches "zzzz" in the composer
+  Then she sees "No articles found"
+
+Scenario: Draft articles cannot be linked
+  When Aisha searches the composer for a topic covered only by a draft article
+  Then the draft is not offered for a public reply
+
+Scenario: Only my workspace's articles
+  Given workspace B has a published article about returns
+  When Aisha searches "returns" in the composer in workspace A
+  Then workspace B's article is not offered
 ```
 
 ## 12. User stories: AI assist and LLM gateway (AI)
@@ -2213,6 +3406,14 @@ Scenario: Switched off
 Scenario: Provider failure
   Given the provider errors or takes longer than 20 seconds
   Then the agent sees a retry option and the ticket is unchanged
+
+Scenario: An agent's AI request for another workspace's ticket
+  When Aisha asks the gateway to process a ticket ID from another workspace
+  Then she receives 404 and no call is made
+
+Scenario: Admins cannot raise the limit above the cap
+  When Marco sets the monthly limit to 3,000,000 tokens
+  Then he sees "The maximum is 2,000,000 tokens" and the limit is unchanged
 ```
 
 **Rules:** prompt templates are versioned files in the repo; no API key ever reaches the browser; the monthly limit defaults to 2,000,000 tokens, which is also the platform cap set in configuration: admins with ai.configure can lower it but never raise it above the cap.
@@ -2240,6 +3441,26 @@ Scenario: No relevant article
 Scenario: Reply language
   Given Tom's language is French
   Then the draft is written in French
+
+Scenario: Internal notes are never sent to the model
+  Given Tom's ticket has an internal note containing "refund approved by finance"
+  When Aisha requests a draft
+  Then the prompt contains no internal note text
+
+Scenario: Draft fails or the limit is reached
+  Given the provider fails, or the monthly limit is reached
+  When Aisha requests a draft
+  Then her composer text is unchanged and she sees the reason with a retry option where it applies
+
+Scenario: Only my workspace's articles are used
+  Given workspace B has an article that matches Tom's question
+  When Aisha requests a draft in workspace A
+  Then workspace B's article is never retrieved or cited
+
+Scenario: Streaming draft is accessible
+  Given Aisha uses a screen reader
+  When a draft finishes streaming
+  Then "AI draft ready" is announced once, not each word
 ```
 
 **Rules:** input is the last 20 public messages, requester name and language, and the top 5 articles for the latest customer message; internal notes are never included.
@@ -2261,6 +3482,20 @@ Scenario: Save as note
 Scenario: Too short
   Given a ticket with 3 messages
   Then the Summarise button is disabled with the hint "Needs at least 4 messages"
+
+Scenario: Summary fails
+  Given the provider fails
+  When Aisha clicks "Summarise"
+  Then she sees "Summary unavailable, try again" and nothing is saved
+
+Scenario: Customers never see summaries
+  Given a summary was saved as an internal note
+  When Tom views the ticket in the portal
+  Then the summary is not shown
+
+Scenario: Summaries respect scope
+  When Aisha asks for a summary of a ticket outside her scope
+  Then she receives 404 and no call is made
 ```
 
 #### AI-04 Get triage suggestions on new tickets
@@ -2288,6 +3523,22 @@ Scenario: Triggers can use suggestions
 Scenario: Intent list
   When Marco edits the intent list (seeded with 10 common intents)
   Then suggestions only use intents from that list
+
+Scenario: Suggestion fails
+  Given the provider fails for a new ticket
+  When the ticket is created
+  Then no chips appear, the ticket is otherwise normal and the failure is logged
+
+Scenario: Only admins edit the intent list
+  Given I am signed in as an agent
+  When I try to change the intent list
+  Then I receive 403
+
+Scenario: Chips are accessible
+  Given Aisha uses only a keyboard and a screen reader
+  When suggestions land
+  Then each chip reads as "AI suggestion: intent refund_request" and can be accepted or dismissed by keyboard
+  And a dismissed chip disappears and the ticket is unchanged
 ```
 
 #### AI-05 Prove AI quality before release
@@ -2306,6 +3557,14 @@ Scenario Outline: Quality bars
     | triage intent accuracy                   | at least 80%       |
     | drafts containing invented URLs or policies | zero            |
     | summaries containing all required elements | 100%              |
+
+Scenario: Evaluation data is synthetic
+  When the evaluation set is loaded
+  Then every ticket uses @example.com addresses and +44 7700 900xxx numbers only
+
+Scenario: Unrelated changes do not run the evaluation
+  When a pull request changes no prompt template, gateway or AI feature file
+  Then the evaluation is skipped and the check reports "not needed"
 ```
 
 #### AI-06 Be open about where AI is used
@@ -2324,6 +3583,15 @@ Scenario: Agent labelling
 Scenario: Owner control
   When Priya turns AI off in settings
   Then all AI features stop for the workspace (AI-01)
+
+Scenario: Only the owner and admins change AI settings
+  Given I am signed in as an agent
+  When I try to turn AI off or on
+  Then I receive 403
+
+Scenario: AI labels are not colour alone
+  When Aisha sees AI output with a screen reader
+  Then "AI-generated" is read as text
 ```
 
 **Rules:** the provider's data-use and retention terms are to be confirmed against Anthropic's commercial terms at gate G4.
@@ -2374,6 +3642,20 @@ Scenario Outline: SSRF protection
     | https://10.0.0.5/hook       |
     | https://169.254.169.254/x   |
     | a hostname resolving to 192.168.1.10 |
+
+Scenario: Agents cannot manage webhooks
+  Given I am signed in as an agent
+  When I try to create, view the secret of, or redeliver a webhook
+  Then I receive 403
+
+Scenario: Events never cross workspaces
+  Given workspace B has a webhook subscribed to ticket.created
+  When a ticket is created in workspace A
+  Then nothing is delivered to workspace B's webhook
+
+Scenario: Redelivery keeps the event ID
+  When Marco redelivers a failed event
+  Then the payload carries the same X-Helpdesk-Event-Id so the receiver can de-duplicate
 ```
 
 **Rules:** the address check runs on save and again at delivery time (DNS rebinding); chat.message events are not sent by webhook in MVP.
@@ -2396,6 +3678,20 @@ Scenario: Provider outage
   Given the provider returns errors
   When an agent reply is sent
   Then the send job retries with backoff and the comment shows "Delivery delayed" until it succeeds
+
+Scenario: Provider outage ends in a visible failure
+  Given the provider keeps failing until the final retry
+  When the last retry fails
+  Then the comment shows "Not delivered" to agents and the job is in the dead-letter queue
+
+Scenario: Inbound mail for a workspace is parsed into that workspace only
+  Given the adapter receives an inbound email addressed to workspace A
+  When it is parsed
+  Then the result carries workspace A's ID and nothing is written to any other workspace
+
+Scenario: Malformed inbound payload
+  When a correctly signed inbound webhook carries a payload the adapter cannot parse
+  Then it is acknowledged, stored for an admin to inspect, and no ticket is created
 ```
 
 #### INT-03 Get Slack alerts for important tickets
@@ -2419,6 +3715,20 @@ Scenario: Slack is disconnected
   Given the Slack token was revoked
   When a rule tries to post
   Then a rule error is logged for admins and the ticket update still succeeds
+
+Scenario: Agents cannot connect Slack
+  Given I am signed in as an agent
+  When I try to connect or disconnect Slack
+  Then I receive 403
+
+Scenario: Slack connections belong to one workspace
+  Given workspace B has connected Slack
+  When a rule in workspace A tries to post to workspace B's channel
+  Then the channel is not offered and the post is refused
+
+Scenario: OAuth is cancelled
+  When Marco cancels at Slack's approval screen
+  Then nothing is connected and he sees "Slack was not connected"
 ```
 
 **Out of scope:** replying from Slack, two-way sync (V1).
@@ -2443,6 +3753,20 @@ Scenario: Permission
 
 Scenario: Recorded
   Then the export is written to the audit log
+
+Scenario: Person with no data
+  When Marco exports data for an email with no records in the workspace
+  Then the export contains only that no records were found, and it is still audited
+
+Scenario: Export holds only this workspace's data
+  Given Tom is also a customer of workspace B
+  When Marco in workspace A exports Tom's data
+  Then nothing from workspace B is in the file
+
+Scenario: Download link is protected
+  Given an export link was issued to Marco
+  When someone without privacy.manage, or after 24 hours, opens it
+  Then the download is refused
 ```
 
 #### PRV-02 Erase a customer on request
@@ -2477,6 +3801,21 @@ Scenario: Audit without personal data
 Scenario: Wrong confirmation
   When Marco types a different email
   Then nothing is erased
+
+Scenario: Agents cannot erase
+  Given I am signed in as an agent
+  When I try to erase a customer
+  Then I receive 403
+
+Scenario: Erasure stays inside the workspace
+  Given Tom is also a customer of workspace B
+  When Marco in workspace A erases Tom
+  Then Tom's records in workspace B are unchanged
+
+Scenario: Erasure finishes even if a step fails
+  Given deleting one upload fails
+  When the erasure job runs
+  Then the job retries that step until it succeeds, and Marco sees the erasure as "in progress" until every step is done
 ```
 
 #### PRV-03 Delete old tickets automatically
@@ -2503,6 +3842,16 @@ Scenario Outline: Allowed values
 Scenario: Owner only
   When Marco, an admin, tries to change retention
   Then he gets 403
+
+Scenario: Open tickets are never deleted by retention
+  Given retention is 24 months and a ticket created 30 months ago is still Open
+  When the nightly job runs
+  Then that ticket is kept
+
+Scenario: Retention runs per workspace
+  Given workspace A has retention 6 months and workspace B has it off
+  When the nightly job runs
+  Then only workspace A's tickets closed more than 6 months ago are deleted
 ```
 
 #### PRV-04 Keep a tamper-proof audit log
@@ -2533,6 +3882,25 @@ Scenario: Filter and export
 
 Scenario: Retention
   Then audit events older than 400 days are removed by the nightly job
+
+Scenario: Agents cannot read the audit log
+  Given I am signed in as an agent
+  When I open the audit log
+  Then I receive 403
+
+Scenario: Audit events stay in their workspace
+  When an admin of workspace A filters the audit log
+  Then no event from workspace B is returned
+
+Scenario: Failed audit write blocks the action
+  Given the audit log cannot be written
+  When an admin changes a user's role
+  Then the role change is rolled back and the admin sees an error
+
+Scenario: CSV export is safe in spreadsheets
+  Given an audited user agent starts with "="
+  When Priya exports the audit log
+  Then the cell is escaped so spreadsheets do not run it as a formula
 ```
 
 #### PRV-05 Offer chat without a cookie banner
@@ -2546,6 +3914,15 @@ Scenario: No cookies and no third parties
 
 Scenario: Documented
   Then the tenant setup guide explains why the widget needs no consent banner
+
+Scenario: Widget makes no calls to third parties
+  When a visitor uses the widget to chat and send a file
+  Then every network request goes to the workspace's own helpdesk domain
+
+Scenario: Clearing the visitor token
+  Given a visitor clears their site data
+  When they open the widget again
+  Then a new anonymous chat starts and no previous chat is shown
 ```
 
 ### Reporting (RPT)
@@ -2574,6 +3951,21 @@ Scenario: Agents
   When Aisha opens reporting
   Then she sees her own figures and the figures of the groups she belongs to, as the permissions matrix says
   And she cannot see another agent's individual row
+
+Scenario: No data yet
+  Given a workspace with no tickets
+  When Priya opens the dashboard
+  Then each figure shows 0 or "No data yet" without errors
+
+Scenario: Figures never include another workspace
+  Given workspace B has 5,000 tickets
+  When Priya opens workspace A's dashboard
+  Then no figure includes workspace B's tickets
+
+Scenario: Charts are accessible
+  Given Priya uses a screen reader
+  When she opens the dashboard
+  Then every chart has a text or table alternative with the same figures
 ```
 
 #### RPT-02 Export tickets to a spreadsheet
@@ -2593,6 +3985,20 @@ Scenario: CSV injection
 Scenario: Permission
   When Aisha tries to export
   Then she gets 403
+
+Scenario: Export holds only my workspace's tickets
+  When Marco exports a view
+  Then the CSV contains only tickets from his workspace
+
+Scenario: Export link is for the requester only
+  Given Marco's export link
+  When another user opens it, or Marco opens it after 24 hours
+  Then the download is refused
+
+Scenario: Large export
+  Given the view matches 100,000 tickets
+  When Marco exports it
+  Then the CSV contains all 100,000 rows and he is emailed when it is ready
 ```
 
 ## 14. Data model
@@ -2903,6 +4309,33 @@ Low-fidelity wireframes of all 29 MVP screens were checked against this PRD. Moh
 | Missing stories | Added TEN-06 getting-started checklist, WEB-05 portal account, WS-08 customer and organisation pages | sections 5 to 7 |
 | Missing scenarios | 2FA reset and recovery-code regeneration, role-change sessions, submit as status and agent-created tickets, Needs review after erasure, suspended-mail permission, portal status mapping, declining a chat offer | IAM-02, IAM-07, TKT-01, PRV-02, EML-04, WEB-03, CHT-04 |
 
+### Acceptance-criteria audit decisions (7 Dec 2026)
+
+Every story in sections 5 to 13 was checked against Appendix A for a success path, failure paths (validation, permissions, errors), edge cases, a cross-tenant leak scenario where the story touches tenant data (CLAUDE.md rule 4), and accessibility for screens (NFR-A11Y). The gaps were filled with new scenarios; existing scenarios are unchanged. Scope, phases and the cut order are unchanged. Where a scenario needed a value or behaviour the PRD did not state, the audit chose the one below. Change any of them before the story is refined.
+
+| Decision | Where |
+| --- | --- |
+| Password reset links expire after 60 minutes | IAM-01 |
+| Subdomains use lowercase letters, numbers and hyphens only | TEN-01 |
+| A job with no tenant ID goes to the dead-letter queue without running | TEN-02 |
+| The owner cannot be deactivated or demoted until ownership is transferred | IAM-07 |
+| Identifying a new person on a shared browser hides the previous person's chat | IAM-08 |
+| Portal accounts and customer records are per workspace: the same email in two workspaces is two separate people | WEB-05, CHT-02, PRV-01, PRV-02 |
+| Chat capacity per agent is 1 to 10 (default 3 stays) | WS-05 |
+| Rate limits: web form 10 per IP per minute; new chats and offline messages 5 per IP per minute | WEB-01, CHT-02, CHT-08 |
+| Email over the provider's 25 MB limit is suspended with reason "Too large" | EML-01 |
+| A sending domain can be verified by one workspace only | EML-03 |
+| A workspace keeps at least one group; group names are unique | ADM-01 |
+| Free email domains such as gmail.com cannot be mapped to an organisation | ADM-02 |
+| A second clone of a rule is named "(copy 2)" | ADM-06 |
+| A missing placeholder value renders blank; a public message never renders an internal note | RUL-06 |
+| A chat ended by the agent does not resume on reload | CHT-03 |
+| A macro used in chat adds its internal note to the ticket; only the public text goes into the chat composer | CHT-09 |
+| A correctly signed but unreadable inbound email is kept for an admin to inspect | INT-02 |
+| If an audit event cannot be written, the audited action is rolled back | PRV-04 |
+| Help centre search queries are limited to 200 characters; article feedback comments to 1,000 | KB-05, KB-07 |
+| CHT-04 and CHT-05 are split in two, like the other L stories with more than 8 scenarios | CHT-04, CHT-05 |
+
 ### Open questions
 
 - [ ] Product name and domain (needed for email sender domain, Apple Sign in and the tunnel hostname). Recommendation: decide before week 2.
@@ -2917,6 +4350,7 @@ Low-fidelity wireframes of all 29 MVP screens were checked against this PRD. Moh
 - [ ] Owner transfer and workspace delete (in the permissions matrix, no story yet). Recommendation: V1, with a manual operations runbook until then.
 - [ ] Dead-letter queue page (OPS-03). Recommendation: a platform-operator page behind Cloudflare Access, never in tenant admin; tenant admins see only their own rule errors and webhook failures (OBS-04).
 - [ ] Ticket delete and spam clean-up for agents. Recommendation: a bulk "mark as spam" (solve, tag spam, block sender) in V1; ticket delete stays out of the MVP.
+- [ ] Should customers see when a reply started as an AI draft? AI-06's story is written for Tom, but its scenarios only label AI output for agents. Recommendation: no customer label in the MVP (a human always edits and sends), and say so in the privacy notice template; revisit with the V1 customer-facing bot.
 - [ ] Help centre cookies. Recommendation: cookie-free like the widget; count article votes per day with a salted hash of IP and user agent (PRIV-01).
 
 ## Appendix A. User story and acceptance criteria standard
