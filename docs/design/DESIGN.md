@@ -178,16 +178,22 @@ shadcn/ui on Radix, themed only through `theme.css`. Changes from shadcn default
 | Tooltip | Used for icon-only controls; never hides essential information. |
 | Focus | 2 px `ring` outline with 2 px offset on every interactive element. |
 | Switch | 44 x 26 px, `primary` when on, slate 400 when off, always with a visible label. New rules start off. |
-| Side sheet | 480 px from the right, for adding or editing one item while the list stays visible (fields, invites). |
+| Side sheet | 480 px from the right, for adding or editing one item, or reading an article, while the page stays visible. Prefer a side sheet to navigating away. |
 | Dialog | 480 to 520 px, one decision. Destructive dialogs: red primary, typed confirmation, focus starts on Cancel. |
-| Toast | Bottom right, `foreground` background, 4 s; 10 s with Undo after a change that can be reversed. |
+| Alert bar | The default way to tell people something (UAT round 1). Shown next to what they just did, full width of that area: icon + one sentence + optional action (Undo) + dismiss. Success `accent` with emerald text, error red 50 with `destructive` text, info blue 50, warning amber 50. Errors stay until fixed; success stays until dismissed or the next action. |
+| Toast | Only for confirmations with no on-screen place to show them (a settings save). Top centre, `foreground` background, 4 s. Never at the bottom: on tall pages it is off screen. |
+| Field errors | Inline under the field, red text plus red outline and `aria-invalid`. No error summary at the top of a form. |
+| Completed action | A button that has done its job changes state (green, "Copied", "Transcript sent!", "Linked") and, where it can't be used again, disappears. Next steps stay disabled until the required step is done. |
+| Ticket tabs | Tickets an agent opens stay as tabs above the ticket card: number + subject, close with ×. |
+| Thumbs feedback | The chosen thumb fills (green up, red down), then both are replaced by "Thanks for the feedback". |
+| Status words | Presence and live states always show a word next to the dot (Live, Online, Away, Offline) and a one-line meaning. |
 | Empty state | Centred icon in an `accent` circle, one line saying why it's empty, one line saying what will appear. |
 | Rule builder | Rows of field, operator, value; a plain-English sentence above that reads the rule back. Shared by triggers, automations, views, macros and SLA. |
 | Charts | One hue (`primary`) for one series, 4 px rounded bar tops, hover tooltip, "Show as table" toggle; no legend for one series. |
 
 ### Layouts
 
-- **Agent app:** 72 px icon rail with tooltips, then up to three cards (list 380, content, side panel 300).
+- **Agent app:** 72 px icon rail with tooltips (Home first, then Inbox, Customers, Knowledge base, Reports, Settings), then up to three cards (list 380, content, side panel 300). The customer side panel can fold into a 44 px strip. Home is a dashboard: four count tiles, Needs you now, Your views, For you.
 - **Settings:** rail, 240 px settings menu, one column up to 760 px (tables up to 1040 px). One job per page; the chat widget page is the only two-pane page (settings plus live preview).
 - **Sign in and sign up:** centred 440 px card on `background`, product or tenant logo above.
 - **Customer side (help centre, form, requests, profile):** white page, 72 px header with the tenant's logo and brand colour (emerald by default), reading column up to 720 px, no rail.
