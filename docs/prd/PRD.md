@@ -4357,43 +4357,39 @@ Every story in sections 5 to 13 was checked against Appendix A for a success pat
 
 Every piece of work the orchestrator hands a sub-agent is one user story in the template below, and sections 5 to 13 are written in it. Those stories are complete enough to estimate and plan now (discovery). They are refined again just in time: by the orchestrator at each phase's backlog refinement, and once more when a story is assigned, against the Definition of Ready. Stories may be split, merged or reworded then; IDs stay stable and splits get suffixes (`CHT-05a`).
 
-### Story template (copy into every task)
+### Story template
 
-```markdown
-## <ID> <Short title in the user's words>
-Epic: <code and name> · Phase: <P0-P6> · Priority: MVP · Size: S | M | L
-Persona: <named persona from section 2>
+The template lives in one place: [`docs/stories/TEMPLATE.md`](../stories/TEMPLATE.md). The GitHub issue form (`.github/ISSUE_TEMPLATE/story.md`) is its skeleton, and this appendix keeps only the standard behind it. Each story file has these parts:
 
-**Story**
-As <specific persona>, I want <goal, not a UI element>, so that <outcome they care about>.
+- **Header:** epic, phase, size, persona, journey step, PRD refs, owner agent, lanes (every agent the story needs) and whether security review applies.
+- **Story and Context:** the persona's goal and outcome; links to the PRD section, any definition table and, for UI, the design screen.
+- **Acceptance criteria:** tagged Gherkin scenarios (below).
+- **Definitions and values:** every number, threshold, term and quoted message in a scenario, with its value or link, and the i18n key for quoted copy.
+- **Checkable rules:** measurable rules that are not scenarios, each saying how it is checked.
+- **Work by lane:** each agent's slice, the scenarios it makes pass and the paths it may touch.
+- **Interfaces:** tables, endpoints, socket events, ticket events with their source, jobs, webhooks and ADRs to read.
+- **Security and privacy** (when security review applies): personal data touched and abuse cases, each with its scenario.
+- **Test approach:** fixtures, the load profile for `@perf`, the evaluation set for `@eval`.
+- **Non-functional links, Out of scope, Depends on, Open questions, Docs impact, Test mapping.**
 
-**Context**
-<1-3 sentences: why it matters, PRD section links, journey step such as J3.4>
+In sections 5 to 13 each story carries its header line, Gherkin, definitions where a scenario needs a value, rules and notes. The rest is filled in on the story's GitHub issue at refinement.
 
-**Acceptance criteria**
-Scenario: <happy path, one behaviour>
-  Given <starting state>
-  And <more state>
-  When <one action by a user or the system>
-  Then <observable outcome>
-  And <more outcomes>
+### Scenario tags
 
-Scenario: <alternative path>
-Scenario: <validation or error>
-Scenario: <permission or tenant isolation>
-Scenario Outline: <same behaviour, varied data>
-  Examples:
-    | input | outcome |
+Every scenario starts with its story tag and exactly one level tag, plus any extra tags:
 
-**Rules** (measurable criteria that are not scenarios)
-- [ ] <for example: p95 under 300 ms on the seeded 100k-ticket tenant>
-
-**Non-functional links:** <NFR IDs from section 18>
-**Out of scope:** <explicit exclusions>
-**Depends on:** <story IDs>
-**Agent notes:** <tables, endpoints, packages likely touched>
-**Test mapping:** <each scenario becomes a test tagged @<ID>>
-```
+| Tag | Meaning | Test |
+| --- | --- | --- |
+| `@<ID>` | The story (`@CHT-05`; a split story uses its own ID, `@CHT-05a`) | Required |
+| `@unit` | A pure rule in `packages/domain` or `packages/rules` | Vitest unit |
+| `@api` | Behaviour through the REST API | Vitest + Testcontainers |
+| `@worker` | A background job, email, webhook or scheduled rule | Integration test running the job |
+| `@realtime` | Behaviour over Socket.IO | Two socket clients |
+| `@ui` | What a person sees in a browser | Playwright |
+| `@eval` | Model output that varies run to run | AI-05 evaluation case against its bar |
+| `@a11y` | Keyboard, screen reader, focus, contrast | Playwright + axe |
+| `@perf` | A timing or throughput claim | k6 or the local load script, profile named |
+| `@security` | Another workspace, a role without access, an abuse case | Proves the database refuses too |
 
 ### Writing the story
 
@@ -4407,8 +4403,11 @@ Scenario Outline: <same behaviour, varied data>
 ### Writing acceptance criteria
 
 - **Outcome, not implementation.** Describe what is observable (API response, UI state, email sent, row stored), never the code path.
-- **Declarative Gherkin.** Given, When, Then in business language; one When per scenario; no clicks, selectors or coordinates.
-- **Testable and measurable.** Numbers instead of adjectives: "within 2 seconds", never "fast" or "user-friendly".
+- **Declarative Gherkin.** Given, When, Then in business language; every scenario has a Given, exactly one When and a Then; no clicks, selectors or coordinates.
+- **One behaviour per scenario.** No "or" in a When or Then: use a Scenario Outline when only data varies, or two scenarios when the behaviour differs.
+- **Testable and measurable.** Numbers instead of adjectives: "within 2 seconds", never "fast" or "user-friendly". Every number, threshold and term appears in the story's definitions with its value.
+- **Tagged.** Every scenario has its story tag and one level tag (above), so the test-engineer knows which test to write.
+- **Checks without an action are rules.** "The repository has no dependabot.yml" is a checkable rule, not a scenario.
 - **Independent scenarios.** Each scenario sets up its own Given and passes or fails on its own.
 - **Coverage.** At least the happy path, one alternative or edge case, one validation or error case, and for anything that reads or writes tenant data, one permission or tenant-isolation case. UI stories add an accessibility scenario or rule.
 - **Size check.** Three to eight scenarios. More than eight means the story should be split.
@@ -4419,14 +4418,19 @@ Scenario Outline: <same behaviour, varied data>
 
 - [ ] Story follows the template, with persona, goal and benefit filled in
 - [ ] Acceptance criteria cover happy, alternative, error and permission paths
+- [ ] Every scenario has the story tag, one level tag, a Given, one When and a Then
+- [ ] Every number, threshold and term in a scenario is in Definitions and values
 - [ ] Dependencies are merged or explicitly stubbed
-- [ ] Size is S, M or L; anything larger has been split
-- [ ] Affected tables, endpoints and packages are named in the agent notes
+- [ ] Size is S, M or L with at most 8 scenarios; anything larger has been split
+- [ ] Owner agent is confirmed, and Work by lane lists every agent and path the story needs
+- [ ] Affected tables, endpoints, events and ADRs are named in Interfaces
+- [ ] Out of scope is filled in
 - [ ] Open questions that block it are answered or the story is parked
 
 ### Definition of Done (applies to every story)
 
 - [ ] Every scenario has an automated test tagged with the story ID, written before the implementation and now passing
+- [ ] `@perf` scenarios pass in the named load script; `@eval` scenarios meet their AI-05 bar
 - [ ] Lint, type check, unit, integration and affected end-to-end tests pass in CI
 - [ ] Cross-tenant leak tests pass; RLS policy exists for any new table
 - [ ] Security review agent has approved any change touching auth, sessions, RLS, uploads, webhooks, AI or personal data, and you have approved at gate G2 where required
@@ -4438,8 +4442,8 @@ Scenario Outline: <same behaviour, varied data>
 ### How sub-agents use it
 
 1. The orchestrator copies the story into the task, adds branch name `story/<ID>-<slug>`, and assigns it.
-2. The agent turns each scenario into a failing test first, tagged `@<ID>`.
-3. It implements until the tests pass, then opens a pull request listing each scenario and its test.
+2. The test-engineer turns each scenario into a failing test first, at the level its tag names, tagged `@<ID>`.
+3. Each agent in Work by lane implements its slice in turn on the same branch (backend or AI first, then realtime, then frontend), touching only its paths, until the tests pass. The owner opens one pull request listing each scenario and its test.
 4. QA and, where required, the security reviewer check each scenario against the running build before the orchestrator merges.
 
 Sources for this standard: [Atlassian, User stories](https://www.atlassian.com/agile/project-management/user-stories); [Atlassian, Acceptance criteria](https://www.atlassian.com/work-management/project-management/acceptance-criteria); [INVEST](<https://en.wikipedia.org/wiki/INVEST_(mnemonic)>); [Mountain Goat Software, story splitting](https://www.mountaingoatsoftware.com/agile/user-stories/story-splitting-how-to-split-user-stories-so-teams-can-finish).
