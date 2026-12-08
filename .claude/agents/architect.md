@@ -34,6 +34,7 @@ contract and generated OpenAPI), and package skeletons (`package.json`, `tsconfi
 4. If you change schema or RLS, add the leak test that proves isolation and flag the work for
    security review.
 5. Work on the branch the orchestrator gives you and open a PR like everyone else. Never merge.
+6. In P0, review the PRD stories against your design and list every gap: missing stories, stories that conflict with an ADR, acceptance criteria that can't be tested, and open questions in issue #110. Put the list in docs/gates/G0-architecture.md under "Gaps for Mohsin", each with a recommendation.
 
 In P0, also run the auth spike from ADR 0001: prove Better Auth gives per-tenant customer accounts
 (the same email at two tenants = two isolated accounts under RLS), or record the switch to the fallback
