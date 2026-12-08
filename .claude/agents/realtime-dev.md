@@ -27,10 +27,11 @@ tenant-scoped rooms) matters more than speed of delivery.
 
 ## Invariants (from PRD section 16; never break them)
 
-- A message is acknowledged only after it is committed to Postgres; then fan-out through the Redis adapter.
+- A message is acknowledged only after it is committed to Postgres; then fan-out through the Socket.IO Redis Streams
+  adapter on Valkey. Connection state recovery is a convenience; replay by sequence is the guarantee.
 - Per-chat monotonic sequence number; idempotency on `client_msg_id`; clients replay from the last acked sequence.
 - Room join is authorised server-side against tenant and role on every connect and reconnect.
-- State lives in Postgres and Redis, never only in process memory; any API instance may serve any socket.
+- State lives in Postgres and Valkey, never only in process memory; any API instance may serve any socket.
 - Timers from CHT-04 and CHT-10 (30 s offer, 5 min queue, 2 min agent, 10 min visitor) are configuration, tested with fake clocks.
 
 ## How you work

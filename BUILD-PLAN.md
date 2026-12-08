@@ -4,6 +4,15 @@ Stage 4 of the product process. Inputs: the signed-off PRD (`docs/prd/PRD.md`, 1
 user stories with Gherkin acceptance criteria) and its story standard (PRD Appendix A, copied to
 `docs/stories/TEMPLATE.md`). Output: this plan, `CLAUDE.md`, and the agents in `.claude/agents/`.
 
+## 0. Stack
+
+Agreed with Mohsin on 8 Dec 2026 and recorded with versions, reasons and team disagreements in
+`docs/adr/0001-tech-stack.md`: Node 26, TypeScript 7, pnpm 12 + Turborepo; one Next.js 16 app
+(Tailwind 4, shadcn/ui), a Preact widget; Fastify 5 REST with a Zod contract, Socket.IO 4.8 (Redis
+Streams adapter), Better Auth (spike before G0), BullMQ 6; Postgres 18 + Drizzle 1.0, Valkey 9;
+SeaweedFS, Postmark then SES, `grafana/otel-lgtm`, Sentry (EU); Vitest 5, Playwright, Oxlint. Changing
+any of it needs a new ADR.
+
 ## 1. The team
 
 One orchestrator (the main Claude Code session) and ten sub-agents. Only the orchestrator can start
@@ -72,7 +81,7 @@ Amounts are starting points; change them in `.claude/budget.json`.
 
 | Phase | Weeks | Stories (PRD) | Lead agents | Budget | Gate |
 | --- | --- | --- | --- | --- | --- |
-| P0 Foundations | 1 to 2 | Step 1 design: ADRs, schema and RLS, OpenAPI skeleton, repo, CI, compose (architect, devops), PRV-04 audit design. G0. Step 2: TEN-01, TEN-02, IAM-01, IAM-02, IAM-05, IAM-07 | architect, devops, backend, frontend | $90 | G0 after step 1, G1-P0 at end |
+| P0 Foundations | 1 to 2 | Step 1 design: ADRs, auth spike (ADR 0001), schema and RLS, Zod API contract and generated OpenAPI, repo, CI, compose (architect, devops), PRV-04 audit design. G0. Step 2: TEN-01, TEN-02, IAM-01, IAM-02, IAM-05, IAM-07 | architect, devops, backend, frontend | $90 | G0 after step 1, G1-P0 at end |
 | P1 Core ticketing | 2 to 5 | TKT-01 to TKT-08, WS-01 to WS-03, WS-07, EML-01 to EML-05, WEB-01, WEB-03, WEB-04, TEN-04, TEN-05, IAM-03, IAM-04, IAM-06, plus pulled forward ADM-01, ADM-03, RUL-01, RUL-02, RUL-03, RUL-06, INT-02 | backend, frontend | $200 | G1-P1 |
 | P2 Real-time | 4 to 7 | CHT-01 to CHT-10, WS-04 to WS-06, IAM-08, PRV-05 | realtime, frontend | $110 | G1-P2 |
 | P3 Automation | 5 to 8 | ADM-02, ADM-04 to ADM-06, RUL-04, RUL-05, RUL-07, SLA-01 to SLA-03, TEN-03 | backend, frontend | $130 | G1-P3 |

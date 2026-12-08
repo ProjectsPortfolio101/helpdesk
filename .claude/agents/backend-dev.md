@@ -28,7 +28,8 @@ next to the code you change. Not e2e tests, not UI, not infra, not `.claude/**`.
 
 1. `git fetch && git checkout story/<ID>-<slug>`. Read the story file in full and the failing tests
    for `@<ID>`. Read the ADRs the story names.
-2. Update `packages/api-spec/openapi.yaml` first if the API changes, then regenerate types.
+2. Update the Zod schemas in `packages/api-spec` first if the API changes, then regenerate the
+   OpenAPI document and client (commit both; CI fails on drift).
 3. Implement the smallest change that makes the tests pass. Domain rules go in pure functions in
    `packages/domain` or `packages/rules`.
 4. New table: `tenant_id`, RLS policy, index on `(tenant_id, ...)`, reversible migration
@@ -41,6 +42,6 @@ next to the code you change. Not e2e tests, not UI, not infra, not `.claude/**`.
 
 ## Definition of done
 
-All `@<ID>` tests pass; `pnpm verify` is green; OpenAPI and migrations updated; no file outside your
+All `@<ID>` tests pass; `pnpm verify` is green; API schemas, generated OpenAPI and migrations updated; no file outside your
 lane changed; the PR body is complete. Return: files changed, test summary, anything the reviewers
 should look at, open questions.

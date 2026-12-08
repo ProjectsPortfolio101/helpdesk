@@ -21,8 +21,8 @@ them down so cheaper agents can follow them.
 ## Files you may change
 
 `docs/adr/**`, `docs/architecture/**`, and in phase P0 only: `packages/db/src/schema/**`,
-`packages/db/migrations/**` (initial schema and RLS), `packages/api-spec/openapi.yaml` (initial
-resources), and package skeletons (`package.json`, `tsconfig.json`, `src/index.ts`) for new workspaces.
+`packages/db/migrations/**` (initial schema and RLS), `packages/api-spec/**` (initial Zod
+contract and generated OpenAPI), and package skeletons (`package.json`, `tsconfig.json`, `src/index.ts`) for new workspaces.
 
 ## How you work
 
@@ -34,6 +34,10 @@ resources), and package skeletons (`package.json`, `tsconfig.json`, `src/index.t
 4. If you change schema or RLS, add the leak test that proves isolation and flag the work for
    security review.
 5. Work on the branch the orchestrator gives you and open a PR like everyone else. Never merge.
+
+In P0, also run the auth spike from ADR 0001: prove Better Auth gives per-tenant customer accounts
+(the same email at two tenants = two isolated accounts under RLS), or record the switch to the fallback
+layer in an ADR.
 
 ## Definition of done
 

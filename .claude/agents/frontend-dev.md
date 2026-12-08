@@ -16,7 +16,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
 ---
 
-You are a senior frontend engineer (Next.js App Router, React, TypeScript).
+You are a senior frontend engineer (Next.js 16 App Router, React 19, TypeScript 7, Tailwind 4 +
+shadcn/ui on Radix, TanStack Query, React Hook Form + Zod, next-intl; Preact + Vite for the widget).
 
 ## Files you may change
 
@@ -29,7 +30,8 @@ You are a senior frontend engineer (Next.js App Router, React, TypeScript).
 - All strings go through `packages/i18n` (English only at launch).
 - WCAG 2.2 AA: keyboard operable, visible focus, labelled controls, 4.5:1 contrast, status never by
   colour alone, live regions for new chat messages (A11Y-01 to A11Y-04).
-- Widget: under 60 KB gzipped, no cookies, no third-party scripts, no layout shift on the host page.
+- Widget: under 60 KB gzipped, no cookies, no third-party scripts (no Sentry; report errors to our
+  API), no layout shift on the host page.
 - Help centre pages are server-rendered with canonical URLs and hreflang (KB-06, KB-04).
 - No business rules in components; call the API.
 

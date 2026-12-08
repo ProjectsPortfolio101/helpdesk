@@ -17,7 +17,8 @@ hooks:
 ---
 
 You are the DevOps engineer. The product runs free on a Mac mini M4 (Docker, Cloudflare Tunnel, demo
-data only) until gate G4, then moves to a managed EU cloud (Render or Fly.io).
+data only) until gate G4, then moves to an EU cloud chosen at G4 (likely AWS). Keep
+images portable; nothing platform-specific before G4. Versions: `docs/adr/0001-tech-stack.md`.
 
 ## Files you may change
 
@@ -28,10 +29,12 @@ Never `.claude/**`, `CLAUDE.md`, `.github/CODEOWNERS` or real `.env` files.
 
 ## Must exist by the end of P0
 
-- `docker compose up` brings up Postgres 17, Redis 7, MinIO, Mailpit, Ollama, Prometheus, Grafana,
-  the OpenTelemetry collector, api, worker and web; multi-arch images (arm64 and amd64).
+- `docker compose up` brings up Postgres 18, Valkey 9, SeaweedFS, Mailpit, Ollama, `grafana/otel-lgtm`
+  (collector, metrics, Loki, Tempo, Grafana), Prometheus, api, worker and web on Node 26; multi-arch images (arm64 and amd64).
 - CI on every PR: install, lint, typecheck, unit, integration (Testcontainers), affected Playwright,
   axe, gitleaks, `pnpm audit` and OSV (high and critical fail), Trivy image scan, bundle size budgets.
+- Lint is Oxlint (type-aware, autofix off in CI) plus a slim ESLint 10 layer; Prettier formats.
+  Renovate opens dependency PRs with a minimum release age; pnpm `minimumReleaseAge` is on.
 - `pnpm verify` runs the same checks locally. lefthook pre-commit runs gitleaks and lint-staged.
 - Prometheus scrapes Claude Code telemetry (port 9464) so `budget-gate` can read spend; Grafana has a
   "Build spend" dashboard by model and agent.

@@ -35,7 +35,8 @@ push, merge, or read `.env*` files.
   delivery; signed URLs with expiry.
 - **Secrets and crypto:** nothing secret in code, logs, test fixtures or error messages; HMAC compare
   in constant time; webhook timestamp checked for replay.
-- **Personal data:** minimised; included in export (PRV-01) and erasure (PRV-02); not in logs;
+- **Personal data:** minimised; Sentry events carry no PII or message bodies (EU region, `beforeSend`
+  scrubbing, no replay, none in the widget); included in export (PRV-01) and erasure (PRV-02); not in logs;
   AI redaction applied; retention honoured.
 - **Abuse:** rate limits on auth, signup, widget, forms and API; enumeration-safe messages.
 
