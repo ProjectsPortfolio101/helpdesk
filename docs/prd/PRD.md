@@ -3233,6 +3233,7 @@ Epic phase P3. Stories marked "pulled forward" are built in P1 because ticketing
 ```gherkin
 @ADM-01 @api
 Scenario: Create a group
+  Given no group "Billing" exists
   When Marco creates the group "Billing" and adds Aisha
   Then Billing appears in group pickers, views and rule conditions
 
@@ -3251,29 +3252,33 @@ Scenario: Delete a group with open tickets
 
 @ADM-01 @api @security
 Scenario: Agents cannot manage groups
-  When Aisha calls the group API to create a group
-  Then the API returns 403
+  Given Aisha is an agent
+  When Aisha creates a group through the API
+  Then she receives 403 and no group is created
 
-@ADM-01 @ui
+@ADM-01 @api
 Scenario Outline: Invalid group names
+  Given a group "Support" exists
   When Marco creates a group named "<name>"
-  Then he sees "<message>" and nothing is saved
+  Then it is refused with "<message>"
+  And nothing is saved
   Examples:
     | name    | message                         |
     | (blank) | Enter a group name              |
     | Support | A group with this name exists   |
 
-@ADM-01 @ui @security
+@ADM-01 @api @security
 Scenario: Groups belong to one workspace
   Given workspace B has a group "Billing"
   When Marco in workspace A adds an agent to that group's ID
-  Then he sees "Group not found"
+  Then it is refused with "Group not found"
 
-@ADM-01 @ui @security
+@ADM-01 @api
 Scenario: The last group cannot be deleted
   Given Support is the workspace's only group
-  When Marco tries to delete it
-  Then he sees "A workspace needs at least one group" and nothing changes
+  When Marco deletes it
+  Then it is refused with "A workspace needs at least one group"
+  And nothing changes
 ```
 
 #### ADM-02 Recognise customers' organisations
@@ -3299,39 +3304,50 @@ Scenario: Old tickets are not rewritten
   When Marco changes Acme's tier to "Enterprise"
   Then the existing ticket keeps "Standard"
 
-@ADM-02 @ui
+@ADM-02 @api
 Scenario: Duplicate domain
-  When Marco adds "acme.com" to a second organisation
-  Then he sees "acme.com already belongs to Acme" and nothing is saved
+  Given organisation Acme has domain "acme.com"
+  When Marco adds "acme.com" to organisation Globex
+  Then it is refused with "acme.com already belongs to Acme"
+  And nothing is saved
 
 @ADM-02 @api @security
-Scenario: Agents can read organisations but only edit notes
+Scenario Outline: Agents can read organisations but only edit notes
   Given I am signed in as an agent
-  When I try to change Acme's domains, tags or tier
-  Then I receive 403
-  But I can edit Acme's notes
+  When I change Acme's <attribute>
+  Then the result is <result>
+  Examples:
+    | attribute | result |
+    | domains   | 403    |
+    | tags      | 403    |
+    | tier      | 403    |
+    | notes     | saved  |
 
 @ADM-02 @api @security
 Scenario: Domain mapping is per workspace
   Given workspace B has an organisation with domain "acme.com"
   When Marco adds "acme.com" to an organisation in workspace A
-  Then it is saved in workspace A, and new end users in workspace B are unaffected
+  Then it is saved in workspace A
+  And new end users from acme.com in workspace B still join workspace B's organisation
 
-@ADM-02 @ui @security
+@ADM-02 @api
 Scenario: Public email domains are refused
-  When Marco adds "gmail.com" as an organisation domain
-  Then he sees "Free email domains can't be mapped to an organisation" and nothing is saved
+  Given organisation Acme exists
+  When Marco adds "gmail.com" as Acme's domain
+  Then it is refused with "Free email domains can't be mapped to an organisation"
+  And nothing is saved
 ```
 
-**Rules:** tier is a drop-down seeded with Standard, Premium, Enterprise.
+**Rules:** tier is a drop-down seeded with Standard, Premium, Enterprise (checked by: test). The free-email domain list is a bundled list of the 100 most common providers (proposed).
 
 #### ADM-03 Capture structured data with custom ticket fields
 
 **As** Marco, an admin, **I want** to add custom fields such as order number or product, **so that** we capture the data we need for routing and reporting instead of abusing tags. Phase P1 (pulled forward) · Size L (split ADM-03a field types and storage, ADM-03b archive and restore) · Depends on: TKT-01
 
 ```gherkin
-@ADM-03 @ui
+@ADM-03a @api
 Scenario Outline: Create a field of each type
+  Given no field called "<title>" exists
   When Marco creates a <type> field "<title>"
   Then it shows on the ticket form and stores values as a typed value, never as tags
   Examples:
@@ -3345,51 +3361,74 @@ Scenario Outline: Create a field of each type
     | date         | Renewal date   |
     | regex        | VAT number     |
 
-@ADM-03 @api
+@ADM-03a @api
 Scenario: Field settings
-  When Marco creates a field
-  Then he can set agent title and description, end-user title and description, visible to end users, editable by end users, required to solve and required on submit
+  Given no field called "Order number" exists
+  When Marco creates "Order number" with agent and end-user titles and descriptions, visible to end users, editable by end users, required to solve and required on submit
+  Then each of those settings is stored and returned for the field
 
-@ADM-03 @api @security
+@ADM-03a @api
 Scenario: Required to solve
-  Given "Product" is required to solve and is blank
-  When Aisha sets the ticket to Solved
-  Then the save is refused and the Product field is highlighted
+  Given "Product" is required to solve and is blank on ticket 101
+  When Aisha sets ticket 101 to Solved
+  Then the save is refused with "Product is required to solve this ticket"
+  And ticket 101 stays in its current status
 
-@ADM-03 @ui
+@ADM-03b @api
 Scenario: Delete archives the field
   Given tickets have values for "Product"
   When Marco deletes the field and confirms
-  Then it disappears from forms but existing values stay on tickets, in search and in exports
-  And Marco can restore it
+  Then it no longer shows on forms
+  And existing values stay on tickets, in search and in exports
 
-@ADM-03 @api
+@ADM-03b @api
+Scenario: Restore an archived field
+  Given "Product" was deleted and is archived
+  When Marco restores it
+  Then it shows on forms again with its earlier values
+
+@ADM-03b @api
 Scenario: Drop-down option keys are stable
+  Given 4 tickets and the trigger "Starter onboarding" use the option "Basic plan"
   When Marco renames the option "Basic plan" to "Starter plan"
-  Then tickets and rules that used that option keep working
+  Then the 4 tickets show "Starter plan"
+  And the trigger still matches tickets with that option
 
-@ADM-03 @ui
+@ADM-03a @api
 Scenario Outline: Field values are validated by type
   Given a <type> field "<title>"
   When Aisha saves the value "<value>"
-  Then she sees "<message>" and the value is not saved
+  Then it is refused with "<message>"
+  And the value is not saved
   Examples:
     | type    | title        | value      | message                        |
     | integer | Seats        | 3.5        | Enter a whole number           |
     | date    | Renewal date | 31/02/2027 | Enter a valid date             |
     | regex   | VAT number   | XX123      | Does not match the required format |
 
-@ADM-03 @api @security
-Scenario: Agents cannot manage fields
+@ADM-03a @api @security
+Scenario Outline: Agents cannot manage fields
   Given I am signed in as an agent
-  When I try to create, edit or delete a custom field
-  Then I receive 403
+  When I <action> a custom field
+  Then I receive 403 and nothing changes
+  Examples:
+    | action |
+    | create |
+    | edit   |
+    | delete |
 
-@ADM-03 @api @security
+@ADM-03a @api @security
 Scenario: Fields belong to one workspace
-  When an admin of workspace A sets a value on a field ID from workspace B
+  Given field F belongs to workspace B
+  When an admin of workspace A sets a value on field F
   Then they receive 422 with "Unknown field" and nothing is saved
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | ADM-03a field types, settings and validation (6 scenarios, @ADM-03a); ADM-03b archive, restore and stable option keys (3, @ADM-03b) |
 
 **Agent notes:** `ticket_field_values` with typed columns; rule conditions use `field:<key>`.
 
@@ -3400,13 +3439,19 @@ Scenario: Fields belong to one workspace
 ```gherkin
 @ADM-04 @ui
 Scenario: Reorder fields
-  When Marco drags "Product" above "Order number" and saves
+  Given "Order number" is above "Product" on the ticket form
+  When Marco moves "Product" above "Order number" and saves
   Then the agent ticket form and the web form show that order
 
 @ADM-04 @ui @a11y
-Scenario: Reorder without dragging
-  When Marco moves "Product" up with the Move up button, using a mouse or only the keyboard
-  Then the result is the same as dragging (NFR A11Y-06)
+Scenario Outline: Reorder without dragging
+  Given "Order number" is directly above "Product"
+  When Marco presses Move up on "Product" using <input>
+  Then "Product" is above "Order number", as when dragging (NFR A11Y-06)
+  Examples:
+    | input         |
+    | a mouse       |
+    | only the keyboard |
 
 @ADM-04 @ui
 Scenario: Hidden from customers
@@ -3417,13 +3462,14 @@ Scenario: Hidden from customers
 @ADM-04 @ui @a11y
 Scenario: Moving the first field up does nothing
   Given "Product" is the first field
-  Then its Move up button is disabled and announced as unavailable
+  When Marco moves keyboard focus to its Move up button
+  Then the button is disabled and announced as unavailable
 
 @ADM-04 @api @security
 Scenario: Agents cannot change the form
   Given I am signed in as an agent
-  When I try to reorder the ticket form
-  Then I receive 403
+  When I reorder the ticket form through the API
+  Then I receive 403 and the order is unchanged
 
 @ADM-04 @api @security
 Scenario: Hidden fields cannot be set by customers
@@ -3441,13 +3487,16 @@ Scenario: Hidden fields cannot be set by customers
 ```gherkin
 @ADM-05 @api
 Scenario: Weekly schedule
+  Given the workspace timezone is Europe/London
   When Marco sets Monday to Friday 09:00 to 17:30 in Europe/London
   Then the schedule is saved in the workspace timezone
 
-@ADM-05 @ui
+@ADM-05 @api
 Scenario: Holiday
-  Given 25 December is a holiday
-  Then SLA business-hour clocks do not run and the chat widget shows offline mode on that day
+  Given 25 December is a holiday and ticket 101 has a running business-hours SLA clock
+  When it is 25 December at 10:00 in the workspace timezone
+  Then ticket 101's clock is paused
+  And the chat widget shows offline mode
 
 @ADM-05 @api
 Scenario: Daylight saving change
@@ -3455,25 +3504,33 @@ Scenario: Daylight saving change
   When clocks change on the last Sunday of March
   Then opening still happens at 09:00 local time
 
-@ADM-05 @ui
+@ADM-05 @api
 Scenario: Overlapping intervals
-  When Marco enters 09:00 to 13:00 and 12:00 to 17:00 on the same day
-  Then he sees "Intervals overlap" and nothing is saved
+  Given Monday has no hours yet
+  When Marco saves 09:00 to 13:00 and 12:00 to 17:00 for Monday
+  Then it is refused with "Intervals overlap"
+  And nothing is saved
 
-@ADM-05 @ui
+@ADM-05 @api
 Scenario Outline: Invalid hours
-  When Marco enters <interval> on Monday
-  Then he sees "<message>" and nothing is saved
+  Given Monday has no hours yet
+  When Marco saves <interval> for Monday
+  Then it is refused with "<message>"
+  And nothing is saved
   Examples:
     | interval          | message                          |
     | 17:30 to 09:00    | End time must be after start time |
     | 09:00 to 09:00    | End time must be after start time |
 
 @ADM-05 @api @security
-Scenario: Agents cannot change business hours
+Scenario Outline: Agents cannot change business hours
   Given I am signed in as an agent
-  When I try to change the schedule or holidays
-  Then I receive 403
+  When I change the <setting>
+  Then I receive 403 and nothing changes
+  Examples:
+    | setting         |
+    | weekly schedule |
+    | holidays        |
 
 @ADM-05 @ui @security
 Scenario: Each workspace has its own schedule
@@ -3493,10 +3550,11 @@ Scenario: Schedule editor is accessible
 **As** Marco, an admin, **I want** to clone an existing trigger, automation, macro or view, **so that** I can build a variant without starting from scratch or breaking the original. Phase P3 · Size S · Depends on: RUL-01 to RUL-04
 
 ```gherkin
-@ADM-06 @ui
+@ADM-06 @api
 Scenario: Clone is inactive
-  When Marco clones the trigger "Notify group on new ticket"
-  Then a copy named "Notify group on new ticket (copy)" opens inactive
+  Given the active trigger "Notify group on new ticket"
+  When Marco clones it
+  Then a copy named "Notify group on new ticket (copy)" is created inactive
   And the original is unchanged
 
 @ADM-06 @api
@@ -3506,15 +3564,19 @@ Scenario: A cloned name that already exists
   Then the new copy is named "Notify group on new ticket (copy 2)"
 
 @ADM-06 @api @security
-Scenario: Agents can clone only their personal views and macros
+Scenario Outline: Agents can clone only their personal views and macros
   Given I am signed in as an agent
-  When I clone a shared trigger
-  Then I receive 403
-  But cloning my personal view creates a personal copy only I can see
+  When I clone <rule>
+  Then <result>
+  Examples:
+    | rule                | result                                          |
+    | a shared trigger    | I receive 403                                   |
+    | my personal view    | a personal copy is created that only I can see  |
 
 @ADM-06 @api @security
 Scenario: Cloning a rule from another workspace
-  When Marco clones a rule ID from another workspace
+  Given rule R belongs to workspace B
+  When Marco, in workspace A, clones rule R
   Then he receives 404
 ```
 
