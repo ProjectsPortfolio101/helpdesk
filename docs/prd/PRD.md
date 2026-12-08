@@ -2584,10 +2584,10 @@ Phase P2 unless noted. Real-time architecture is in section 16. All chat events 
 **As** Marco, an admin, **I want** to copy one script snippet that loads our branded chat widget, **so that** customers can chat from our website without a developer. Phase P2 · Size M · Depends on: TEN-01, ADM-01 · NFR: PERF-05, SEC-02, SEC-08, A11Y-01, A11Y-02 · Related: PRV-05
 
 ```gherkin
-@CHT-01 @ui
+@CHT-01 @api @security
 Scenario: Admin copies the install snippet
-  Given Marco is on Admin > Channels > Chat
-  When he copies the install snippet
+  Given Marco is an admin and the chat channel is on
+  When he requests the install snippet
   Then the snippet contains a single async script tag with the workspace's public widget key
   And no secret or agent token appears in it
 
@@ -2596,48 +2596,72 @@ Scenario: Widget loads on an allowed domain
   Given the snippet is on a page served from an allowed domain
   When a visitor opens the page
   Then the launcher appears within 1 second of page load on a cable connection
-  And the widget bundle is under 60 KB gzipped
 
 @CHT-01 @api @security
 Scenario: Widget refuses a domain not on the allow list
   Given the allow list contains only "shop.example.com"
   When the snippet is loaded from "evil.example.net"
-  Then the widget does not render and the API rejects the session with 403
+  Then the API rejects the widget session with 403
+  And the widget does not render
 
-@CHT-01 @realtime
+@CHT-01 @ui @security
 Scenario: Widget sets no cookies
-  When a visitor loads the widget
-  Then no cookies are set and the visitor token lives in localStorage only
+  Given the snippet is on a page served from an allowed domain
+  When a visitor loads the widget and starts a chat
+  Then no cookies are set
+  And the visitor token is kept in localStorage only
+
+@CHT-01 @ui
+Scenario: Branding applies
+  Given Marco set the brand colour #1F6FEB and the greeting "Hi, how can we help?"
+  When a visitor opens the widget
+  Then the launcher and header use that colour
+  And the greeting shows
 
 @CHT-01 @ui @a11y
-Scenario: Branding applies
-  Given Marco set the brand colour and greeting text
-  When a visitor opens the widget
-  Then the launcher and header use that colour and the greeting shows
-  And text keeps at least 4.5:1 contrast or the admin sees a contrast warning
+Scenario: A low-contrast brand colour is flagged
+  Given the widget header text is white
+  When Marco saves the brand colour #FFFF00
+  Then he sees "Text on this colour is hard to read (contrast below 4.5:1)"
 
 @CHT-01 @api @security
-Scenario: Only admins change widget settings
+Scenario Outline: Only admins change widget settings
   Given I am signed in as an agent
-  When I try to change the allow list, branding or install key
-  Then I receive 403
+  When I change the widget's <setting>
+  Then I receive 403 and the setting is unchanged
+  Examples:
+    | setting     |
+    | allow list  |
+    | branding    |
+    | install key |
 
 @CHT-01 @ui @a11y
-Scenario: Widget works with a keyboard and a screen reader
+Scenario Outline: Widget works with a keyboard and a screen reader
   Given I use only a keyboard and a screen reader on a host page
-  When I open the launcher, then close the widget
-  Then focus moves into the widget while it is open and returns to the launcher when it closes
+  And the widget is <state>
+  When I <action>
+  Then focus <focus>
   And every control has an accessible name and axe reports no serious or critical violations
+  Examples:
+    | state  | action                       | focus                          |
+    | closed | open the launcher            | moves into the widget          |
+    | open   | close the widget with Escape | returns to the launcher        |
 ```
 
-**Rules:** keyboard operable and screen-reader labelled (WCAG 2.2 AA); widget runs in an iframe so host-page CSS cannot leak in. **Out of scope:** mobile SDKs, proactive chat triggers (V1).
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Within 1 second | Launcher visible within 1 s of the host page's load event, cable profile (5 Mbps, 28 ms RTT) in Playwright |
+
+**Rules:** keyboard operable and screen-reader labelled (WCAG 2.2 AA); widget runs in an iframe so host-page CSS cannot leak in (checked by: review); widget bundle under 60 KB gzipped (checked by: CI bundle-size budget, PERF-05). **Out of scope:** mobile SDKs, proactive chat triggers (V1).
 
 #### CHT-02 Start a chat with a pre-chat form
 
 **As** Tom, a customer, **I want** to give my name, email and question before chatting, **so that** the agent knows who I am and I don't repeat myself. Phase P2 · Size S · Depends on: CHT-01 · NFR: PRIV-01
 
 ```gherkin
-@CHT-02 @ui
+@CHT-02 @realtime
 Scenario: Visitor starts a chat
   Given the pre-chat form requires name, email and message
   When Tom submits valid values
@@ -2646,31 +2670,35 @@ Scenario: Visitor starts a chat
 
 @CHT-02 @ui
 Scenario Outline: Validation errors
+  Given the pre-chat form requires name, email and message
   When Tom submits with <field> set to <value>
-  Then he sees "<error>" next to the field and no ticket is created
+  Then he sees "<error>" next to the field
+  And no ticket is created
   Examples:
     | field   | value     | error                     |
     | email   | not-email | Enter a valid email       |
     | message | (blank)   | Tell us how we can help   |
 
-@CHT-02 @worker
+@CHT-02 @realtime @security
 Scenario: Returning customer is matched
   Given a user with email "tom@example.com" exists in the workspace
-  When Tom starts a chat with that email
-  Then the chat is linked to the existing user and not a duplicate
-  But the chat does not grant access to Tom's other tickets until he signs in
+  When Tom starts a chat with that email without signing in
+  Then the chat is linked to the existing user and no duplicate is created
+  And the widget shows none of Tom's other tickets
 
-@CHT-02 @ui
+@CHT-02 @api @security
 Scenario: Too many chats from one visitor
   Given 5 chats were started from the same IP address in the last minute
   When the visitor submits the pre-chat form again
-  Then they see "Too many requests. Try again in a minute." and no ticket is created
+  Then it is refused with 429 and "Too many requests. Try again in a minute."
+  And no ticket is created
 
-@CHT-02 @ui @security
+@CHT-02 @realtime @security
 Scenario: A matched email links only within this workspace
   Given "tom@example.com" is a customer in workspace B but not in workspace A
   When Tom starts a chat on workspace A's widget with that email
-  Then a new customer is created in workspace A and nothing from workspace B is linked
+  Then a new customer is created in workspace A
+  And nothing from workspace B is linked
 
 @CHT-02 @ui @a11y
 Scenario: Pre-chat form errors are announced
@@ -2679,49 +2707,57 @@ Scenario: Pre-chat form errors are announced
   Then the error is announced and focus moves to the email field
 ```
 
-**Rules:** the privacy notice link is shown on the form; consent text is admin-editable.
+**Rules:** the privacy notice link is shown on the form; consent text is admin-editable (checked by: Playwright test).
 
 #### CHT-03 Resume my chat after a page change
 
 **As** Tom, a customer, **I want** my conversation to continue when I move between pages or reload, **so that** I don't lose my place. Size M · Depends on: CHT-02 · NFR: SEC-08
 
 ```gherkin
-@CHT-03 @ui @perf
+@CHT-03 @realtime @perf
 Scenario: Reload keeps the chat
   Given Tom has an open chat
   When he reloads the page
   Then the widget reopens with the full transcript within 2 seconds
 
-@CHT-03 @ui
+@CHT-03 @realtime @security
 Scenario: Visitor token expires
   Given Tom's visitor token is older than 24 hours
   When he opens the widget
   Then a new chat starts and the old transcript is not shown
 
-@CHT-03 @api @security
+@CHT-03 @realtime @security
 Scenario: Token from another workspace is refused
   Given a visitor token issued by workspace A
   When it is presented to workspace B's widget
   Then the connection is rejected with 403 and nothing from either workspace is returned
 
-@CHT-03 @ui @security
+@CHT-03 @realtime @security
 Scenario: A tampered token is refused
   Given Tom's visitor token has been edited by hand
   When he opens the widget
-  Then the token is rejected, a new chat starts and the old transcript is not shown
+  Then the token is rejected
+  And a new chat starts without the old transcript
 
-@CHT-03 @api @security
+@CHT-03 @realtime @security
 Scenario: The token is rotated when a chat resumes
   Given Tom resumed his chat with token T1
   When T1 is presented again after the resume
   Then it is refused
 
-@CHT-03 @api
+@CHT-03 @ui
 Scenario: A finished chat does not resume
   Given Tom's chat was ended by the agent
   When he reloads the page
   Then the widget shows a new chat with an option to request the previous transcript by email
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Within 2 seconds | p95 from page load to transcript shown, PERF-03 profile |
+| Visitor token | Signed JWT, 24 hours, bound to tenant_id and chat_id; rotated on resume |
 
 **Agent notes:** visitor token = signed JWT, 24 h, bound to tenant\_id and chat\_id; rotate on resume.
 
@@ -2730,62 +2766,79 @@ Scenario: A finished chat does not resume
 **As** Aisha, an agent, **I want** new chats offered to me when I'm online and have capacity, **so that** customers get a fast first reply without me watching a queue. Size L (split CHT-04a offers and acceptance, CHT-04b queue and no-agent fallback) · Depends on: CHT-02, WS-05 · NFR: PERF-03
 
 ```gherkin
-@CHT-04 @api
+@CHT-04a @realtime
 Scenario: Chat is offered to an available agent
   Given Aisha is "Online" in the Support group with 1 of 3 chat slots used
   When a new chat arrives for the Support group
   Then Aisha is offered the chat with a sound and a visual alert
 
-@CHT-04 @ui @perf
+@CHT-04a @realtime
 Scenario: Agent accepts
-  When Aisha accepts the offer within 30 seconds
-  Then the chat is assigned to her and the visitor sees "Aisha joined the chat"
+  Given Aisha was offered Tom's chat 10 seconds ago
+  When Aisha accepts the offer
+  Then the chat is assigned to her
+  And Tom sees "Aisha joined the chat"
 
-@CHT-04 @api @perf
+@CHT-04a @realtime
 Scenario: Offer times out
-  Given no agent accepts within 30 seconds
-  Then the chat is offered to the next available agent in the group
+  Given Aisha was offered Tom's chat and Lee is also available in the group
+  When 30 seconds pass without an acceptance
+  Then the offer to Aisha is withdrawn
+  And the chat is offered to Lee
 
-@CHT-04 @api
+@CHT-04a @realtime
 Scenario: Agent declines
+  Given Aisha was offered Tom's chat and Lee is also available in the group
   When Aisha declines the offer
-  Then it is offered to the next available agent at once and the decline is counted for reporting
+  Then the chat is offered to Lee within 1 second
+  And the decline is counted for reporting
 
-@CHT-04 @worker
+@CHT-04b @worker
 Scenario: Nobody is available
   Given no agent in the group is online with free capacity
-  When a chat waits in the queue for 5 minutes
-  Then the visitor is offered to leave a message and the chat becomes an email-follow-up ticket
+  When a chat has waited in the queue for 5 minutes
+  Then the visitor is offered to leave a message
+  And the chat becomes an email follow-up ticket
 
-@CHT-04 @ui
+@CHT-04b @ui
 Scenario: Queue position is shown
-  Given 2 chats are ahead of Tom
+  Given 2 chats are queued for the Support group
+  When Tom starts a chat for the Support group
   Then Tom sees "You are number 3 in the queue"
 
-@CHT-04 @ui
+@CHT-04a @realtime
 Scenario: Two agents accept at the same moment
   Given a chat was re-offered and both Aisha and Lee accept within the same second
   When both acceptances are processed
   Then exactly one of them gets the chat and the other sees "This chat was taken"
 
-@CHT-04 @api @security
+@CHT-04a @realtime @security
 Scenario: Agents only get chats from their own workspace and groups
   Given Lee is Online in workspace B, and Sam is Online in workspace A but only in the Billing group
   When a chat arrives for workspace A's Support group
   Then neither Lee nor Sam is offered it
 
-@CHT-04 @worker
+@CHT-04b @realtime
 Scenario: Visitor leaves while queued
-  Given Tom is waiting in the queue
+  Given Tom is waiting in the queue and his chat is offered to Aisha
   When he ends the chat before any agent accepts
-  Then the offer is withdrawn from every agent and the ticket records "visitor left before answer"
+  Then the offer is withdrawn from Aisha
+  And the ticket records "visitor left before answer"
 
-@CHT-04 @ui @a11y
+@CHT-04a @ui @a11y
 Scenario: Offer alerts are accessible
   Given Aisha uses a screen reader
   When a chat is offered to her
   Then the offer is announced and Accept and Decline are reachable by keyboard
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | CHT-04a offers and acceptance (7 scenarios, @CHT-04a); CHT-04b queue and no-agent fallback (3, @CHT-04b) |
+| Offer timeout | 30 seconds |
+| Next available agent | Least busy, then longest idle (Rules) |
 
 **Rules:** capacity per agent set by admin (default 3); "Away" agents receive no offers; routing is least-busy then longest-idle. **Out of scope:** skills-based routing (V1).
 
@@ -2794,57 +2847,75 @@ Scenario: Offer alerts are accessible
 **As** Aisha, an agent, **I want** messages to arrive instantly and in order with typing indicators, **so that** the chat feels like a conversation. Size L (split CHT-05a delivery, ordering and isolation, CHT-05b typing, limits and announcements) · Depends on: CHT-04 · NFR: PERF-03, OBS-02
 
 ```gherkin
-@CHT-05 @realtime @perf
+@CHT-05a @realtime @perf
 Scenario: Message delivery
+  Given Tom and Aisha are in chat 7
   When Tom sends a message
   Then Aisha sees it within 500 ms at p95 under the load profile in QA-04
   And it is persisted before it is broadcast
 
-@CHT-05 @api
+@CHT-05a @realtime
 Scenario: Duplicate send is ignored
-  Given the client resends a message with the same client_message_id
+  Given Tom's client sent a message with client_message_id m1 that was stored
+  When the client resends the message with client_message_id m1
   Then only one message is stored and shown
 
-@CHT-05 @ui
+@CHT-05a @realtime
 Scenario: Ordering
-  When Tom sends three messages quickly
-  Then both sides show them in the server sequence order
+  Given Tom and Aisha are in chat 7
+  When Tom sends three messages within 100 ms of each other
+  Then both sides show them in server sequence order
 
-@CHT-05 @realtime @perf
-Scenario: Typing indicator
-  When Aisha is typing
-  Then Tom sees "Aisha is typing" within 1 second and it disappears 5 seconds after she stops
+@CHT-05b @realtime @perf
+Scenario Outline: Typing indicator
+  Given Tom and Aisha are in chat 7
+  When Aisha <action>
+  Then <result>
+  Examples:
+    | action                          | result                                     |
+    | starts typing                   | Tom sees "Aisha is typing" within 1 second |
+    | stops typing for 5 seconds      | the indicator disappears                    |
 
-@CHT-05 @realtime @security
+@CHT-05a @realtime @security
 Scenario: Cross-tenant isolation
   Given an agent of workspace B
   When they subscribe to a room of workspace A
   Then the subscription is refused and an audit event is written
 
-@CHT-05 @api
+@CHT-05b @realtime
 Scenario: Message too long
+  Given Tom and Aisha are in chat 7
   When Tom sends a message of 10,001 characters
-  Then it is rejected with "Messages must be 10,000 characters or less" and nothing is stored
+  Then it is rejected with "Messages must be 10,000 characters or less"
+  And nothing is stored
 
-@CHT-05 @api
+@CHT-05b @ui @security
 Scenario: Messages are stored as plain text
+  Given Tom and Aisha are in chat 7
   When Tom sends "<script>alert(1)</script>"
   Then both sides see the text exactly as typed and no script runs
 
-@CHT-05 @api @security
+@CHT-05a @realtime @security
 Scenario: A visitor cannot join another chat
   Given Tom's visitor token is for chat 7
   When his client asks to join chat 8 in the same workspace
   Then the request is refused and nothing from chat 8 is returned
 
-@CHT-05 @ui @a11y
+@CHT-05b @ui @a11y
 Scenario: New messages are announced politely
   Given Tom uses a screen reader
   When Aisha's message arrives
   Then it is announced through a polite live region and the typing indicator is not announced
 ```
 
-**Rules:** per-chat monotonic sequence number; at-least-once delivery with idempotency key; messages over 10,000 characters rejected.
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | CHT-05a delivery, ordering and isolation (5 scenarios, @CHT-05a); CHT-05b typing, limits and announcements (4, @CHT-05b) |
+| Within 500 ms at p95 | PERF-03: 50 messages per second, QA-04 k6 script |
+
+**Rules:** per-chat monotonic sequence number; at-least-once delivery with idempotency key (checked by: realtime integration tests).
 
 #### CHT-06 Send files in chat
 
