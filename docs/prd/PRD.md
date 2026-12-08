@@ -1511,21 +1511,28 @@ Scenario: Result counts are announced
 Phase P1 · Size M · Depends on: RUL-01
 
 ```gherkin
-@WS-01 @api @perf
+@WS-01 @realtime @perf
 Scenario: New ticket appears without reload
   Given I am viewing "Unassigned in my group"
   When a matching ticket is created
   Then it appears in the list within 2 seconds
 
-@WS-01 @api @perf
+@WS-01 @realtime @perf
 Scenario: Taken ticket leaves the list
-  When a colleague assigns a listed ticket to themselves
-  Then it leaves my list within 2 seconds
+  Given I am viewing "Unassigned in my group" and it lists ticket 101
+  When a colleague assigns ticket 101 to themselves
+  Then ticket 101 leaves my list within 2 seconds
 
-@WS-01 @api
-Scenario: Sorting and paging
-  When I sort by any visible column
-  Then the list re-orders and pages in 50s
+@WS-01 @ui
+Scenario Outline: Sorting and paging
+  Given "Unassigned in my group" matches 120 tickets
+  When I sort the view by <column>
+  Then the first page shows 50 tickets ordered by <column>
+  Examples:
+    | column   |
+    | updated  |
+    | priority |
+    | requester |
 
 @WS-01 @realtime
 Scenario: The live queue recovers after a lost connection
@@ -1534,11 +1541,15 @@ Scenario: The live queue recovers after a lost connection
   Then the list refreshes to the current matching tickets without a page reload
   And I see "Reconnecting" while the connection is down
 
-@WS-01 @api @security
-Scenario: Updates outside my scope never reach me
-  Given my scope is My groups
-  When a ticket is created in Escalations or in another workspace
+@WS-01 @realtime @security
+Scenario Outline: Updates outside my scope never reach me
+  Given my scope is My groups and I am viewing "Unassigned in my group"
+  When a ticket is created in <place>
   Then no update about it reaches my browser
+  Examples:
+    | place                 |
+    | group Escalations     |
+    | another workspace     |
 
 @WS-01 @ui
 Scenario: An empty view says so
@@ -1553,6 +1564,13 @@ Scenario: New tickets are announced politely
   Then "1 new ticket" is announced without moving focus
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Sortable columns | updated, priority, requester, status, assignee, ticket number (proposed) |
+| Within 2 seconds | p95 from the change being committed to the list updating, with 20 agents online (proposed load profile) |
+
 #### WS-02 See the whole story on one screen
 
 **As** Aisha, **I want** the conversation, ticket properties and the customer's recent history side by side, **so that** I can answer without hunting for context.
@@ -1562,11 +1580,13 @@ Phase P1 · Size M · Depends on: TKT-01, TKT-02
 ```gherkin
 @WS-02 @ui
 Scenario: Ticket detail
+  Given ticket 101 from Tom of Acme Ltd, who has 6 earlier tickets
   When I open ticket 101
   Then I see the conversation, the properties panel, the requester and organisation with their last 5 tickets, and a toggle for full history
 
 @WS-02 @ui @a11y
 Scenario: Accessible layout
+  Given ticket 101 is open
   When I navigate ticket 101 using only the keyboard and a screen reader
   Then every panel and control is reachable and labelled
 
@@ -1577,9 +1597,14 @@ Scenario: Requester with no other tickets
   Then the history panel says "No other tickets" and the organisation shows "None"
 
 @WS-02 @ui @security
-Scenario: Ticket outside my scope or workspace
-  When I open a ticket ID that is outside my scope or belongs to another workspace
+Scenario Outline: Ticket outside my scope or workspace
+  Given ticket 99 <where>
+  When I open ticket 99 by its link
   Then I see "Ticket not found" and no part of it is shown
+  Examples:
+    | where                         |
+    | is outside my scope           |
+    | belongs to another workspace  |
 
 @WS-02 @ui @a11y
 Scenario: Internal notes are clearly marked
@@ -1590,7 +1615,7 @@ Scenario: Internal notes are clearly marked
 
 **Rules:**
 
-- [ ] Ticket detail is usable within 1 second on the seeded tenant.
+- [ ] Ticket detail is interactive within 1 second at p95 on the seeded tenant (checked by: Playwright performance check, PERF-04 profile).
 
 #### WS-03 Never send a private note by mistake
 
@@ -1601,8 +1626,9 @@ Phase P1 · Size M · Depends on: TKT-03, RUL-02, KB-08
 ```gherkin
 @WS-03 @ui @a11y
 Scenario: Internal mode is obvious
+  Given the composer is in public reply mode
   When I switch the composer to internal note
-  Then the background and button change and the button reads "Add internal note"
+  Then the composer shows the internal-note style and the send button reads "Add internal note"
   And the change is announced to screen readers
 
 @WS-03 @ui
@@ -1613,8 +1639,9 @@ Scenario: Composer remembers my last mode per ticket
 
 @WS-03 @ui
 Scenario: Markdown preview
-  When I write markdown and choose Preview
-  Then I see it rendered as the customer will
+  Given I have written "**Thanks**" in a public reply
+  When I preview it
+  Then I see it rendered as the customer will, with "Thanks" in bold
 
 @WS-03 @ui
 Scenario: Customer-only tickets start in public mode
@@ -1622,16 +1649,21 @@ Scenario: Customer-only tickets start in public mode
   When I open ticket 101
   Then the composer starts in public reply mode
 
-@WS-03 @api
+@WS-03 @ui
 Scenario: Switching mode keeps my draft
   Given I have typed a reply in public mode
   When I switch to internal note
   Then my text is kept and nothing is sent
 
-@WS-03 @ui
-Scenario: Unsafe markdown is not rendered
-  When I preview markdown containing a script tag or a javascript: link
-  Then the preview shows them as plain text and no script runs
+@WS-03 @ui @security
+Scenario Outline: Unsafe markdown is not rendered
+  Given a public reply containing <input>
+  When I preview it
+  Then the preview shows it as plain text and no script runs
+  Examples:
+    | input                                |
+    | <script>alert(1)</script>             |
+    | [click](javascript:alert(1))          |
 
 @WS-03 @ui @a11y
 Scenario: Mode can be changed from the keyboard
@@ -1647,7 +1679,7 @@ Scenario: Mode can be changed from the keyboard
 Phase P2 · Size S · Depends on: real-time layer
 
 ```gherkin
-@WS-04 @ui @perf
+@WS-04 @realtime @perf
 Scenario: Viewing indicator
   Given Marco is viewing ticket 101
   When I open it
@@ -1659,11 +1691,15 @@ Scenario: Replying warning
   When I start a public reply
   Then I see "Marco is replying" with a warning
 
-@WS-04 @ui @perf
-Scenario: Indicator clears when a colleague leaves
+@WS-04 @realtime @perf
+Scenario Outline: Indicator clears when a colleague leaves
   Given Marco's avatar shows on ticket 101
-  When Marco closes the ticket or disconnects
+  When Marco <leaves>
   Then his avatar disappears within 10 seconds
+  Examples:
+    | leaves              |
+    | closes the ticket   |
+    | loses his connection |
 
 @WS-04 @realtime
 Scenario: Internal notes do not trigger the reply warning
@@ -1684,6 +1720,12 @@ Scenario: Presence is readable without the avatar image
   Then "Marco is also viewing" is available as text
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Within 2 and 10 seconds | p95 under the same 20-agent profile; disconnect detected by Socket.IO heartbeat |
+
 #### WS-05 Control my availability for chats
 
 **As** Aisha, **I want** to set myself Online, Away or Offline and have a limit on simultaneous chats, **so that** I only get chats I can handle well.
@@ -1691,18 +1733,19 @@ Scenario: Presence is readable without the avatar image
 Phase P2 · Size S · Depends on: CHT-04
 
 ```gherkin
-@WS-05 @api
+@WS-05 @realtime
 Scenario: Away stops new chats
   Given I am Away
   When a chat arrives
   Then it is not routed to me
 
-@WS-05 @api
+@WS-05 @realtime
 Scenario: Idle agents become Away
-  Given I am Online and idle for 15 minutes
+  Given I am Online
+  When 15 minutes pass with no activity from me
   Then my status becomes Away
 
-@WS-05 @api
+@WS-05 @realtime
 Scenario: Capacity is respected
   Given my chat capacity is 3 and I have 3 active chats
   When another chat arrives
@@ -1710,23 +1753,26 @@ Scenario: Capacity is respected
 
 @WS-05 @api @security
 Scenario: Only admins change capacity
-  When I try to change my own capacity as an agent
+  Given I am signed in as an agent
+  When I change my own chat capacity
   Then I receive 403
 
-@WS-05 @api
+@WS-05 @realtime
 Scenario: Going Online resumes routing
-  Given I am Away with 0 active chats
-  When I set myself Online and a chat arrives
+  Given I was Away and have just set myself Online with 0 active chats
+  When a chat arrives
   Then it can be offered to me
 
-@WS-05 @api
+@WS-05 @realtime
 Scenario: Going Offline keeps my active chats
   Given I have 2 active chats
   When I set myself Offline
-  Then my 2 chats stay with me and no new chats are routed to me
+  Then my 2 chats stay with me
+  And no new chats are routed to me
 
 @WS-05 @api
 Scenario Outline: Admins set capacity within limits
+  Given Aisha is an agent
   When an admin sets an agent's chat capacity to <value>
   Then the result is <result>
   Examples:
@@ -1743,6 +1789,13 @@ Scenario: Status control is accessible
   Then the current status is announced as text and not shown by colour alone
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Activity | Any keypress, click or socket message from the agent's tabs |
+| Capacity | 1 to 10 chats, set by admins |
+
 #### WS-06 Get told about what matters
 
 **As** Aisha, **I want** notifications for assignments, mentions, new chats and SLA breaches, **so that** I react in time even when the tab is in the background.
@@ -1752,9 +1805,9 @@ Phase P2 · Size S · Depends on: real-time layer
 ```gherkin
 @WS-06 @realtime @perf
 Scenario Outline: Notification is delivered
+  Given I am signed in to the agent app
   When <event> happens to me
   Then an in-app notification appears within 2 seconds
-  And a browser notification appears if I allowed them and the tab is hidden
   Examples:
     | event             |
     | a ticket is assigned |
@@ -1762,7 +1815,13 @@ Scenario Outline: Notification is delivered
     | a chat is routed  |
     | my ticket breaches SLA |
 
-@WS-06 @api
+@WS-06 @ui
+Scenario: Browser notification when the tab is hidden
+  Given I have allowed browser notifications and the agent app tab is hidden
+  When a ticket is assigned to me
+  Then a browser notification appears
+
+@WS-06 @ui
 Scenario: Browser notifications denied
   Given I have blocked browser notifications
   When a ticket is assigned to me while the tab is hidden
@@ -1774,10 +1833,15 @@ Scenario: Notifications I missed while offline
   When I sign in
   Then the notification is waiting in my notification list
 
-@WS-06 @api @security
-Scenario: Notifications never cross scope or workspace
-  When a ticket in another workspace, or outside my scope, is updated
+@WS-06 @realtime @security
+Scenario Outline: Notifications never cross scope or workspace
+  Given I am signed in to the agent app
+  When a ticket <where> is updated
   Then I receive no notification about it
+  Examples:
+    | where                 |
+    | outside my scope      |
+    | in another workspace  |
 
 @WS-06 @ui @a11y
 Scenario: Notifications are announced politely
@@ -1785,6 +1849,12 @@ Scenario: Notifications are announced politely
   When an in-app notification appears
   Then it is announced through a polite live region without moving focus
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Within 2 seconds | p95 from the event being committed to the in-app notification showing |
 
 #### WS-07 Sign my emails consistently
 
@@ -1808,15 +1878,20 @@ Scenario: No personal signature
 
 @WS-07 @api
 Scenario: Unknown placeholder in a signature
+  Given the company signature is valid
   When an admin saves a company signature with "{{agent.shoe_size}}"
-  Then they see "Unknown placeholder agent.shoe_size" and it is not saved
+  Then it is refused with "Unknown placeholder agent.shoe_size"
+  And the previous signature stays
 
 @WS-07 @api @security
-Scenario: Only admins edit the company signature
+Scenario Outline: Only admins edit the company signature
   Given I am signed in as an agent
-  When I try to change the company signature
-  Then I receive 403
-  But I can still edit my own personal signature
+  When I change the <signature>
+  Then the result is <result>
+  Examples:
+    | signature             | result |
+    | company signature     | 403    |
+    | my personal signature | saved  |
 ```
 
 #### WS-08 See and edit a customer or organisation
@@ -1828,41 +1903,64 @@ Phase P1 (customer page); organisation page follows ADM-02 in P3 · Size S · De
 ```gherkin
 @WS-08 @ui
 Scenario: Customer page
+  Given Tom has 3 tickets and 1 chat in my scope
   When I open Tom's customer page
   Then I see his name, email, organisation, language, tags, linked sign-in providers (read only) and every ticket and chat he requested or was copied on that my scope allows
 
 @WS-08 @api
-Scenario: Edit a customer
-  When I change Tom's name or language
+Scenario Outline: Edit a customer
+  Given Tom's <field> is "<old>"
+  When I change it to "<new>"
   Then the change is saved and written to the audit log
+  Examples:
+    | field    | old        | new           |
+    | name     | Tom Baker  | Thomas Baker  |
+    | language | en         | fr            |
 
-@WS-08 @ui
-Scenario: Privacy actions only for admins
-  When Marco, an admin, opens Tom's page
-  Then he sees Export data and Erase (PRV-01, PRV-02)
-  And when Aisha, an agent, opens it, those actions are not shown
+@WS-08 @ui @security
+Scenario Outline: Privacy actions only for admins
+  Given <person> is signed in as <role>
+  When <person> opens Tom's customer page
+  Then Export data and Erase (PRV-01, PRV-02) are <shown>
+  Examples:
+    | person | role     | shown     |
+    | Marco  | an admin | shown     |
+    | Aisha  | an agent | not shown |
 
 @WS-08 @ui
 Scenario: Organisation page
+  Given Acme Ltd has 2 domains and 4 members
   When I open Acme Ltd
   Then I see its domains, tier, tags, notes, members and their tickets
-  And as an agent I can edit only the notes
 
 @WS-08 @ui @security
 Scenario: Another tenant's customer
-  When I open a customer ID from another workspace
+  Given customer 55 belongs to another workspace
+  When I open customer 55, a customer ID from another workspace
   Then I see "Customer not found"
 
-@WS-08 @ui @security
-Scenario: Invalid edit is refused
-  When I change Tom's language to a value that is not a supported locale, or clear his name
-  Then I see a validation error and nothing is saved
+@WS-08 @api
+Scenario Outline: Invalid edit is refused
+  Given Tom's customer record
+  When I set his <field> to "<value>"
+  Then it is refused with "<message>" and nothing is saved
+  Examples:
+    | field    | value  | message                      |
+    | language | xx-YY  | Choose a supported language  |
+    | name     |        | Enter a name                 |
 
 @WS-08 @ui
 Scenario: Tickets outside my scope stay hidden on the customer page
   Given Tom has 3 tickets and 1 is outside my scope
   When I open Tom's customer page
   Then I see 2 tickets and no hint of the third
+
+@WS-08 @ui @a11y
+Scenario: Customer page works with a keyboard and a screen reader
+  Given I use only a keyboard and a screen reader
+  When I open Tom's customer page and move through it
+  Then every section has a heading and every edit control is labelled
+  And axe reports no serious or critical violations on the page
 ```
 
 **Out of scope:** merging two customer records (V1); changing a customer's email (support-assisted in MVP).
