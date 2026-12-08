@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -26,7 +26,7 @@ jobs:
             .claude/budget.json
           sparse-checkout-cone-mode: false
 
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@v9
         env:
           OWNER_LOGIN: mhussain101
         with:
