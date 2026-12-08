@@ -2924,39 +2924,51 @@ Scenario: New messages are announced politely
 ```gherkin
 @CHT-06 @ui
 Scenario: Upload an image
+  Given Tom and Aisha are in chat 7
   When Tom attaches a 2 MB PNG
-  Then it uploads, shows a thumbnail to both sides and is stored on the ticket
+  Then it is stored on the chat's ticket
+  And both sides see a thumbnail once the scan passes
 
-@CHT-06 @ui @security
+@CHT-06 @api @security
 Scenario Outline: Rejected files
+  Given Tom and Aisha are in chat 7
   When Tom attaches <file>
-  Then he sees "<error>" and nothing is stored
+  Then it is refused with "<error>"
+  And nothing is stored
   Examples:
     | file              | error                         |
     | a 30 MB video     | Files must be 20 MB or less   |
     | an .exe file      | This file type is not allowed |
 
-@CHT-06 @ui
+@CHT-06 @worker @security
 Scenario: Malware scan
-  Given an uploaded file fails the malware scan
-  Then it is quarantined and the agent sees "File blocked"
+  Given Tom uploaded a file that is being scanned
+  When the scan reports malware
+  Then the file is quarantined
+  And Aisha sees "File blocked" in the chat
 
-@CHT-06 @ui
+@CHT-06 @ui @security
 Scenario: The file is held until the scan passes
   Given Tom has sent a file whose scan is still running
   When Aisha views the chat
   Then she sees "Scanning" and no download link until the scan passes
 
-@CHT-06 @ui @security
+@CHT-06 @api @security
 Scenario: File type is checked by content, not by name
+  Given Tom and Aisha are in chat 7
   When Tom attaches an executable renamed to "screenshot.png"
-  Then he sees "This file type is not allowed" and nothing is stored
+  Then it is refused with "This file type is not allowed"
+  And nothing is stored
 
 @CHT-06 @api @security
-Scenario: Files from another chat or workspace cannot be downloaded
+Scenario Outline: Files from another chat or workspace cannot be downloaded
   Given a file sent in chat 7 of workspace A
-  When a visitor of chat 8, or anyone in workspace B, requests it
+  When <requester> requests it
   Then they receive 404
+  Examples:
+    | requester                    |
+    | the visitor of chat 8        |
+    | an agent of workspace B      |
 
 @CHT-06 @ui @a11y
 Scenario: Upload control is accessible
@@ -2970,40 +2982,66 @@ Scenario: Upload control is accessible
 **As** Aisha, an agent, **I want** to transfer a chat to a colleague or group, or end it, **so that** the right person helps and finished chats leave my queue. Size M · Depends on: CHT-05
 
 ```gherkin
-@CHT-07 @ui
+@CHT-07 @realtime
 Scenario: Transfer to a group
+  Given Aisha is chatting with Tom and Lee is available in Billing
   When Aisha transfers the chat to the Billing group with an internal note
-  Then the chat is re-offered to Billing and the note is visible only to agents
+  Then the chat is offered to Lee
+  And the note is visible only to agents
   And Tom sees "You're being connected to another agent"
 
-@CHT-07 @api
-Scenario: End a chat
-  When Aisha ends the chat
-  Then the transcript is saved to the ticket, the ticket status becomes Solved unless she picks another status
-  And Tom can request an email copy of the transcript; it is never sent unless he asks
+@CHT-07 @realtime
+Scenario Outline: End a chat
+  Given Aisha is chatting with Tom
+  When Aisha ends the chat <choice>
+  Then the transcript is saved to the ticket
+  And the ticket status is <status>
+  Examples:
+    | choice                   | status  |
+    | without picking a status | Solved  |
+    | and picks Pending        | Pending |
 
-@CHT-07 @worker
+@CHT-07 @realtime
 Scenario: Visitor leaves
-  Given Tom closes the tab and does not return within 10 minutes
-  Then the chat ends with reason "visitor left" and the ticket stays Open for follow-up
+  Given Tom closed the tab during an active chat
+  When 10 minutes pass without Tom reconnecting
+  Then the chat ends with reason "visitor left"
+  And the ticket stays Open for follow-up
 
-@CHT-07 @ui
+@CHT-07 @realtime
 Scenario: Transfer to a group with nobody available
   Given nobody in Billing is Online with free capacity
   When Aisha transfers the chat to Billing
-  Then she sees "Nobody in Billing is available" and the chat stays with her
+  Then she sees "Nobody in Billing is available"
+  And the chat stays with her
+
+@CHT-07 @realtime @security
+Scenario Outline: Only agents can transfer or end a chat
+  Given a visitor client in chat 7
+  When it sends a <request> request
+  Then it is refused with 403 and the chat is unchanged
+  Examples:
+    | request          |
+    | transfer         |
+    | end-for-everyone |
 
 @CHT-07 @api @security
-Scenario: Only agents can transfer or end a chat
-  Given a visitor client
-  When it sends a transfer or end-for-everyone request
-  Then it is refused with 403
-
-@CHT-07 @ui @security
-Scenario: Transfer cannot target another workspace
-  When Aisha transfers a chat to a group or agent ID from another workspace
-  Then she sees "Group not found" and the chat stays with her
+Scenario Outline: Transfer cannot target another workspace
+  Given <target> belongs to workspace B
+  When Aisha, in workspace A, transfers a chat to it
+  Then it is refused with "<message>"
+  And the chat stays with her
+  Examples:
+    | target   | message          |
+    | group G  | Group not found  |
+    | agent Sam | Agent not found |
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Transcript email | Sent only when the visitor asks for it (PRD section 20 table, J2.6) |
 
 #### CHT-08 Leave a message when the team is offline
 
@@ -3016,11 +3054,13 @@ Scenario: Outside business hours
   When Tom opens the widget
   Then he sees the offline form and the expected reply time
 
-@CHT-08 @ui
+@CHT-08 @api
 Scenario: Offline message creates a ticket
-  When Tom submits the offline form
-  Then a ticket is created with channel "chat_offline" and Tom gets an email acknowledgement
-  And agent replies go to Tom by email
+  Given Tom sees the offline form
+  When Tom submits it with his email and a message
+  Then a ticket is created with channel "chat_offline"
+  And Tom gets an email acknowledgement
+  And agent replies on that ticket go to Tom by email
 
 @CHT-08 @ui
 Scenario: Online hours but no agent free
@@ -3030,18 +3070,26 @@ Scenario: Online hours but no agent free
 
 @CHT-08 @ui
 Scenario Outline: Offline form validation
-  When Tom submits the offline form with <field> set to <value>
-  Then he sees "<error>" and no ticket is created
+  Given Tom sees the offline form
+  When Tom submits it with <field> set to <value>
+  Then he sees "<error>"
+  And no ticket is created
   Examples:
     | field   | value     | error                   |
     | email   | not-email | Enter a valid email     |
     | message | (blank)   | Tell us how we can help |
 
-@CHT-08 @ui @security
+@CHT-08 @api @security
 Scenario: Offline form spam is limited
   Given 5 offline messages were sent from the same IP address in the last minute
   When another is submitted
-  Then it is refused with "Too many requests. Try again in a minute."
+  Then it is refused with 429 and "Too many requests. Try again in a minute."
+
+@CHT-08 @api @security
+Scenario: An offline message lands only in its own workspace
+  Given workspaces A and B are both offline
+  When Tom submits the offline form on workspace A's widget
+  Then the ticket is created in workspace A only
 
 @CHT-08 @ui @a11y
 Scenario: Offline form is accessible
@@ -3058,20 +3106,29 @@ Scenario: Offline form is accessible
 @CHT-09 @ui
 Scenario: Chat panel
   Given Aisha has 2 active chats
+  When she opens the chat panel
   Then she sees both as tabs with unread counts
   And each tab shows the requester's previous tickets and the page URL they are on
 
 @CHT-09 @ui
-Scenario: Macros and KB in chat
-  When Aisha applies a macro or inserts a KB article link
-  Then the text is placed in the chat composer for her to edit before sending
+Scenario Outline: Macros and KB in chat
+  Given Aisha has chat 7 open
+  When Aisha <action>
+  Then the text is placed in the chat composer for her to edit
+  And nothing is sent
+  Examples:
+    | action                          |
+    | applies the macro "Refund steps" |
+    | inserts a KB article link       |
 
-@CHT-09 @api
+@CHT-09 @realtime
 Scenario: Status control
+  Given Aisha is Online with 2 active chats
   When Aisha sets her status to "Away"
-  Then she receives no new offers and her active chats stay with her
+  Then she receives no new offers
+  And her 2 active chats stay with her
 
-@CHT-09 @api
+@CHT-09 @ui
 Scenario: Unread count clears when I read a chat
   Given chat 2 has 3 unread messages
   When Aisha switches to chat 2
@@ -3079,14 +3136,22 @@ Scenario: Unread count clears when I read a chat
 
 @CHT-09 @ui
 Scenario: Agent-only macro text is not sent automatically
-  When Aisha applies a macro whose body contains an internal note
-  Then the note is added to the ticket as internal and only the public part goes into the chat composer
+  Given a macro with a public reply and an internal note
+  When Aisha applies it in chat 7
+  Then the note is added to the ticket as internal
+  And only the public part goes into the chat composer
 
 @CHT-09 @ui @a11y
 Scenario: Chat tabs work with a keyboard and a screen reader
   Given Aisha uses only a keyboard and a screen reader
   When she moves between chat tabs
   Then each tab announces the requester and its unread count
+
+@CHT-09 @ui @security
+Scenario: Colleagues' chats are not in my panel
+  Given Lee is handling chat 9
+  When Aisha opens the chat panel
+  Then chat 9 is not shown
 ```
 
 #### CHT-10 Recover from a lost connection
@@ -3100,20 +3165,25 @@ Scenario: Short drop
   When it reconnects
   Then missed messages are replayed from the last acknowledged sequence number without duplicates
 
-@CHT-10 @ui
+@CHT-10 @realtime
 Scenario: Agent gone for 2 minutes
-  Given Aisha has been disconnected for 2 minutes
-  Then her chats are re-queued to the group and Tom sees "Finding another agent"
+  Given Aisha's connection dropped during a chat with Tom
+  When 2 minutes pass without her reconnecting
+  Then her chats are re-queued to the group
+  And Tom sees "Finding another agent"
 
-@CHT-10 @api
+@CHT-10 @realtime
 Scenario: Visitor gone for 10 minutes
-  Given Tom has been disconnected for 10 minutes
-  Then the chat ends with reason "visitor left", the same reason as CHT-07
+  Given Tom's connection dropped during a chat
+  When 10 minutes pass without him reconnecting
+  Then the chat ends with reason "visitor left", as in CHT-07
 
 @CHT-10 @realtime
 Scenario: Server restart
-  Given the API process restarts during a chat
-  Then both clients reconnect and no persisted message is lost
+  Given Tom and Aisha are in chat 7 with 12 stored messages
+  When the API process restarts
+  Then both clients reconnect
+  And all 12 messages are still shown
 
 @CHT-10 @realtime
 Scenario: Agent reconnects inside the grace period
@@ -3129,10 +3199,24 @@ Scenario: Replay never crosses chats or workspaces
 
 @CHT-10 @ui @a11y
 Scenario: Connection state is shown and announced
-  Given Tom's connection drops
-  When the widget is reconnecting
-  Then he sees "Reconnecting" as text and it is announced once, and his unsent messages are kept and sent on reconnect
+  Given Tom uses a screen reader
+  When his connection drops
+  Then he sees "Reconnecting" as text
+  And it is announced once
+
+@CHT-10 @realtime
+Scenario: Unsent messages are sent on reconnect
+  Given Tom typed and sent 2 messages while his connection was down
+  When the connection comes back
+  Then both messages are delivered in order and stored once
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Grace period | 2 minutes for agents, 10 minutes for visitors |
+| Replay | From the last sequence number the client acknowledged, using Socket.IO connection state recovery, then a database read |
 
 **Agent notes:** Socket.IO Redis adapter; sticky sessions not required because state lives in Redis and Postgres.
 
