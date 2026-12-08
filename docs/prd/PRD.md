@@ -2267,45 +2267,62 @@ Phase P1 · Size M · Depends on: TKT-01, ADM-03
 ```gherkin
 @WEB-01 @ui
 Scenario: Submit the form
-  When I enter my email, subject, description and a file and pass the bot check
-  Then a ticket is created with channel web and I receive a confirmation email with its reference
+  Given I am on workspace A's web form and not signed in
+  When I submit my email, subject, description and a file and pass the bot check
+  Then a ticket is created with channel web
+  And I receive a confirmation email with its reference
 
 @WEB-01 @ui
 Scenario: Required fields
   Given "Order number" is required for customers
-  When I submit without it
-  Then I see an error next to that field and nothing is created
+  When I submit the form without it
+  Then "Order number is required" is shown next to that field
+  And no ticket is created
 
-@WEB-01 @ui
+@WEB-01 @api @security
 Scenario: Bots are stopped
-  When the bot check fails
-  Then the form is not submitted
+  Given a form submission whose bot-check token is invalid
+  When it is submitted
+  Then it is refused and no ticket is created
 
 @WEB-01 @ui @a11y
 Scenario: Accessible form
-  When I complete the form with a keyboard and screen reader
+  Given I use only a keyboard and a screen reader
+  When I complete the form with one invalid field
   Then every field has a label and errors are announced
 
-@WEB-01 @ui @security
+@WEB-01 @api @security
 Scenario Outline: Disallowed attachments
-  When I submit the form with <file>
-  Then I see "<message>" and nothing is created
+  Given the web form is otherwise complete
+  When I submit it with <file>
+  Then it is refused with "<message>"
+  And no ticket is created
   Examples:
     | file              | message                         |
     | setup.exe         | This file type is not allowed   |
     | a 25 MB video     | Files must be 20 MB or less     |
 
-@WEB-01 @ui
+@WEB-01 @api @security
 Scenario: Too many submissions
   Given 10 forms were submitted from my IP address in the last minute
   When I submit another
-  Then I see "Too many requests. Try again in a minute." and nothing is created
+  Then it is refused with 429 and "Too many requests. Try again in a minute."
+  And no ticket is created
 
-@WEB-01 @ui
+@WEB-01 @api @security
 Scenario: The form creates a ticket only in its own workspace
+  Given workspaces A and B both have a field called "Order number"
   When I submit the form on workspace A's help centre
-  Then the ticket is created in workspace A, and its fields come only from workspace A
+  Then the ticket is created in workspace A
+  And its fields are workspace A's fields only
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Bot check | Cloudflare Turnstile token, verified server side (PRD section 20 recommendation) |
+| Rate limit | 10 submissions per IP per minute (SEC-08) |
 
 #### WEB-02 Get an answer before I even submit
 
@@ -2314,32 +2331,41 @@ Scenario: The form creates a ticket only in its own workspace
 Phase P4 · Size S · Depends on: KB-05
 
 ```gherkin
-@WEB-02 @api @perf
+@WEB-02 @ui @perf
 Scenario: Suggestions appear as I type
   Given published articles about returns exist in English
   When I type "how do I return" and pause
   Then up to 3 articles in my language appear within 1 second
 
-@WEB-02 @api
+@WEB-02 @worker
 Scenario: Deflection is recorded
-  When I open a suggestion and leave without submitting for 30 minutes
-  Then a deflection is recorded for that article
+  Given Tom opened the suggested article "Returns policy" at 10:00
+  And he has not submitted the form
+  When the 30-minute window ends at 10:30
+  Then one deflection is recorded for "Returns policy"
 
-@WEB-02 @api
+@WEB-02 @ui
 Scenario: Too little text
-  When I have typed fewer than 3 words
+  Given published articles about returns exist
+  When I type "return" and pause
   Then no suggestions are shown
 
 @WEB-02 @ui
 Scenario: No matching article
+  Given no article scores above the KB-05 match threshold for "my parrot ate the invoice"
   When I type "my parrot ate the invoice" and pause
-  Then no suggestions are shown and the form continues as normal
+  Then no suggestions are shown
+  And the form can still be submitted
 
 @WEB-02 @api @security
-Scenario: Only articles I may read are suggested
-  Given an article about returns is in a signed-in-only section, or belongs to another workspace
-  When I type "how do I return" as an anonymous visitor
+Scenario Outline: Only articles I may read are suggested
+  Given an article about returns is <where>
+  When I type "how do I return" as an anonymous visitor and pause
   Then that article is not suggested
+  Examples:
+    | where                         |
+    | in a signed-in-only section   |
+    | in another workspace          |
 
 @WEB-02 @ui @a11y
 Scenario: Suggestions are announced
@@ -2347,6 +2373,17 @@ Scenario: Suggestions are announced
   When suggestions appear
   Then "3 suggested articles" is announced without moving focus from the description field
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Pause | 400 ms after the last keystroke |
+| My language | The portal language, else the browser's Accept-Language, else the workspace default |
+| Suggestions | Up to 3 published articles the visitor may read, from KB-05 search |
+| Too little text | Fewer than 3 words |
+| Deflection | A suggested article was opened and no ticket was submitted within 30 minutes (PRD section 19) |
+| Within 1 second | p95 from the end of the pause to suggestions shown, PERF-07 profile |
 
 #### WEB-03 Follow my requests in one place
 
@@ -2359,8 +2396,7 @@ Phase P1 · Size M · Depends on: IAM-01, TKT-03
 Scenario: My requests list
   Given I am the requester on 2 tickets and CC'd on 1
   When I open My requests
-  Then I see all 3 with statuses Open, Awaiting your reply, or Solved
-  And New, Open and On-hold show as Open, Pending shows as Awaiting your reply, and Solved and Closed show as Solved
+  Then I see all 3, each with its customer-facing status
 
 @WEB-03 @api
 Scenario: Reply to a closed request
@@ -2370,21 +2406,25 @@ Scenario: Reply to a closed request
 
 @WEB-03 @api
 Scenario: Reply from the portal
-  When I reply to an open request with an attachment
-  Then my reply is added to the ticket and the agent is notified
+  Given my request 101 is Open
+  When I reply to request 101 with an attachment
+  Then my reply and the attachment are added to ticket 101
+  And the assignee is notified
 
-@WEB-03 @worker
+@WEB-03 @ui
 Scenario: Email link asks me to sign in
   Given I am not signed in
   When I open a ticket link from an email
-  Then I can sign in, or create an account for that email after verifying it
+  Then I am asked to sign in
+  And after signing in I see that ticket
 
-@WEB-03 @api
+@WEB-03 @ui @security
 Scenario: Other customers' requests stay private
-  When I open another customer's ticket URL
+  Given ticket 102 belongs to another customer
+  When I open ticket 102's link
   Then I see "Request not found"
 
-@WEB-03 @api
+@WEB-03 @ui
 Scenario: No requests yet
   Given I have never raised a request
   When I open My requests
@@ -2392,9 +2432,16 @@ Scenario: No requests yet
 
 @WEB-03 @ui @a11y
 Scenario: Statuses are not shown by colour alone
+  Given I have 3 requests with different statuses
   When I open My requests
   Then each status is shown as text with an icon
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Customer-facing status | New, Open and On-hold show as Open; Pending as Awaiting your reply; Solved and Closed as Solved |
 
 #### WEB-04 Manage my profile and security
 
@@ -2403,28 +2450,36 @@ Scenario: Statuses are not shown by colour alone
 Phase P1 · Size S · Depends on: IAM-03, IAM-04
 
 ```gherkin
-@WEB-04 @worker
+@WEB-04 @api
 Scenario: Change preferred language
+  Given my preferred language is English
   When I set my preferred language to French
-  Then help centre articles open in French where a translation is published (KB-04)
-  And AI drafts for my tickets are written in French (AI-02)
-  And rules can use "requester language is French"
-  But the portal interface and system emails stay in English, because the UI is English only at launch
+  Then my profile language is French
+  And the portal interface and system emails stay in English, because the UI is English only at launch
 
 @WEB-04 @api @security
 Scenario: Change password requires the current one
+  Given I am signed in to the portal
   When I change my password without entering my current password
   Then the change is refused
 
-@WEB-04 @ui
+@WEB-04 @api @security
 Scenario: Wrong current password
-  When I change my password and enter my current password wrongly
-  Then I see "Current password is incorrect" and nothing changes
+  Given I am signed in to the portal
+  When I change my password with a wrong current password
+  Then it is refused with "Current password is incorrect"
+  And my password is unchanged
 
-@WEB-04 @ui @security
-Scenario: New password must be acceptable
-  When I choose a new password shorter than 12 characters or on the breached-password list
-  Then I see why it was refused and my password is unchanged
+@WEB-04 @api @security
+Scenario Outline: New password must be acceptable
+  Given I am signed in to the portal
+  When I choose a new password that is <problem>
+  Then it is refused with "<message>"
+  And my password is unchanged
+  Examples:
+    | problem                              | message                       |
+    | 11 characters long                   | Use at least 12 characters    |
+    | on the breached-password list        | Choose a different password   |
 
 @WEB-04 @api
 Scenario: Changing my password signs out my other devices
@@ -2432,11 +2487,25 @@ Scenario: Changing my password signs out my other devices
   When I change my password on the laptop
   Then the phone session is revoked
 
-@WEB-04 @api
+@WEB-04 @api @security
 Scenario: I can only edit my own profile
-  When I send a profile update for another customer's ID
+  Given customer 55 is someone else in my workspace
+  When I send a profile update for customer 55
   Then I receive 404
+
+@WEB-04 @ui @a11y
+Scenario: Profile and security settings work with a keyboard and a screen reader
+  Given I use only a keyboard and a screen reader
+  When I change my password with a wrong current password
+  Then the error is announced and focus moves to the current-password field
+  And axe reports no serious or critical violations on the page
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Effects of preferred language | Article language (KB-04), AI draft language (AI-02) and the rule condition "requester language" (RUL-03); each is tested in its own story |
 
 #### WEB-05 Create a portal account
 
@@ -2449,14 +2518,15 @@ Phase P1 · Size S · Depends on: IAM-01, TEN-05 · NFR: SEC-03, SEC-08 · Journ
 Scenario: Create an account
   Given the access mode is Open
   When I submit my name, email "tom@example.com" and a 12+ character password
-  Then I receive a verification email within 1 minute
-  And after verifying, I see every request where I am the requester or a CC
+  Then an unverified account is created
+  And I receive a verification email within 1 minute
 
 @WEB-05 @worker
 Scenario: Existing customer record is reused
   Given "tom@example.com" already raised tickets by email
   When I create an account with that email and verify it
   Then the account attaches to my existing customer record and no duplicate is created
+  And I see every request where I am the requester or a CC
 
 @WEB-05 @ui
 Scenario: Unverified accounts see nothing
@@ -2464,36 +2534,43 @@ Scenario: Unverified accounts see nothing
   When I sign in
   Then I only see the verify-email screen with a resend option
 
-@WEB-05 @ui @security
+@WEB-05 @api @security
 Scenario: Breached password is refused
-  When I choose a password from the breached-password list
-  Then I see "Choose a different password" and nothing is created
+  Given the access mode is Open
+  When I sign up with a password from the breached-password list
+  Then it is refused with "Choose a different password"
+  And no account is created
 
-@WEB-05 @worker
+@WEB-05 @worker @security
 Scenario: Existing account does not leak
   Given an account already exists for "tom@example.com"
-  When someone tries to sign up with it
-  Then they see the same "check your email" message and the owner is emailed a sign-in link instead
+  When someone signs up with it
+  Then the response is the same "check your email" message as for a new account
+  And the account owner is emailed a sign-in link instead
 
 @WEB-05 @ui
 Scenario: Access mode
   Given the access mode is Closed
-  Then the portal shows no "Create an account" option (TEN-05)
+  When a visitor opens the portal sign-in page
+  Then it shows no "Create an account" option (TEN-05)
 
-@WEB-05 @ui
+@WEB-05 @api
 Scenario Outline: Invalid sign-up details
+  Given the access mode is Open
   When I sign up with <field> set to "<value>"
-  Then I see "<message>" and nothing is created
+  Then it is refused with "<message>"
+  And no account is created
   Examples:
     | field    | value        | message                      |
     | email    | not-an-email | Enter a valid email address  |
     | password | elevenchars  | Use at least 12 characters   |
 
-@WEB-05 @ui @security
+@WEB-05 @api @security
 Scenario: Accounts belong to one workspace
   Given "tom@example.com" has a portal account in workspace B
   When Tom signs up on workspace A's portal
-  Then a separate account is created in workspace A and he sees none of workspace B's requests
+  Then a separate account is created in workspace A
+  And it can read none of workspace B's requests
 ```
 
 **Out of scope:** signing up with Google or Apple (linking only, IAM-03); agent accounts (IAM-07).
