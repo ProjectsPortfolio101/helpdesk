@@ -42,6 +42,7 @@ rounded:
   sm: 4.8px
   md: 6.4px
   full: 9999px
+  widget: 16px   # chat widget panel and its bubbles only (Mohsin, 8 Dec 2026)
 spacing:
   scale: [4, 8, 12, 16, 20, 24, 32, 40, 48, 64]
   within-group: 8-12px
@@ -146,6 +147,10 @@ tooltips) get a shadow (`shadow-md`). Tooltips are #0F172A with white 13 px text
 
 8 px radius on cards, buttons, inputs and menus; 6 px on segmented-tab buttons inside a track;
 fully round on badges, avatars and status dots.
+
+One exception: the customer-facing chat widget uses 16 px on its panel and 12 px on message
+bubbles, with a round launcher, because it sits on the customer's own site and should read as
+friendly there. Everything inside the agent app and admin stays at 8 px.
 
 ## Motion & Micro-interaction
 
