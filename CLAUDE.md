@@ -16,28 +16,29 @@ Source of truth, in this order: the story file you were given, `docs/prd/PRD.md`
 
 ## Stack (do not add to it without an ADR)
 
-TypeScript strict everywhere, pnpm workspaces + Turborepo, Node 22 LTS. Runnable things live in
+Versions and reasons: `docs/adr/0001-tech-stack.md`. TypeScript 7 strict everywhere, pnpm 12 workspaces
+(`minimumReleaseAge` on) + Turborepo 2.11, Node 26 LTS. Runnable things live in
 `apps/`, shared code and tooling in `packages/`; every workspace has its own `package.json` named
 `@helpdesk/<folder>`, exposes entry points via `exports` (no barrel files), and extends
 `@helpdesk/typescript-config` (no root `tsconfig.json`). Commit `pnpm-lock.yaml`.
 
 | Path | What | Owner agent |
 | --- | --- | --- |
-| `apps/api` | Fastify REST API + Socket.IO (Redis adapter) | backend-dev, realtime-dev (`src/realtime/**`) |
-| `apps/worker` | BullMQ workers: email, rules, automations, SLA, webhooks, AI, retention | backend-dev |
-| `apps/web` | Next.js: agent app, admin, customer portal, help centre (SSR) | frontend-dev |
-| `apps/widget` | Chat widget, iframe bundle under 60 KB gzipped | frontend-dev (UI), realtime-dev (client socket) |
-| `packages/api-spec` | OpenAPI 3.1, source for validation and the generated client | backend-dev |
+| `apps/api` | Fastify 5 REST API + Socket.IO 4.8 (Redis Streams adapter, connection state recovery) | backend-dev, realtime-dev (`src/realtime/**`) |
+| `apps/worker` | BullMQ 6 workers (Job Schedulers): email, rules, automations, SLA, webhooks, AI, retention | backend-dev |
+| `apps/web` | Next.js 16 (one app, standalone image): agent app, admin, customer portal, help centre (SSR); Tailwind 4 + shadcn/ui (Radix) | frontend-dev |
+| `apps/widget` | Chat widget (Preact + Vite), iframe bundle under 60 KB gzipped | frontend-dev (UI), realtime-dev (client socket) |
+| `packages/api-spec` | Zod 4 schemas: source for Fastify validation, the generated OpenAPI 3.1 document (committed) and the client | backend-dev |
 | `packages/domain` | Pure domain logic: ticket lifecycle, events, permissions | backend-dev |
 | `packages/db` | Drizzle schema, migrations, RLS policies, seeds | backend-dev (RLS changes need security review) |
 | `packages/rules` | Condition/action engine for views, triggers, automations, macros | backend-dev |
 | `packages/realtime` | Room auth, message sequencing, presence, routing | realtime-dev |
 | `packages/email` | Provider adapter (`sendEmail`, `parseInbound`, `verifyWebhook`) | backend-dev |
 | `packages/ai` | LLM gateway, redaction, prompts, budget | ai-engineer |
-| `packages/ui`, `packages/i18n` | Shared components, externalised English strings | frontend-dev |
+| `packages/ui`, `packages/i18n` | Shared components; ICU message files (next-intl in web), English only | frontend-dev |
 | `e2e/`, `**/*.test.ts`, `**/*.feature` | Tests | test-engineer (devs may add unit tests) |
 | `evals/` | AI evaluation set and runner | ai-engineer |
-| `packages/typescript-config`, `packages/eslint-config` | Shared tooling config | devops-engineer |
+| `packages/typescript-config`, `packages/eslint-config` | Shared tooling config (Oxlint type-aware + slim ESLint 10 for custom rules, Prettier) | devops-engineer |
 | `infra/`, `docker-compose*.yml`, `.github/workflows/` | Docker, CI, Cloudflare Tunnel, observability | devops-engineer |
 | `docs/adr/`, `docs/architecture/` | Decisions and diagrams | architect |
 | GitHub Issues, milestones, the "Helpdesk build" board | The backlog: one issue per story | orchestrator |
@@ -46,8 +47,10 @@ TypeScript strict everywhere, pnpm workspaces + Turborepo, Node 22 LTS. Runnable
 | `docs/guides/`, `docs/ops/`, `CHANGELOG.md` | Guides and release notes | docs-writer |
 | `docs/prd/`, `docs/research/` | Approved PRD and research, exported from Claude Docs | Mohsin |
 
-Postgres 17 + Drizzle, Redis 7, MinIO for files locally, Mailpit for email locally, Ollama for AI
-locally, Prometheus + Grafana + OpenTelemetry. Everything runs with `docker compose up` on the Mac
+Postgres 18 + Drizzle 1.0 (pinned) with full-text search + `pg_trgm`, Valkey 9, Better Auth (TOTP,
+Google/Apple linking), SeaweedFS for files locally, Mailpit locally and Postmark (then Amazon SES) for
+email, Ollama for AI locally, `grafana/otel-lgtm` + Prometheus for observability, Sentry (EU region,
+no PII, never in the widget) for errors. Tests: Vitest 5 + Testcontainers, Playwright + axe. Everything runs with `docker compose up` on the Mac
 mini M4 (arm64) and on Linux amd64.
 
 ## Non-negotiable rules
@@ -78,7 +81,7 @@ mini M4 (arm64) and on Linux amd64.
 
 ## Coding conventions
 
-- API: OpenAPI-first; RFC 9457 errors; cursor pagination; `Idempotency-Key` on unsafe requests;
+- API: REST, contract-first (Zod schemas in `packages/api-spec`, OpenAPI generated, CI fails on drift); RFC 9457 errors; cursor pagination; `Idempotency-Key` on unsafe requests;
   `If-Match` on ticket updates; `snake_case` JSON, UTC ISO 8601.
 - Every ticket change is a `ticket_event` with `source` (`agent`, `rule:trigger:<id>`, `automation:<id>`,
   `macro:<id>`, `ai`, `api`, `system`). Side effects go through the outbox, never inline.
@@ -91,7 +94,7 @@ mini M4 (arm64) and on Linux amd64.
 
 ```bash
 pnpm install
-docker compose up -d                      # postgres, redis, minio, mailpit, ollama, prometheus, grafana
+docker compose up -d                      # postgres, valkey, seaweedfs, mailpit, ollama, otel-lgtm, prometheus
 pnpm db:migrate && pnpm db:seed:demo
 pnpm dev                                  # all apps
 pnpm verify                               # lint + typecheck + unit + integration + affected e2e + a11y
