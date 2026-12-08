@@ -94,7 +94,7 @@ mini M4 (arm64) and on Linux amd64.
 
 ```bash
 pnpm install
-docker compose up -d                      # postgres, redis, minio, mailpit, ollama, prometheus, grafana
+docker compose up -d                      # postgres, valkey, seaweedfs, mailpit, ollama, otel-lgtm, prometheus
 pnpm db:migrate && pnpm db:seed:demo
 pnpm dev                                  # all apps
 pnpm verify                               # lint + typecheck + unit + integration + affected e2e + a11y
