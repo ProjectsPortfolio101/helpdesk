@@ -1019,73 +1019,92 @@ Scenario: Only admins see or rotate the identity secret
 
 **As** Aisha, an agent, **I want** every customer request to be a ticket with a status, priority, type, owner and group, **so that** I always know what needs doing and who is doing it.
 
-Phase P1 · Size L (split TKT-01a model and API, TKT-01b status rules) · Depends on: TEN-02 · Data: `ticket`
+Phase P1 · Size L (split TKT-01a lifecycle and API, 8 scenarios; TKT-01b agent create and submit, 2 scenarios; tagged per split) · Depends on: TEN-02 · Data: `ticket`
 
 ```gherkin
-@TKT-01 @ui
+@TKT-01a @unit
 Scenario: Assigning a new ticket opens it
   Given ticket 101 is New with no assignee
   When I assign it to myself
-  Then its status becomes Open
+  Then its status is Open
 
-@TKT-01 @api
+@TKT-01a @api
 Scenario: Customer reply reopens a solved ticket
-  Given ticket 101 is Solved
-  When the requester replies
-  Then it becomes Open and its reopen count increases by 1
+  Given ticket 101 is Solved with a reopen count of 0
+  When the requester adds a public comment
+  Then ticket 101 is Open with a reopen count of 1
 
-@TKT-01 @api
-Scenario: Closed tickets are locked
+@TKT-01a @worker
+Scenario: A reply to a closed ticket starts a follow-up
   Given ticket 101 is Closed
   When the requester replies by email
-  Then a new ticket is created and linked as a follow-up of 101
-  And an attempt to edit 101 through the API returns 409
+  Then a new ticket is created with follow_up_of 101
 
-@TKT-01 @api
+@TKT-01a @api
+Scenario: A closed ticket cannot be edited
+  Given ticket 101 is Closed
+  When an agent updates its priority through the API
+  Then the response is 409 and ticket 101 is unchanged
+
+@TKT-01a @unit
 Scenario Outline: Due dates belong to tasks only
   Given a ticket of type <type>
   When I set a due date
-  Then the result is <result>
+  Then the change is <result>
   Examples:
     | type     | result   |
     | task     | saved    |
     | question | rejected |
     | incident | rejected |
 
-@TKT-01 @api
+@TKT-01b @ui
 Scenario: Submit with a status
   Given I have written a public reply on ticket 101
-  When I choose "Submit as Pending"
+  When I submit it as Pending
   Then the reply and the status change are saved as one update with one history entry
 
-@TKT-01 @worker
-Scenario: Agent creates a ticket for a customer
-  When I choose New ticket, enter requester "tom@example.com", a subject and a public comment
-  Then a ticket is created with channel "agent" and Tom as requester
-  And Tom is emailed the comment
-  And a new end user is created first if Tom is unknown and the access mode allows it
+@TKT-01b @api
+Scenario Outline: Agent creates a ticket for a customer
+  Given the access mode is <mode> and tom@example.com is <known>
+  When I create a ticket for requester "tom@example.com" with a subject and a public comment
+  Then <outcome>
+  Examples:
+    | mode   | known            | outcome                                                                  |
+    | Open   | a customer       | a ticket with channel "agent" and Tom as requester is created and Tom is emailed the comment |
+    | Open   | not a customer   | Tom is created as a customer first, then the ticket is created and Tom is emailed |
+    | Closed | not a customer   | the ticket is refused with "This person isn't a customer yet" (proposed copy) |
 
-@TKT-01 @ui @security
+@TKT-01a @unit
 Scenario: Status cannot go back to New
   Given ticket 101 is Open
-  When I try to set its status to New
-  Then I see "A ticket can't return to New" and the status stays Open
+  When I set its status to New
+  Then the change is refused with "A ticket can't return to New"
+  And the status stays Open
 
-@TKT-01 @api @security
+@TKT-01a @api
 Scenario: A stale update is refused
   Given I loaded ticket 101 at version 3
   And a colleague has since saved version 4
-  When I submit my change based on version 3
-  Then I receive 412 and see "This ticket changed. Review the latest and try again."
+  When I submit my change with If-Match version 3
+  Then I receive 412 with "This ticket changed. Review the latest and try again."
   And my colleague's change is kept
 
-@TKT-01 @api @security
-Scenario: Ticket numbers are counted per workspace
+@TKT-01a @api @security
+Scenario: Ticket numbers and tickets stay inside each workspace
   Given workspace A has tickets 1 to 100 and workspace B has none
   When workspace B receives its first ticket
-  Then that ticket is number 1
-  And workspace A's next ticket is number 101
+  Then that ticket is number 1 in workspace B
+  And an agent of workspace B who requests ticket 100 of workspace A receives 404
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | TKT-01a lifecycle and API (scenarios tagged @TKT-01a); TKT-01b agent create and submit screens (@TKT-01b) |
+| Statuses | new, open, pending, on-hold, solved, closed; status_category stored for V1 |
+| Version | ticket version sent as ETag and checked with If-Match (section 15) |
+| Closing solved tickets | Out of scope here: the seeded automation "Close 96h after solved" (TEN-03) |
 
 **Agent notes:** status set new, open, pending, on-hold, solved, closed; store `status_category` now for V1 custom statuses; ticket `number` is sequential per tenant.
 
@@ -1096,17 +1115,23 @@ Scenario: Ticket numbers are counted per workspace
 Phase P1 · Size M · Depends on: TKT-01
 
 ```gherkin
-@TKT-02 @ui
+@TKT-02 @api
 Scenario: Every change is recorded with its source
   Given ticket 101 has priority Normal
   When the trigger "VIP priority" sets it to High
-  Then the history shows a change from Normal to High with source trigger "VIP priority" and the time
+  Then ticket 101's history has a change from Normal to High with source trigger "VIP priority" and the time
 
 @TKT-02 @api @security
-Scenario: History cannot be edited
+Scenario Outline: History cannot be edited
   Given an event on ticket 101
-  When any role, including the owner, tries to update or delete it through the API or database application role
-  Then the change is refused
+  When the owner tries to <change> it through <path>
+  Then the change is refused and the event is unchanged
+  Examples:
+    | change | path                          |
+    | update | the API                       |
+    | delete | the API                       |
+    | update | the database application role |
+    | delete | the database application role |
 
 @TKT-02 @api
 Scenario: Metrics stay in step with events
@@ -1127,11 +1152,11 @@ Scenario Outline: Every source is labelled
     | an API client                 | api                     |
     | the platform itself           | system                  |
 
-@TKT-02 @api
+@TKT-02 @api @security
 Scenario: Customers never see internal history
   Given ticket 101 has an internal note and a priority change
-  When the requester views ticket 101 in the portal or through the API
-  Then they see public comments and the current status only
+  When the requester reads ticket 101 through the API
+  Then only public comments and the current status are returned
 
 @TKT-02 @api @security
 Scenario: Another workspace's history
@@ -1147,11 +1172,16 @@ Scenario: Another workspace's history
 Phase P1 · Size M · Depends on: TKT-01
 
 ```gherkin
-@TKT-03 @api
-Scenario: Internal notes never reach the customer
-  Given I add an internal note to ticket 101
-  When the customer views the ticket in the portal, receives any email, or reads it through the API
-  Then the note is not present anywhere
+@TKT-03 @api @security
+Scenario Outline: Internal notes never reach the customer
+  Given ticket 101 has an internal note "refund approved by finance"
+  When the customer reaches ticket 101 through <channel>
+  Then the note text is not present
+  Examples:
+    | channel                     |
+    | the portal                  |
+    | the next notification email |
+    | the API                     |
 
 @TKT-03 @api
 Scenario: Customer comments are always public
@@ -1171,17 +1201,19 @@ Scenario: Mentioning someone out of scope
   When I mention @Lee
   Then I am warned that Lee cannot see this ticket and Lee is not notified
 
-@TKT-03 @ui @security
+@TKT-03 @api
 Scenario: An empty reply is refused
-  Given ticket 101
+  Given ticket 101 is Open
   When I submit a public reply with no text and no attachment
-  Then I see "Write a reply or attach a file" and nothing is saved
+  Then it is refused with "Write a reply or attach a file"
+  And nothing is saved
 
 @TKT-03 @api @security
 Scenario: Mentions only match people in my workspace
   Given Sam is an agent in another workspace
   When I write "@Sam" in an internal note on ticket 101
-  Then no one is suggested or notified
+  Then nobody is notified
+  And Sam is not offered as a mention suggestion
 ```
 
 #### TKT-04 Share files safely
@@ -1197,14 +1229,16 @@ Scenario: Clean file becomes available
   When the malware scan passes
   Then agents can download it through a link that expires after 5 minutes
 
-@TKT-04 @ui
+@TKT-04 @worker @security
 Scenario: Infected file is removed
-  Given an attachment fails the scan
-  When the scan completes
-  Then the file is deleted and the comment shows "File removed: failed security scan"
+  Given an attachment is being scanned
+  When the scan reports malware
+  Then the file is deleted
+  And the comment shows "File removed: failed security scan"
 
 @TKT-04 @api @security
 Scenario Outline: Disallowed or oversized files
+  Given I am replying on ticket 101
   When I attach <file>
   Then it is rejected with <message>
   Examples:
@@ -1223,25 +1257,34 @@ Scenario: Another tenant cannot download
 Scenario: Files cannot be downloaded before the scan finishes
   Given an attachment whose malware scan is still running
   When an agent opens the ticket
-  Then the file shows "Scanning" with no download link
+  Then the file shows "Scanning" and offers no download link
 
 @TKT-04 @api @security
 Scenario: An expired download link stops working
   Given a download link issued 6 minutes ago
-  When it is opened
-  Then the download is refused and a fresh link is needed
+  When it is used
+  Then the download is refused with 403
 
 @TKT-04 @api @security
 Scenario: File type is checked by content, not by name
+  Given I am replying on ticket 101
   When I attach an executable renamed to "photo.jpg"
   Then it is rejected with "This file type is not allowed"
 
-@TKT-04 @api
+@TKT-04 @api @security
 Scenario: Customers download only from their own tickets
   Given Tom is the requester of ticket 101 but not of ticket 102
   When Tom requests a download link for an attachment on ticket 102
   Then he receives 404
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Allowed file types | Checked by magic bytes: PNG, JPEG, GIF, WebP, HEIC, PDF, plain text, CSV, DOCX, XLSX, PPTX (proposed) |
+| Limits | 20 MB per file, 10 files per comment |
+| Download link | Signed, expires 5 minutes after issue |
 
 #### TKT-05 Keep everyone copied in
 
@@ -1256,33 +1299,42 @@ Scenario: Email CCs become ticket CCs
   When the ticket is created
   Then jo@acme.com is a CC and receives every public reply
 
-@TKT-05 @ui
+@TKT-05 @worker @security
 Scenario: CC respects access mode
   Given access mode is Closed and jo@acme.com is not a known customer
-  When I CC jo@acme.com
-  Then jo is not added and the agent sees a note explaining why
+  When Tom emails support with jo@acme.com in CC
+  Then jo is not added as a CC
+  And an internal note on the ticket says why
 
-@TKT-05 @api
+@TKT-05 @worker @security
 Scenario: CCs never receive internal notes
   Given jo@acme.com is a CC on ticket 101
   When an agent adds an internal note
   Then jo receives nothing
 
-@TKT-05 @api
-Scenario: An agent adds and removes a CC
-  Given ticket 101 has no CCs
-  When I add jo@acme.com as a CC and later remove her
-  Then jo receives public replies only while she is a CC
-  And both changes appear in the ticket history
+@TKT-05 @worker
+Scenario: A removed CC stops receiving replies
+  Given jo@acme.com was added as a CC on ticket 101 and then removed
+  When an agent sends a public reply
+  Then jo receives nothing
+  And ticket 101's history shows the CC being added and removed
 
-@TKT-05 @ui
+@TKT-05 @api
 Scenario Outline: Invalid CCs are not added
-  When I add "<address>" as a CC
-  Then it is not added and I see "<message>"
+  Given bad@spam.test is on the blocklist
+  When I add "<address>" as a CC on ticket 101
+  Then it is refused with "<message>"
   Examples:
     | address          | message                         |
     | not-an-email     | Enter a valid email address     |
     | bad@spam.test    | This address is blocked         |
+
+@TKT-05 @api @security
+Scenario: A CC creates a customer only in my workspace
+  Given access mode is Open and jo@acme.com is a customer only in workspace B
+  When an agent in workspace A adds jo@acme.com as a CC
+  Then jo becomes a customer of workspace A
+  And workspace B's record for jo is unchanged
 ```
 
 #### TKT-06 Update many tickets at once
@@ -1292,30 +1344,34 @@ Scenario Outline: Invalid CCs are not added
 Phase P1 · Size S · Depends on: TKT-02, RUL-03
 
 ```gherkin
-@TKT-06 @ui
+@TKT-06 @api
 Scenario: Bulk update writes individual history
-  Given I select 30 tickets
-  When I set them to group Escalations
-  Then each ticket shows its own history entry and triggers run for each
+  Given 30 tickets in my scope
+  When I set all 30 to group Escalations in one bulk update
+  Then each ticket has its own history entry
+  And triggers run once for each ticket
 
 @TKT-06 @api
 Scenario: Limit
-  When I select 101 tickets
-  Then I am told the maximum is 100
+  Given 101 tickets in my scope
+  When I send one bulk update for all 101
+  Then it is refused with 422 and the maximum of 100
 
-@TKT-06 @ui @security
+@TKT-06 @ui
 Scenario: Select beyond one page
   Given a view with 130 matching tickets paged in 50s
-  When I select all 50 on the page and choose "Select 50 more matching"
-  Then 100 tickets are selected and further selection is refused with the maximum message
+  And I have selected all 50 on the first page
+  When I select 50 more matching tickets
+  Then 100 tickets are selected
+  And selecting more is refused with the maximum message
 
-@TKT-06 @api
+@TKT-06 @api @security
 Scenario: Out-of-scope tickets are skipped
   Given 2 of my selected tickets are outside my access scope
   When I apply a bulk update
   Then those 2 are skipped and listed in the result
 
-@TKT-06 @api @security
+@TKT-06 @api
 Scenario: Locked tickets are skipped with a reason
   Given 1 of my 30 selected tickets is Closed
   When I set them all to group Escalations
@@ -1349,15 +1405,23 @@ Scenario: Close as duplicate
   Then 102 is Solved with tag duplicate and a link to 101
   And both tickets get an internal note referencing each other
 
-@TKT-07 @api @security
-Scenario: Cannot point at itself or a closed ticket
-  When I mark 102 as a duplicate of 102, or of a Closed ticket
-  Then the action is rejected with a reason
+@TKT-07 @api
+Scenario Outline: Cannot point at itself or a closed ticket
+  Given ticket 103 is Closed
+  When I mark 102 as a duplicate of <target>
+  Then it is refused with "<message>"
+  And 102 is unchanged
+  Examples:
+    | target | message                                    |
+    | 102    | A ticket can't duplicate itself            |
+    | 103    | Closed tickets can't be the original       |
 
-@TKT-07 @ui @security
+@TKT-07 @api @security
 Scenario Outline: The original ticket must be one I can reach
+  Given ticket 102 is Open
   When I mark 102 as a duplicate of a ticket that <problem>
-  Then I see "Ticket not found" and 102 is unchanged
+  Then it is refused with "Ticket not found"
+  And 102 is unchanged
   Examples:
     | problem                          |
     | does not exist                   |
@@ -1376,11 +1440,13 @@ Phase P1 · Size M · Depends on: TKT-01, IAM-06 · NFR: PERF-07
 ```gherkin
 @TKT-08 @api
 Scenario: Free-text search
+  Given a ticket, a customer and an organisation that mention "refund delayed"
   When I search "refund delayed"
   Then matching tickets, customers and organisations are returned grouped by type
 
 @TKT-08 @api
 Scenario Outline: Operators filter exactly
+  Given tickets that do and do not match each query
   When I search "<query>"
   Then only tickets matching <meaning> are returned
   Examples:
@@ -1391,22 +1457,25 @@ Scenario Outline: Operators filter exactly
 
 @TKT-08 @api
 Scenario: Unknown operator is treated as text
+  Given a ticket whose subject is "colour:red"
   When I search "colour:red"
   Then it is searched as the words "colour:red"
 
-@TKT-08 @api
+@TKT-08 @api @security
 Scenario: Results respect my scope
-  Given my scope is My groups
-  When I search
-  Then no ticket outside my groups appears
+  Given my scope is My groups and a ticket in Escalations mentions "refund"
+  When I search "refund"
+  Then the Escalations ticket is not returned
 
 @TKT-08 @ui
 Scenario: No results
+  Given no record contains "zzzz-no-match"
   When I search "zzzz-no-match"
   Then I see "No results for zzzz-no-match" and a suggestion to remove filters
 
 @TKT-08 @ui
 Scenario: Malformed operator value
+  Given I am on the search screen
   When I search "created>yesterday"
   Then I see "Dates must be written as YYYY-MM-DD" and no search runs
 
@@ -1423,9 +1492,15 @@ Scenario: Result counts are announced
   Then the number of results is announced without moving focus
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Grouped by type | Tickets, customers and organisations in separate groups; mixed versus grouped is open in #110 question 2 |
+
 **Rules:**
 
-- [ ] Results return in under 500 ms on the seeded 100k-ticket tenant.
+- [ ] Results return in under 500 ms at p95 on the seeded 100k-ticket tenant (checked by: k6 script, PERF-07).
 
 ### Epic WS: Agent workspace
 
