@@ -2,7 +2,7 @@
 version: 0.1
 name: Helpdesk
 updated: 2026-12-08
-status: draft for Mohsin's approval (design step 3)
+status: approved first draft (Mohsin, 8 Dec 2026), subject to change
 colors:
   background: "#F1F5F9"
   foreground: "#0F172A"
