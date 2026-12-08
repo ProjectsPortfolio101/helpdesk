@@ -1976,14 +1976,14 @@ Scenario: Customer page works with a keyboard and a screen reader
 Phase P1 · Size M · Depends on: TEN-01, INT-02 · Journey J1.4
 
 ```gherkin
-@EML-01 @ui @perf
+@EML-01 @worker @perf
 Scenario: Forwarded email becomes a ticket
   Given support@acme.com forwards to our workspace's inbound address
   When a customer emails support@acme.com
   Then a ticket appears within 10 seconds with channel email
   And the forwarding status shows "Verified"
 
-@EML-01 @api
+@EML-01 @api @security
 Scenario: Forged inbound webhook is rejected
   Given a request to the inbound endpoint without a valid provider signature
   When it arrives
@@ -1991,10 +1991,12 @@ Scenario: Forged inbound webhook is rejected
 
 @EML-01 @api @perf
 Scenario: Inbound is acknowledged quickly
-  When the provider posts an email
-  Then the endpoint responds within 500 ms and processing continues in the background
+  Given a validly signed inbound email of 200 KB
+  When the provider posts it
+  Then the endpoint responds within 500 ms
+  And the email is processed by a background job
 
-@EML-01 @realtime
+@EML-01 @worker
 Scenario: The same email delivered twice creates one ticket
   Given the provider retries a delivery with the same Message-ID
   When the second copy arrives
@@ -2002,67 +2004,83 @@ Scenario: The same email delivered twice creates one ticket
 
 @EML-01 @worker
 Scenario: Mail to an unknown inbound address
-  When an email arrives for an inbound address no workspace owns
-  Then it is dropped and logged without content, and no ticket is created in any workspace
+  Given no workspace owns the inbound address x123@inbound.<product-domain>
+  When an email arrives for that address
+  Then it is dropped and logged without content
+  And no ticket is created in any workspace
 
-@EML-01 @worker
+@EML-01 @worker @security
 Scenario: Email lands only in its own workspace
   Given workspaces A and B both forward support mail
   When a customer emails workspace A's address
   Then the ticket is created in workspace A only
 
-@EML-01 @ui
+@EML-01 @worker
 Scenario: Oversized email
-  When an email larger than the provider's 25 MB limit is reported
-  Then no ticket is created and the admin sees it in Suspended with reason "Too large"
+  Given the provider's limit is 25 MB
+  When the provider reports an email larger than that
+  Then no ticket is created
+  And it is listed in Suspended with reason "Too large"
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Within 10 seconds | p95 from the provider's webhook to the ticket existing (PERF-02 profile) |
+| Within 500 ms | p95 response time of the inbound endpoint for a 200 KB email |
 
 #### EML-02 Keep replies in the right conversation
 
 **As** Tom, **I want** my email replies to land in the same ticket, **so that** I never have to repeat myself.
 
-Phase P1 · Size L (split EML-02a header matching, EML-02b quote stripping) · Depends on: EML-01, EML-03
+Phase P1 · Size L (split EML-02a header matching, 5 scenarios; EML-02b quote stripping, 2 scenarios; tagged per split) · Depends on: EML-01, EML-03
 
 ```gherkin
-@EML-02 @worker
+@EML-02a @worker
 Scenario: Reply matched by email headers
   Given I received a reply about ticket 101
   When I reply to that email
   Then my reply is added to ticket 101
 
-@EML-02 @worker
+@EML-02a @worker
 Scenario: Reply matched by subject reference
   Given my mail client dropped the threading headers
   When I send an email with "[#101]" in the subject from the requester address
   Then it is added to ticket 101
 
-@EML-02 @worker
+@EML-02a @worker @security
 Scenario: Reference from a stranger starts a new ticket
   Given "[#101]" is in the subject but the sender is not the requester or a CC
   When the email arrives
   Then a new ticket is created
 
-@EML-02 @api
+@EML-02b @worker
 Scenario: Quoted history is trimmed
-  When my reply includes the previous messages below "Reply above this line"
-  Then only my new text shows in the conversation and the original is viewable on request
+  Given ticket 101 has 3 earlier messages
+  When the requester replies with new text above "Reply above this line" and the earlier messages below it
+  Then only the new text is added to the conversation
+  And the original email is kept for agents to view
 
-@EML-02 @worker @security
+@EML-02a @worker @security
 Scenario: Reference to a ticket in another workspace
   Given "[#101]" is in the subject and the sender is the requester of ticket 101 in workspace B
   When the email arrives at workspace A
-  Then a new ticket is created in workspace A and workspace B's ticket 101 is unchanged
+  Then a new ticket is created in workspace A
+  And workspace B's ticket 101 is unchanged
 
-@EML-02 @worker
+@EML-02a @worker
 Scenario: Reply to a closed ticket
   Given ticket 101 is Closed
   When the requester replies to its email
   Then a follow-up ticket is created and linked to 101 (TKT-01)
 
-@EML-02 @api
+@EML-02b @worker
 Scenario: Reply with nothing but quoted text
-  When my reply contains only the quoted previous messages
-  Then nothing is added to the conversation and the original is kept for agents to view
+  Given ticket 101 has 3 earlier messages
+  When the requester replies with only the quoted earlier messages
+  Then nothing is added to the conversation
+  And the original email is kept for agents to view
 ```
 
 #### EML-03 Send replies that look like they come from us
@@ -2080,38 +2098,53 @@ Scenario: Reply from verified domain
 
 @EML-03 @worker
 Scenario: Fallback sender before verification
-  Given our domain is not yet verified
-  When an agent replies
+  Given acme.com is not yet verified
+  When an agent replies publicly
   Then the email comes from support@acme.<product-domain>
 
 @EML-03 @ui
 Scenario: Bounces are visible
-  When the provider reports a hard bounce for the requester
-  Then the ticket shows "Email bouncing" to agents
+  Given Tom is the requester of ticket 101
+  When the provider reports a hard bounce for Tom's address
+  Then ticket 101 shows "Email bouncing" to agents
 
-@EML-03 @realtime
+@EML-03 @ui
 Scenario: Domain setup guidance
+  Given acme.com is not yet added
   When I add the domain acme.com
-  Then I see the exact SPF and DKIM records to add and a live check of each
+  Then I see the exact SPF and DKIM records to add
+  And each record shows its current check result
 
-@EML-03 @worker
+@EML-03 @worker @security
 Scenario: Internal notes are never emailed
+  Given ticket 101 has a requester and one CC
   When Aisha adds an internal note to ticket 101
   Then no email is sent to the requester or any CC
 
-@EML-03 @realtime
-Scenario: A send failure is retried and then shown
-  Given the email provider is unavailable
-  When Aisha replies publicly
-  Then the reply is saved and sending is retried with backoff
-  And after the final retry fails the reply shows "Not delivered" to agents
+@EML-03 @worker
+Scenario Outline: A send failure is retried and then shown
+  Given the email provider has failed <attempts> sends of Aisha's public reply
+  When the next retry is due
+  Then <outcome>
+  Examples:
+    | attempts | outcome                                          |
+    | 1        | the reply is saved and sending is retried         |
+    | 5        | no more retries run and the reply shows "Not delivered" to agents |
 
-@EML-03 @ui @security
+@EML-03 @api @security
 Scenario: A domain can be verified by one workspace only
   Given workspace B has verified acme.com
-  When workspace A adds acme.com
-  Then workspace A sees "This domain is already in use" and cannot send from it
+  When an admin of workspace A adds acme.com
+  Then it is refused with "This domain is already in use"
+  And workspace A cannot send from acme.com
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Retries | 5 attempts with backoff of 1, 5, 15 and 30 minutes (proposed) |
+| Hard bounce | Provider bounce type HardBounce or equivalent |
 
 #### EML-04 Keep spam and loops out of the queue
 
@@ -2122,8 +2155,10 @@ Phase P1 · Size M · Depends on: EML-01
 ```gherkin
 @EML-04 @worker
 Scenario Outline: Suspicious email is suspended
+  Given the workspace receives email at support@acme.com
   When an email arrives that <condition>
-  Then it goes to Suspended with reason "<reason>" and no ticket is created
+  Then it goes to Suspended with reason "<reason>"
+  And no ticket is created
   Examples:
     | condition                                   | reason        |
     | fails both SPF and DKIM                     | Failed authentication |
@@ -2140,22 +2175,29 @@ Scenario: Recover a suspended email
 @EML-04 @worker
 Scenario: Suspended emails expire
   Given a suspended email deleted by an admin
-  Then it is permanently removed after 14 days
+  When 14 days pass
+  Then it is permanently removed
 
 @EML-04 @api @security
 Scenario: Only admins work the suspended queue
-  When Aisha, an agent, opens the suspended emails list
+  Given Aisha is an agent
+  When Aisha opens the suspended emails list
   Then she receives 403
 
 @EML-04 @api @security
-Scenario: Agents cannot recover or delete suspended email through the API
+Scenario Outline: Agents cannot recover or delete suspended email through the API
   Given I am signed in as an agent
-  When I call recover or delete on a suspended email
-  Then I receive 403
+  When I <action> a suspended email through the API
+  Then I receive 403 and the email is unchanged
+  Examples:
+    | action  |
+    | recover |
+    | delete  |
 
 @EML-04 @api @security
 Scenario: Suspended email from another workspace
-  When an admin of workspace A asks to recover a suspended email that belongs to workspace B
+  Given a suspended email that belongs to workspace B
+  When an admin of workspace A asks to recover it
   Then they receive 404
 ```
 
@@ -2168,13 +2210,16 @@ Phase P1 · Size S · Depends on: TEN-05
 ```gherkin
 @EML-05 @worker
 Scenario: Add a blocked domain
+  Given spammy.example is on no list
   When I block spammy.example
   Then new email from any spammy.example address is suspended as Blocked
 
-@EML-05 @ui
+@EML-05 @api
 Scenario: Invalid entry
-  When I add "not a domain"
-  Then I see a validation error and nothing is saved
+  Given I am an admin
+  When I add "not a domain" to the block list
+  Then it is refused with "Enter a domain or an email address"
+  And nothing is saved
 
 @EML-05 @worker
 Scenario: Allow a domain
@@ -2182,23 +2227,34 @@ Scenario: Allow a domain
   When I allow acme.com
   Then new email from any acme.com address creates a ticket
 
-@EML-05 @ui
+@EML-05 @api
 Scenario: Duplicate entry
   Given spammy.example is already blocked
   When I block spammy.example again
-  Then I see "Already on the list" and nothing changes
+  Then it is refused with "Already on the list" and nothing changes
 
 @EML-05 @api @security
-Scenario: Agents cannot change the lists
+Scenario Outline: Agents cannot change the lists
   Given I am signed in as an agent
-  When I try to add or remove an entry
-  Then I receive 403
+  When I <action> an entry on the block list
+  Then I receive 403 and the list is unchanged
+  Examples:
+    | action |
+    | add    |
+    | remove |
 
 @EML-05 @api
 Scenario: List changes are audited
+  Given spammy.example is blocked
   When I remove spammy.example from the block list
   Then the audit log records the change with me as actor
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Entries | A domain (acme.com) or a full email address |
 
 ### Epic WEB: Web form and customer portal
 
