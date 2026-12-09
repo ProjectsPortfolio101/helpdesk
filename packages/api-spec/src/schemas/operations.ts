@@ -2,6 +2,7 @@
 // The generator and `registerContract` read only this list: an operation not added here does not
 // exist. backend-dev adds one line per new resource file (ADR 0008 section 9, step 5).
 import { automationOperations } from './automations.schema.ts';
+import { aiOperations } from './ai.schema.ts';
 import { attachmentOperations } from './attachments.schema.ts';
 import { authOperations } from './auth.schema.ts';
 import { chatOperations } from './chat.schema.ts';
@@ -46,6 +47,7 @@ export const operations = [
   ...chatOperations,
   ...helpCenterOperations,
   ...helpCenterArticleOperations,
+  ...aiOperations,
 ] as const;
 
 /** Any one operation of the contract. */

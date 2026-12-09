@@ -13,6 +13,7 @@
     }
   ],
   "tags": [
+    { "name": "AI" },
     { "name": "Attachments" },
     { "name": "Auth" },
     { "name": "Automations" },
@@ -6112,6 +6113,177 @@
         "x-capability": "ticket.update"
       }
     },
+    "/tickets/{id}/ai/suggestions": {
+      "get": {
+        "operationId": "getTicketAiSuggestions",
+        "summary": "Get the AI triage suggestions of a ticket",
+        "description": "Stored when the ticket was created (AI-04). All three parts are null when AI is off or the provider failed then.",
+        "tags": ["AI"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ticket UUID or its number, for example 101",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[1-9][0-9]{0,9})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AiSuggestionsResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ai.use"
+      }
+    },
+    "/tickets/{id}/ai/summary": {
+      "post": {
+        "operationId": "summarizeTicket",
+        "summary": "Summarise a ticket with AI",
+        "description": "Needs at least 4 messages, otherwise 422 \"Needs at least 4 messages\" and no provider call is made. A ticket outside the caller scope is a 404 before any provider call (AI-03). When the provider fails the answer is 503; when the monthly budget is used up it is 429 (AI-01). Nothing is saved.",
+        "tags": ["AI"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ticket UUID or its number, for example 101",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[1-9][0-9]{0,9})$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The summary",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AiSummaryResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency is unavailable",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ai.use"
+      }
+    },
     "/tickets/{id}/comments": {
       "get": {
         "operationId": "listTicketComments",
@@ -9053,6 +9225,75 @@
           }
         },
         "required": ["type"],
+        "additionalProperties": false
+      },
+      "AiSuggestions": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "intent": {
+            "anyOf": [{ "type": "string", "maxLength": 100 }, { "type": "null" }],
+            "description": "One of the workspace's intents, for example refund_request"
+          },
+          "sentiment": {
+            "anyOf": [
+              { "type": "string", "enum": ["negative", "neutral", "positive"] },
+              { "type": "null" }
+            ]
+          },
+          "priority": {
+            "anyOf": [
+              { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+              { "type": "null" }
+            ]
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ],
+            "description": "Null when no suggestions exist for the ticket"
+          }
+        },
+        "required": ["ticket_id", "intent", "sentiment", "priority", "generated_at"],
+        "additionalProperties": false
+      },
+      "AiSuggestionsResponse": {
+        "type": "object",
+        "properties": { "suggestions": { "$ref": "#/components/schemas/AiSuggestions" } },
+        "required": ["suggestions"],
+        "additionalProperties": false
+      },
+      "AiSummary": {
+        "type": "object",
+        "properties": {
+          "bullets": {
+            "maxItems": 5,
+            "type": "array",
+            "items": { "type": "string", "maxLength": 500 },
+            "description": "The issue, what was tried, the current state and the next step"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["bullets", "generated_at"],
+        "additionalProperties": false
+      },
+      "AiSummaryResponse": {
+        "type": "object",
+        "properties": { "summary": { "$ref": "#/components/schemas/AiSummary" } },
+        "required": ["summary"],
         "additionalProperties": false
       },
       "Article": {

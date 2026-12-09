@@ -25,6 +25,30 @@ export type Action = {
   body?: string;
 };
 
+export type AiSuggestions = {
+  ticket_id: string;
+  /** One of the workspace's intents, for example refund_request */
+  intent: string | null;
+  sentiment: ('negative' | 'neutral' | 'positive') | null;
+  priority: ('low' | 'normal' | 'high' | 'urgent') | null;
+  /** Null when no suggestions exist for the ticket */
+  generated_at: string | null;
+};
+
+export type AiSuggestionsResponse = {
+  suggestions: AiSuggestions;
+};
+
+export type AiSummary = {
+  /** The issue, what was tried, the current state and the next step */
+  bullets: Array<string>;
+  generated_at: string;
+};
+
+export type AiSummaryResponse = {
+  summary: AiSummary;
+};
+
 export type Article = {
   id: string;
   section_id: string;
@@ -1283,6 +1307,7 @@ export type OperationId =
   | 'getSession'
   | 'getSlaPolicy'
   | 'getTicket'
+  | 'getTicketAiSuggestions'
   | 'getTicketSla'
   | 'getUser'
   | 'getView'
@@ -1328,6 +1353,7 @@ export type OperationId =
   | 'signOut'
   | 'signUp'
   | 'startChatSession'
+  | 'summarizeTicket'
   | 'transferChatSession'
   | 'unlinkIdentity'
   | 'updateAutomation'
@@ -1735,6 +1761,13 @@ export interface OperationInputs {
     query?: {
       /** Comma-separated side-loads: users, groups, organizations */
       include?: string;
+    };
+  };
+  /** Get the AI triage suggestions of a ticket */
+  getTicketAiSuggestions: {
+    params: {
+      /** The ticket UUID or its number, for example 101 */
+      id: string | number;
     };
   };
   /** Get the SLA clocks of a ticket */
@@ -2197,6 +2230,17 @@ export interface OperationInputs {
     };
     body: StartChatRequest;
   };
+  /** Summarise a ticket with AI */
+  summarizeTicket: {
+    params: {
+      /** The ticket UUID or its number, for example 101 */
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Transfer a chat to a group or an agent */
   transferChatSession: {
     params: {
@@ -2414,6 +2458,7 @@ export interface OperationOutputs {
   getSession: SessionResponse;
   getSlaPolicy: SlaPolicyResponse;
   getTicket: TicketResponse;
+  getTicketAiSuggestions: AiSuggestionsResponse;
   getTicketSla: TicketSlaResponse;
   getUser: UserResponse;
   getView: ViewResponse;
@@ -2459,6 +2504,7 @@ export interface OperationOutputs {
   signOut: undefined;
   signUp: undefined;
   startChatSession: StartChatResponse;
+  summarizeTicket: AiSummaryResponse;
   transferChatSession: ChatSessionResponse;
   unlinkIdentity: undefined;
   updateAutomation: AutomationResponse;
@@ -2592,6 +2638,12 @@ export const OPERATIONS = {
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
   getSlaPolicy: { method: 'GET', path: '/sla_policy', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
+  getTicketAiSuggestions: {
+    method: 'GET',
+    path: '/tickets/{id}/ai/suggestions',
+    base: 'api',
+    csrf: false,
+  },
   getTicketSla: { method: 'GET', path: '/tickets/{id}/sla', base: 'api', csrf: false },
   getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false },
   getView: { method: 'GET', path: '/views/{id}', base: 'api', csrf: false },
@@ -2697,6 +2749,7 @@ export const OPERATIONS = {
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   startChatSession: { method: 'POST', path: '/chat/sessions', base: 'api', csrf: false },
+  summarizeTicket: { method: 'POST', path: '/tickets/{id}/ai/summary', base: 'api', csrf: true },
   transferChatSession: {
     method: 'POST',
     path: '/chat/sessions/{id}/transfer',
