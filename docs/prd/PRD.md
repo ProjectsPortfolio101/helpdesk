@@ -3616,33 +3616,36 @@ The two tables above are the catalogue every RUL story builds against. A story i
 ```gherkin
 @RUL-01 @api
 Scenario: Admin creates a shared view
-  When Marco creates a view with ALL conditions "status is Open" and "group is Billing", 6 columns and sort by updated
-  And shares it with the Billing group
-  Then Billing agents see it in their view list and other agents do not
+  Given Aisha is in Billing and Lee is not
+  When Marco creates a view shared with the Billing group, with ALL conditions "status is Open" and "group is Billing", 6 columns and sort by updated
+  Then Aisha sees it in her view list
+  And Lee does not
 
-@RUL-01 @ui
+@RUL-01 @api
 Scenario: Agent creates a personal view
+  Given Aisha and Lee are agents
   When Aisha saves a personal view
   Then only Aisha sees it
 
-@RUL-01 @api
+@RUL-01 @ui
 Scenario: Slow condition warning
+  Given Marco is editing a view
   When Marco adds the condition "subject contains words refund"
   Then the editor warns "This condition can make the view slow"
-  And the view returns at most 10,000 tickets
 
-@RUL-01 @ui @perf
+@RUL-01 @api @perf
 Scenario: Performance
   Given a workspace with 100,000 tickets
   When Aisha opens a view
   Then the count and first page return in under 300 ms at p95
 
-@RUL-01 @ui
+@RUL-01 @api
 Scenario: Column limit
-  When Marco adds an 11th column
-  Then he sees "A view can show up to 10 columns"
+  Given a view with 10 columns
+  When Marco saves it with an 11th column
+  Then it is refused with "A view can show up to 10 columns"
 
-@RUL-01 @ui
+@RUL-01 @api @security
 Scenario: Access scope
   Given Aisha can see only tickets in her groups
   When she opens a view shared with everyone
@@ -3654,12 +3657,19 @@ Scenario: Agents cannot create shared views
   When I try to share a view with a group
   Then I receive 403
 
-@RUL-01 @ui @security
+@RUL-01 @api @security
 Scenario: Views never show another workspace's tickets
   Given workspace B has open Billing tickets
   When Marco opens a view "status is Open and group is Billing" in workspace A
   Then only workspace A's tickets are listed
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Result cap | A view returns at most 10,000 tickets (moved from a scenario; checked by: API test) |
+| Under 300 ms at p95 | PERF-07 on the seeded 100,000-ticket tenant, k6 script |
 
 #### RUL-02 Answer common questions with macros
 
@@ -3668,10 +3678,12 @@ Scenario: Views never show another workspace's tickets
 ```gherkin
 @RUL-02 @ui
 Scenario: Preview before applying
-  When Aisha picks the macro "Refund approved"
-  Then she sees each field change and the rendered reply before anything is saved
+  Given Aisha has ticket 101 open
+  When Aisha previews the macro "Refund approved"
+  Then she sees each field change and the rendered reply
+  And nothing is saved
 
-@RUL-02 @api
+@RUL-02 @ui
 Scenario: Nothing saves until submit
   Given Aisha applied a macro
   When she leaves the ticket without submitting
@@ -3679,12 +3691,14 @@ Scenario: Nothing saves until submit
 
 @RUL-02 @api
 Scenario: Source is recorded
-  When Aisha submits after applying macro 42
+  Given Aisha applied macro 42 to ticket 101
+  When Aisha submits ticket 101
   Then the ticket event records source "macro:42"
 
 @RUL-02 @api @security
 Scenario Outline: Visibility
   Given a macro shared with <audience>
+  When <agent> lists macros
   Then <agent> <can> see it
   Examples:
     | audience     | agent                  | can    |
@@ -3693,20 +3707,26 @@ Scenario Outline: Visibility
     | personal     | another agent          | cannot |
 
 @RUL-02 @api @security
-Scenario: Agents cannot edit shared macros
+Scenario Outline: Agents cannot edit shared macros
   Given I am signed in as an agent
-  When I try to edit or delete a macro shared with all agents
-  Then I receive 403
+  When I <action> a macro shared with all agents
+  Then I receive 403 and the macro is unchanged
+  Examples:
+    | action |
+    | edit   |
+    | delete |
 
-@RUL-02 @ui @security
+@RUL-02 @api
 Scenario: A macro that changes nothing on a locked ticket
   Given ticket 101 is Closed
-  When Aisha applies a macro
-  Then she sees "Closed tickets can't be changed" and nothing is saved
+  When Aisha submits ticket 101 with a macro applied
+  Then it is refused with "Closed tickets can't be changed"
+  And nothing is saved
 
 @RUL-02 @api @security
 Scenario: Macros from another workspace are not listed
-  When Aisha asks for macro 42 that belongs to another workspace
+  Given macro 42 belongs to another workspace
+  When Aisha asks for macro 42
   Then she receives 404
 
 @RUL-02 @ui @a11y
@@ -3721,114 +3741,157 @@ Scenario: The macro picker is accessible
 **As** Marco, an admin, **I want** triggers that run when a ticket is created or updated, **so that** routing, notifications and tagging happen without agents remembering to do them. Phase P1 (pulled forward) · Size L (split RUL-03a evaluator and ordering, RUL-03b cascade and loop protection) · Depends on: TKT-02, ADM-01
 
 ```gherkin
-@RUL-03 @worker
+@RUL-03a @api
 Scenario: Trigger fires on a match
   Given an active trigger "if created and channel is email, set group Support"
   When a ticket arrives by email
-  Then the ticket's group is Support and the event source is "trigger:<id>"
+  Then the ticket's group is Support
+  And the change's event source is "trigger:<id>"
 
-@RUL-03 @api
+@RUL-03a @unit
 Scenario: Order matters
   Given trigger A at position 1 and trigger B at position 2 both match
   When a ticket is updated
   Then A's actions apply before B's
 
-@RUL-03 @api
+@RUL-03b @unit
 Scenario: Restart after a change
   Given trigger A sets priority High and trigger B matches "priority is High"
   When a ticket is updated so A fires
   Then the pass restarts and B fires on the same update
   And A does not fire a second time on that update
 
-@RUL-03 @ui
+@RUL-03b @api
 Scenario: Cascade cap
-  Given triggers that keep changing each other's conditions
-  When 10 passes are reached
-  Then evaluation stops, the ticket keeps its state, and Marco sees a rule error listing the trigger chain
+  Given triggers A and B that keep changing each other's conditions
+  When a ticket update makes A fire
+  Then evaluation stops after pass 10
+  And the agent's own change is saved without the triggers' changes
+  And a rule error listing the trigger chain is shown to admins
 
-@RUL-03 @api
-Scenario: Reorder
-  When Marco drags trigger B above trigger A, or moves it with the Move up button
-  Then the stored positions change and the next update uses the new order (NFR A11Y-06)
+@RUL-03a @ui @a11y
+Scenario Outline: Reorder
+  Given trigger A is at position 1 and trigger B at position 2
+  When Marco moves trigger B above trigger A by <method>
+  Then B is stored at position 1
+  And the next update applies B before A (NFR A11Y-06)
+  Examples:
+    | method                 |
+    | dragging               |
+    | the Move up button     |
 
-@RUL-03 @api
+@RUL-03a @unit
 Scenario: Inactive triggers never fire
   Given trigger A matches but is inactive
   When a ticket is updated
   Then A's actions do not apply
 
-@RUL-03 @ui @security
-Scenario: A trigger that cannot be saved
-  When Marco saves a trigger with no conditions, or with no actions
-  Then he sees what is missing and nothing is saved
+@RUL-03a @api
+Scenario Outline: A trigger that cannot be saved
+  Given Marco is creating a trigger
+  When he saves it with no <part>
+  Then it is refused with "<message>"
+  And nothing is saved
+  Examples:
+    | part       | message                        |
+    | conditions | Add at least one condition     |
+    | actions    | Add at least one action        |
 
-@RUL-03 @api @security
-Scenario: Agents cannot manage triggers
+@RUL-03a @api @security
+Scenario Outline: Agents cannot manage triggers
   Given I am signed in as an agent
-  When I try to create, edit or reorder a trigger
-  Then I receive 403
+  When I <action> a trigger
+  Then I receive 403 and nothing changes
+  Examples:
+    | action  |
+    | create  |
+    | edit    |
+    | reorder |
 
-@RUL-03 @worker @security
+@RUL-03a @api @security
 Scenario: Triggers only see their own workspace
   Given workspace B has a trigger matching "channel is email"
   When a ticket arrives by email in workspace A
   Then workspace B's trigger does not run
 ```
 
-**Rules:** triggers run synchronously inside the update transaction; p95 evaluation under 50 ms for 100 active triggers.
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | RUL-03a evaluator, order and admin (7 scenarios, @RUL-03a); RUL-03b restart and cascade cap (2, @RUL-03b) |
+| Cascade cap | 10 passes per update |
+| Triggers' changes at the cap | Rolled back; the agent's own change is kept (proposed) |
+
+**Rules:** triggers run synchronously inside the update transaction; p95 evaluation under 50 ms for 100 active triggers (checked by: benchmark test in packages/rules).
 
 #### RUL-04 Act on time passing with automations
 
-**As** Marco, an admin, **I want** automations such as "remind the customer after 3 days pending, close after 7", **so that** stale tickets are handled without anyone watching the clock. Phase P3 · Size L (split RUL-04a scheduler and fire-once records, RUL-04b save-time validation) · Depends on: RUL-03, ADM-05 · NFR: PERF-08, OPS-03
+**As** Marco, an admin, **I want** automations such as "remind the customer after 48 business hours pending, close 96 hours after solved", **so that** stale tickets are handled without anyone watching the clock. Phase P3 · Size L (split RUL-04a scheduler and fire-once records, 6 scenarios; RUL-04b save-time validation, 2 scenarios; tagged per split) · Depends on: RUL-03, ADM-05 · NFR: PERF-08, OPS-03
 
 ```gherkin
-@RUL-04 @worker
+@RUL-04a @worker
 Scenario: Automation fires
   Given an automation "hours since pending greater than 72, add tag reminder_sent, notify requester"
-  When the scheduler runs and a ticket has been Pending for 73 hours
-  Then the reminder is sent and the tag is added
+  And ticket 101 has been Pending for 73 hours
+  When the scheduler runs
+  Then the reminder is sent to the requester
+  And ticket 101 has tag reminder_sent
 
-@RUL-04 @worker
+@RUL-04a @worker
 Scenario: Fires once
-  Given the automation fired on a ticket
-  When the scheduler runs again 5 minutes later and the ticket is unchanged
+  Given the automation fired on ticket 101 and ticket 101 is unchanged since
+  When the scheduler runs again 5 minutes later
   Then it does not fire again
 
-@RUL-04 @worker @security
+@RUL-04b @api
 Scenario: Must cancel its own condition
-  When Marco saves an automation whose actions do not change any condition it tests
+  Given Marco is creating an automation "hours since pending greater than 72, notify requester"
+  When Marco saves it without an action that changes a condition it tests
   Then the save is refused with "This automation could fire forever"
 
-@RUL-04 @worker @security
+@RUL-04b @api
 Scenario: Must have a time condition
-  When Marco saves an automation without a time condition
-  Then the save is refused
+  Given Marco is creating an automation
+  When Marco saves it without a time condition
+  Then the save is refused with "Add a time condition, such as hours since pending"
 
-@RUL-04 @worker
+@RUL-04a @worker @perf
 Scenario: No silent caps
   Given 5,000 tickets match an automation
   When the scheduler runs
   Then all 5,000 are processed in batches, idempotently, within that 5-minute cycle
 
-@RUL-04 @worker
+@RUL-04a @worker
 Scenario: Triggers run after
-  When an automation changes a ticket
-  Then triggers evaluate it with source "automation:<id>"
+  Given an active trigger that matches "priority is High"
+  When an automation sets a ticket's priority to High
+  Then the trigger fires on that ticket
+  And the automation's change has source "automation:<id>"
 
-@RUL-04 @worker
+@RUL-04a @worker
 Scenario: A failing ticket does not stop the run
   Given 100 tickets match and one of them fails to update
   When the scheduler runs
-  Then the other 99 are processed, the failure is shown as a rule error and the job retries that ticket
+  Then the other 99 are processed
+  And the failure is shown to admins as a rule error
+  And the job retries that ticket in the next cycle
 
-@RUL-04 @worker @security
+@RUL-04a @worker @security
 Scenario: Automations only touch their own workspace
   Given workspace B has an automation that matches Pending tickets
   When the scheduler runs
   Then no ticket in workspace A is changed by it
 ```
 
-**Rules:** runs every 5 minutes; does not depend on agent logins or recent activity; fire record = automation\_id, ticket\_id, matched\_state\_hash.
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | RUL-04a scheduler and fire-once (6 scenarios, @RUL-04a); RUL-04b save-time validation (2, @RUL-04b) |
+| Within that 5-minute cycle | PERF-08: whole tenant evaluated in under 60 s |
+
+**Rules:** runs every 5 minutes; does not depend on agent logins or recent activity; fire record = automation\_id, ticket\_id, matched\_state\_hash (checked by: worker tests with fake time).
 
 #### RUL-05 Check what a rule will match before saving
 
