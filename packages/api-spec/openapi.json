@@ -3,7 +3,7 @@
   "info": {
     "title": "Helpdesk API",
     "version": "1.0.0",
-    "description": "Generated from the Zod contract in packages/api-spec (ADR 0008); do not edit by hand. Conventions: PRD section 15."
+    "description": "Generated from the Zod contract in packages/api-spec (ADR 0008); do not edit by hand. Conventions: PRD section 15. Every response carries RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset; a 429 also carries Retry-After."
   },
   "servers": [
     {
@@ -108,7 +108,7 @@
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -410,7 +410,7 @@
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -528,7 +528,7 @@
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -763,8 +763,14 @@
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
           },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -838,6 +844,18 @@
           },
           "403": {
             "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -1027,7 +1045,7 @@
             }
           },
           "409": {
-            "description": "The record is in a state that does not allow this change",
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -1041,7 +1059,7 @@
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -1231,13 +1249,13 @@
             }
           },
           "409": {
-            "description": "The record is in a state that does not allow this change",
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -1336,13 +1354,13 @@
             }
           },
           "409": {
-            "description": "The record is in a state that does not allow this change",
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -1509,7 +1527,7 @@
             }
           },
           "422": {
-            "description": "The request breaks a business rule",
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }

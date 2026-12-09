@@ -1,4 +1,4 @@
-// The Fastify adapter: turns contract operations into Fastify routes. ARCH-02a, ADR 0008 section 3.
+// The Fastify adapter: turns contract operations into Fastify routes. ARCH-02a, ADR 0008 section 1.
 // A route registered here takes its method, path and schemas from the contract, so the document
 // clients read and the validation the server runs cannot disagree. apps/api never writes
 // `app.get('/tickets', ...)` by hand: it passes one handler per operationId.

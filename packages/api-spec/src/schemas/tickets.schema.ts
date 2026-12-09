@@ -90,8 +90,8 @@ export const TicketCustomFieldInput = named(
 );
 
 // ---------------------------------------------------------------------------------------------
-// The record. This is the agent's view; end users read their tickets through the portal
-// resource (see ADR 0008 open question on `/requests`).
+// The record. This is the staff view (agents, admins, owners). Whether end users read their own
+// tickets here or through a separate `/requests` resource is ADR 0008, G0 question 11.
 // ---------------------------------------------------------------------------------------------
 
 /** A ticket as the API returns it. */

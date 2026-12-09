@@ -12,8 +12,9 @@ export type SuccessStatus = 200 | 201 | 202 | 204;
 
 /**
  * Error statuses an operation declares beyond the standard set. The generator always adds 400,
- * 429 and `default`; 401 unless the operation is public; 403 when it names a capability; 404 when
- * its path has a parameter.
+ * 429 and `default`; 401 and 403 unless the operation is public; 404 when its path has a
+ * parameter; 409 and 422 on unsafe operations that honour Idempotency-Key (not public, not served
+ * by Better Auth).
  */
 export type ExtraErrorStatus = 401 | 404 | 409 | 412 | 413 | 415 | 422 | 428 | 503;
 

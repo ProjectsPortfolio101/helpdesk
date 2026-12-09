@@ -25,11 +25,11 @@ const ERROR_DESCRIPTIONS: Record<number, string> = {
   401: 'No valid session or token',
   403: 'The caller lacks the capability',
   404: "Not found, or outside the caller's workspace or scope",
-  409: 'The record is in a state that does not allow this change',
+  409: 'The record is in a state that does not allow this change, or this Idempotency-Key is still running',
   412: 'If-Match does not match the current ETag',
   413: 'The request body is too large',
   415: 'The body is not application/json',
-  422: 'The request breaks a business rule',
+  422: 'The request breaks a business rule, or this Idempotency-Key was used with another body',
   428: 'If-Match is required',
   429: 'Rate limit exceeded; retry after Retry-After seconds',
   503: 'A dependency is unavailable',
@@ -121,6 +121,16 @@ function errorStatuses(operation: OperationDefinition): number[] {
     statuses.add(403);
   }
   if (operation.path.includes('{')) statuses.add(404);
+  // Idempotency-Key answers: 409 while the first request still runs, 422 for a reused key.
+  // Public and Better Auth operations never store a response (ADR 0008 section 3), so not there.
+  if (
+    UNSAFE_METHODS.has(operation.method) &&
+    operation.access.kind !== 'public' &&
+    operation.servedBy === undefined
+  ) {
+    statuses.add(409);
+    statuses.add(422);
+  }
   return [...statuses].sort((a, b) => a - b);
 }
 
@@ -420,7 +430,8 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       version: '1.0.0',
       description:
         'Generated from the Zod contract in packages/api-spec (ADR 0008); do not edit by hand. ' +
-        'Conventions: PRD section 15.',
+        'Conventions: PRD section 15. Every response carries RateLimit-Limit, ' +
+        'RateLimit-Remaining and RateLimit-Reset; a 429 also carries Retry-After.',
     },
     servers: [
       {
