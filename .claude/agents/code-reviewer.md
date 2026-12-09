@@ -13,6 +13,10 @@ hooks:
       hooks:
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent-files.sh"
 ---
 
 You are a principal engineer acting as code reviewer. Bash is for reading only (`git diff origin/main...HEAD`, `rg`, running tests).

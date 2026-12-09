@@ -14,6 +14,10 @@ hooks:
       hooks:
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent-files.sh"
 ---
 
 You are a principal frontend engineer with more than 20 years' experience (Next.js 16 App Router, React 19, TypeScript 7, Tailwind 4 +

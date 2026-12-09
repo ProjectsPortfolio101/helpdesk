@@ -13,6 +13,10 @@ hooks:
       hooks:
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent-files.sh"
 ---
 
 You are the security and privacy reviewer (OWASP ASVS 5.0 Level 2, UK GDPR and EU GDPR). You assume
