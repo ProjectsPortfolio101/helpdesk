@@ -3900,17 +3900,20 @@ Scenario: Automations only touch their own workspace
 ```gherkin
 @RUL-05 @ui @perf
 Scenario: Preview
-  When Marco edits the conditions of an automation
-  Then he sees the matching count and the first 20 matching tickets, updated within 2 seconds
+  Given 37 tickets match "status is Pending"
+  When Marco sets an automation's condition to "status is Pending"
+  Then within 2 seconds he sees the count 37 and the first 20 matching tickets
 
-@RUL-05 @worker
+@RUL-05 @api
 Scenario: No side effects
-  When Marco previews an automation
+  Given an automation that would tag 37 tickets
+  When Marco previews it
   Then no ticket is changed and no fire record is written
 
 @RUL-05 @ui
 Scenario: Preview with no matches
-  When Marco's conditions match no tickets
+  Given no ticket has tag "nothing-here"
+  When Marco previews the condition "tags include nothing-here"
   Then he sees "No tickets match" and the count 0
 
 @RUL-05 @api @security
@@ -3919,12 +3922,18 @@ Scenario: Preview respects the workspace
   When Marco previews in workspace A
   Then the count is 3
 
-@RUL-05 @api
+@RUL-05 @api @security
 Scenario: Agents preview only what they can see
   Given Aisha's scope is My groups
   When she previews her personal view
   Then the count includes only tickets she is allowed to see
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Within 2 seconds | p95 from the condition change to the preview updating, on the seeded 100,000-ticket tenant |
 
 #### RUL-06 Personalise messages with placeholders
 
@@ -3937,7 +3946,7 @@ Scenario: Render placeholders
   When it is sent for Tom's ticket "Late order"
   Then the body reads "Hi Tom, re: Late order"
 
-@RUL-06 @worker
+@RUL-06 @worker @security
 Scenario: Escaping
   Given a ticket title contains "<script>"
   When an HTML email renders {{ticket.title}}
@@ -3945,25 +3954,33 @@ Scenario: Escaping
 
 @RUL-06 @ui
 Scenario: Unknown placeholder
-  When Marco saves a macro containing {{ticket.colour}}
-  Then he sees a warning and the list of valid placeholders
+  Given Marco is editing a macro
+  When Marco saves it containing {{ticket.colour}}
+  Then he sees the warning "Unknown placeholder ticket.colour"
+  And the list of valid placeholders
+
+@RUL-06 @api @security
+Scenario Outline: Unsafe template
+  Given a template that <problem>
+  When it renders
+  Then rendering stops
+  And the rule error log records it
+  Examples:
+    | problem                         |
+    | loops more than 50 times        |
+    | takes longer than 100 ms        |
 
 @RUL-06 @api
-Scenario: Unsafe template
-  Given a template with a loop over 50 iterations or rendering longer than 100 ms
-  When it renders
-  Then rendering stops and the rule error log records it
-
-@RUL-06 @ui
 Scenario: Missing value renders as blank
   Given Tom has no first name
   When "Hi {{ticket.requester.first_name}}," renders
-  Then the body reads "Hi ,", without an error, and the agent preview shows the placeholder is empty
+  Then the body reads "Hi ," without an error
 
 @RUL-06 @api @security
 Scenario: Placeholders cannot read another workspace's data
-  When a template refers to a ticket or user ID from another workspace
-  Then nothing from that workspace is rendered
+  Given ticket 9 belongs to workspace B
+  When a template in workspace A refers to ticket 9
+  Then nothing from workspace B is rendered
 
 @RUL-06 @api @security
 Scenario: Placeholders cannot read internal notes into public messages
@@ -3972,7 +3989,7 @@ Scenario: Placeholders cannot read internal notes into public messages
   Then the latest public comment is rendered instead
 ```
 
-**Rules:** allowed Liquid tags are if, elsif, else, unless, case and for; placeholder list as in the catalogue.
+**Rules:** allowed Liquid tags are if, elsif, else, unless, case and for; placeholder list as in the catalogue (checked by: unit tests). The agent preview marks empty placeholders (checked by: Playwright test).
 
 #### RUL-07 Know who changed a rule
 
@@ -3981,7 +3998,8 @@ Scenario: Placeholders cannot read internal notes into public messages
 ```gherkin
 @RUL-07 @api
 Scenario Outline: Audited actions
-  When Marco <action> a trigger
+  Given the trigger "Notify group on new ticket"
+  When Marco <action> the trigger
   Then an audit event stores actor, time, action and the rule's JSON before and after
   Examples:
     | action      |
@@ -3992,23 +4010,31 @@ Scenario Outline: Audited actions
 
 @RUL-07 @api @security
 Scenario: Agents cannot read the audit
+  Given Aisha is an agent
   When Aisha opens the audit log
   Then she gets 403
 
 @RUL-07 @api
 Scenario: Deleting a rule is audited
-  When Marco deletes a trigger
+  Given the trigger "Notify group on new ticket"
+  When Marco deletes it
   Then an audit event stores the rule's JSON before deletion
 
 @RUL-07 @api @security
 Scenario: Audit stays in its workspace
+  Given workspace B has rule audit events
   When an admin of workspace A requests audit events
   Then no event from workspace B is returned
 
 @RUL-07 @api @security
-Scenario: Audit events cannot be changed
-  When anyone tries to edit or delete a rule audit event
-  Then the change is refused (PRV-04)
+Scenario Outline: Audit events cannot be changed
+  Given a rule audit event
+  When the owner tries to <action> it
+  Then the change is refused and the event is unchanged (PRV-04)
+  Examples:
+    | action |
+    | edit   |
+    | delete |
 ```
 
 ## 10. User stories: SLAs and business hours (SLA)
@@ -4023,13 +4049,14 @@ Phase P3. One SLA policy per workspace with targets per priority for three metri
 
 #### SLA-01 Promise customers response times by priority
 
-**As** Priya, the owner, **I want** reply and resolution targets per priority that run on our business hours, **so that** urgent customers are answered first and we can prove we keep our promises. Phase P3 · Size L (split SLA-01a targets and clock engine, SLA-01b warning and breach events) · Depends on: ADM-05, TKT-02, RUL-03 · Data: `ticket_sla_target`
+**As** Priya, the owner, **I want** reply and resolution targets per priority that run on our business hours, **so that** urgent customers are answered first and we can prove we keep our promises. Phase P3 · Size L (split SLA-01a policy, targets and events, 5 scenarios; SLA-01b clock engine, 6 scenarios; tagged per split) · Depends on: ADM-05, TKT-02, RUL-03 · Data: `ticket_sla_target`
 
 ```gherkin
-@SLA-01 @api
+@SLA-01a @api
 Scenario Outline: Seeded targets
   Given a new workspace
-  Then the SLA policy has these business-hour targets for <priority>
+  When Marco reads its SLA policy
+  Then the policy has these business-hour targets for <priority>
   Examples:
     | priority | first reply | next reply | resolution |
     | Urgent   | 1h          | 2h         | 8h         |
@@ -4037,72 +4064,91 @@ Scenario Outline: Seeded targets
     | Normal   | 8h          | 8h         | 48h        |
     | Low      | 24h         | 24h        | 120h       |
 
-@SLA-01 @api
+@SLA-01b @unit
 Scenario: First reply clock runs only in business hours
   Given business hours Monday to Friday 09:00 to 17:30
-  And Tom creates a Normal ticket at 16:30 on Friday
+  When Tom creates a Normal ticket at 16:30 on Friday
   Then the first reply target is due at 16:00 on Monday
 
-@SLA-01 @api
+@SLA-01b @api
 Scenario: First reply fulfilled
+  Given Tom's ticket has a running first reply target
   When Aisha posts the first public reply
-  Then the first reply target is fulfilled and a next reply target is not started until Tom replies
+  Then the first reply target is fulfilled
+  And no next reply target is running
 
-@SLA-01 @api
-Scenario: Resolution clock pauses
-  Given a ticket with an active resolution target
-  When Aisha sets it to Pending
-  Then the resolution clock pauses, and resumes when the status leaves Pending or On-hold
+@SLA-01b @unit
+Scenario Outline: Resolution clock pauses
+  Given a ticket with an active resolution target and status <from>
+  When Aisha sets its status to <to>
+  Then the resolution clock is <clock>
+  Examples:
+    | from    | to      | clock   |
+    | Open    | Pending | paused  |
+    | Open    | On-hold | paused  |
+    | Pending | Open    | running |
 
-@SLA-01 @api
+@SLA-01b @unit
 Scenario: Reopen keeps elapsed time
   Given a solved ticket used 10 of its 48 resolution hours
   When Tom reopens it
   Then the resolution clock resumes at 10 hours used
 
-@SLA-01 @api
+@SLA-01b @api
 Scenario: Priority change
   Given a Normal ticket with an unfulfilled first reply target
   When Aisha changes priority to Urgent
-  Then the target is recomputed to 1 business hour from creation and an event records the change
-  And targets already fulfilled are not recomputed
+  Then the target is recomputed to 1 business hour from creation
+  And an event records the change
 
-@SLA-01 @api
+@SLA-01b @api
 Scenario: Agent-created ticket
+  Given Tom is a customer
   When Aisha creates a ticket for Tom with a public comment
   Then the first reply target is fulfilled immediately
 
-@SLA-01 @worker
-Scenario: Warning and breach
-  Given an active target
-  When 75% of its time has elapsed
-  Then an sla.warning event fires
-  And when 100% has elapsed an sla.breached event fires
-  And both are available as trigger conditions and webhook events
+@SLA-01a @worker
+Scenario Outline: Warning and breach
+  Given a ticket with an active first reply target
+  When <share> of its time has elapsed
+  Then an <event> event fires once
+  Examples:
+    | share | event        |
+    | 75%   | sla.warning  |
+    | 100%  | sla.breached |
 
-@SLA-01 @ui @security
+@SLA-01a @api
 Scenario Outline: Invalid targets are refused
+  Given the seeded SLA policy
   When Marco sets the <metric> target for High to <value>
-  Then he sees "<message>" and the policy is unchanged
+  Then it is refused with "<message>"
+  And the policy is unchanged
   Examples:
     | metric      | value | message                                 |
     | first reply | 0h    | Targets must be at least 1 minute       |
     | resolution  | -4h   | Targets must be at least 1 minute       |
 
-@SLA-01 @api @security
+@SLA-01a @api @security
 Scenario: Agents cannot change the SLA policy
   Given I am signed in as an agent
-  When I try to change any SLA target
-  Then I receive 403
+  When I change the High first reply target
+  Then I receive 403 and the policy is unchanged
 
-@SLA-01 @api @security
+@SLA-01a @api @security
 Scenario: Policies belong to one workspace
   Given workspace B's Urgent first reply target is 15 minutes
   When an Urgent ticket is created in workspace A
   Then its target comes from workspace A's policy only
 ```
 
-**Rules:** clock maths in the workspace timezone and DST-safe; breach evaluation runs at least every minute; each target can be set to calendar hours instead. **Out of scope:** multiple SLA policies and per-organisation policies (V1).
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | SLA-01a policy, targets and events (5 scenarios, @SLA-01a); SLA-01b clock engine (6, @SLA-01b) |
+| Worked example | Normal first reply is 8 business hours: Friday 16:30 to 17:30 uses 1 hour, Monday 09:00 plus 7 hours is 16:00 |
+
+**Rules:** clock maths in the workspace timezone and DST-safe; breach evaluation runs at least every minute; each target can be set to calendar hours instead; fulfilled targets are never recomputed; sla.warning and sla.breached are available as trigger conditions and webhook events (checked by: unit and worker tests). **Out of scope:** multiple SLA policies and per-organisation policies (V1).
 
 #### SLA-02 Audit why an SLA was met or missed
 
@@ -4115,16 +4161,18 @@ Scenario: SLA timeline
   When Marco opens the ticket's SLA panel
   Then he sees start, each pause and resume with the event that caused it, the due time, fulfilment time and breach state
 
-@SLA-02 @worker
+@SLA-02 @api
 Scenario: Schedule change is not retroactive
-  Given a target started under the old business hours
+  Given a target started under the old business hours with due time Monday 16:00
   When Marco changes business hours
-  Then that target keeps its due time and only targets started afterwards use the new schedule
+  Then that target is still due Monday 16:00
 
 @SLA-02 @ui @security
 Scenario: Agents see but cannot edit
-  When Aisha opens the SLA panel
-  Then she can read the timeline and there is no way to edit it
+  Given Aisha is an agent and ticket 101 is in her scope
+  When Aisha opens ticket 101's SLA panel
+  Then she can read the timeline
+  And the panel has no edit control
 
 @SLA-02 @ui
 Scenario: Ticket with no SLA target
@@ -4133,14 +4181,19 @@ Scenario: Ticket with no SLA target
   Then he sees "No SLA applies to this ticket"
 
 @SLA-02 @api @security
-Scenario: SLA panel outside my scope or workspace
-  When Aisha requests the SLA timeline for a ticket outside her scope or in another workspace
+Scenario Outline: SLA panel outside my scope or workspace
+  Given ticket 99 is <where>
+  When Aisha requests the SLA timeline for ticket 99
   Then she receives 404
+  Examples:
+    | where                 |
+    | outside her scope     |
+    | in another workspace  |
 
 @SLA-02 @ui @a11y
 Scenario: Timeline is readable with a screen reader
-  Given I use a screen reader
-  When I open the SLA panel
+  Given I use a screen reader and ticket 101's clock paused twice
+  When I open ticket 101's SLA panel
   Then each start, pause, resume and breach is read as text with its time and cause
 ```
 
@@ -4152,6 +4205,7 @@ Scenario: Timeline is readable with a screen reader
 @SLA-03 @ui @a11y
 Scenario Outline: Badge state
   Given a ticket with <left> of its active target remaining
+  When Aisha views it in a ticket list
   Then the badge shows the time left and the state <state> with an icon and text, not colour alone
   Examples:
     | left     | state    |
@@ -4161,25 +4215,36 @@ Scenario Outline: Badge state
 
 @SLA-03 @ui
 Scenario: SLA at risk view
+  Given 3 tickets breach within 2 business hours and 2 later
   When Aisha opens the seeded view "SLA at risk"
   Then it lists tickets with a breach due within 2 business hours, soonest first
 
 @SLA-03 @ui
 Scenario: Paused target
   Given a ticket whose resolution clock is paused because it is Pending
-  Then the badge shows "Paused" with an icon and text, and the remaining time does not count down
+  When Aisha views it for 5 minutes
+  Then the badge shows "Paused" with an icon and text
+  And the remaining time does not change
 
 @SLA-03 @ui
 Scenario: Fulfilled target
   Given every active target on a ticket is fulfilled
+  When Aisha views it in a ticket list
   Then no SLA badge is shown
 
-@SLA-03 @api
+@SLA-03 @api @security
 Scenario: The at-risk view respects my scope
   Given my scope is My groups and an at-risk ticket is in Escalations
   When I open "SLA at risk"
   Then that ticket is not listed
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| At risk | Under 25% of the target's time left (proposed; matches the 75% sla.warning in SLA-01) |
+| On track | 25% or more left |
 
 ## 11. User stories: knowledge base (KB)
 
