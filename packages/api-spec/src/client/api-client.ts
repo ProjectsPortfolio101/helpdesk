@@ -90,6 +90,48 @@ export type BulkUpdateTicketsResponse = {
   }>;
 };
 
+export type ChatMessage = {
+  /** The comment ID */
+  id: string;
+  /** Per-chat order; render and detect gaps by this */
+  seq: number;
+  sender: 'visitor' | 'agent' | 'system';
+  author_id: string | null;
+  /** Plain text, never HTML */
+  body: string;
+  /** False for an agent-only note; visitors never receive these */
+  public: boolean;
+  /** The sender client message ID, if it sent one */
+  client_msg_id: string | null;
+  attachment_ids: Array<string>;
+  created_at: string;
+};
+
+export type ChatMessageListResponse = {
+  messages: Array<ChatMessage>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type ChatMessageResponse = {
+  message: ChatMessage;
+};
+
+export type ChatSession = {
+  id: string;
+  ticket_id: string;
+  state: 'queued' | 'active' | 'ended' | 'visitor_left';
+  queued_at: string;
+  assigned_at: string | null;
+  ended_at: string | null;
+  /** The highest message sequence number so far */
+  last_seq: number;
+};
+
+export type ChatSessionResponse = {
+  chat_session: ChatSession;
+};
+
 export type Comment = {
   id: string;
   ticket_id: string;
@@ -256,6 +298,11 @@ export type CreateWorkspaceRequest = {
   owner_password: string;
 };
 
+export type EndChatRequest = {
+  /** The ticket status after the chat; solved when left out */
+  status?: 'pending' | 'solved';
+};
+
 export type EraseUserRequest = {
   confirm_email: string;
 };
@@ -417,6 +464,10 @@ export type PasswordResetRequest = {
   email: string;
 };
 
+export type PresenceResponse = {
+  presence: 'online' | 'away' | 'offline';
+};
+
 export type PreviewAutomationRequest = {
   conditions: ConditionSet;
 };
@@ -495,6 +546,15 @@ export type SearchResponse = {
 
 export type SearchResult = TicketSearchResult | UserSearchResult | OrganizationSearchResult;
 
+export type SendChatMessageRequest = {
+  /** Chosen by the sender; a retry with the same value returns the stored message */
+  client_msg_id: string;
+  /** Plain text, 10,000 characters at most */
+  body: string;
+  /** IDs returned by POST /uploads (ADR 0004) */
+  attachment_ids?: Array<string>;
+};
+
 export type SessionResponse = {
   user: SessionUser;
 };
@@ -505,6 +565,10 @@ export type SessionUser = {
   email: string;
   role: 'end_user' | 'agent' | 'admin' | 'owner';
   two_factor_enabled: boolean;
+};
+
+export type SetPresenceRequest = {
+  presence: 'online' | 'away' | 'offline';
 };
 
 export type SideloadedGroup = {
@@ -585,6 +649,20 @@ export type SlaTimer = {
 
 export type StaleTicketProblem = Problem & {
   ticket: Ticket;
+};
+
+export type StartChatRequest = {
+  name: string;
+  email: string;
+  message: string;
+  /** Makes a retry of this first message safe */
+  client_msg_id?: string;
+};
+
+export type StartChatResponse = {
+  chat_session: ChatSession;
+  /** Bearer token bound to this workspace and chat */
+  visitor_token: string;
 };
 
 export type Ticket = {
@@ -734,6 +812,13 @@ export type TicketSla = {
 
 export type TicketSlaResponse = {
   sla: TicketSla;
+};
+
+export type TransferChatRequest = {
+  group_id?: string;
+  agent_id?: string;
+  /** An internal note, agents only */
+  note?: string;
 };
 
 export type Trigger = {
@@ -996,6 +1081,7 @@ export type OperationId =
   | 'deleteTrigger'
   | 'deleteView'
   | 'downloadAttachment'
+  | 'endChatSession'
   | 'eraseUser'
   | 'exportUser'
   | 'getCurrentUser'
@@ -1012,6 +1098,7 @@ export type OperationId =
   | 'getView'
   | 'linkIdentity'
   | 'listAutomations'
+  | 'listChatMessages'
   | 'listGroupMemberships'
   | 'listGroups'
   | 'listIdentities'
@@ -1037,9 +1124,13 @@ export type OperationId =
   | 'restoreTicketField'
   | 'revokeSession'
   | 'search'
+  | 'sendChatMessage'
+  | 'setAgentPresence'
   | 'signIn'
   | 'signOut'
   | 'signUp'
+  | 'startChatSession'
+  | 'transferChatSession'
   | 'unlinkIdentity'
   | 'updateAutomation'
   | 'updateGroup'
@@ -1301,6 +1392,17 @@ export interface OperationInputs {
       id: string | number;
     };
   };
+  /** End a chat */
+  endChatSession: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: EndChatRequest;
+  };
   /** Erase a person */
   eraseUser: {
     params: {
@@ -1403,6 +1505,20 @@ export interface OperationInputs {
       'page[size]'?: number;
       /** Opaque cursor from meta.after_cursor of the previous page */
       'page[after]'?: string;
+    };
+  };
+  /** List the messages of a chat (widget) */
+  listChatMessages: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      /** Only messages with a higher sequence number */
+      after_seq?: number;
     };
   };
   /** List group memberships */
@@ -1666,6 +1782,25 @@ export interface OperationInputs {
       result_type?: 'ticket' | 'user' | 'organization';
     };
   };
+  /** Send a chat message (widget) */
+  sendChatMessage: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: SendChatMessageRequest;
+  };
+  /** Set my presence */
+  setAgentPresence: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: SetPresenceRequest;
+  };
   /** Sign in with email and password */
   signIn: {
     headers?: {
@@ -1688,6 +1823,25 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: SignUpRequest;
+  };
+  /** Start a chat (widget) */
+  startChatSession: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: StartChatRequest;
+  };
+  /** Transfer a chat to a group or an agent */
+  transferChatSession: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: TransferChatRequest;
   };
   /** Unlink a provider */
   unlinkIdentity: {
@@ -1841,6 +1995,7 @@ export interface OperationOutputs {
   deleteTrigger: undefined;
   deleteView: undefined;
   downloadAttachment: AttachmentDownloadResponse;
+  endChatSession: ChatSessionResponse;
   eraseUser: undefined;
   exportUser: undefined;
   getCurrentUser: UserResponse;
@@ -1857,6 +2012,7 @@ export interface OperationOutputs {
   getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
   listAutomations: AutomationListResponse;
+  listChatMessages: ChatMessageListResponse;
   listGroupMemberships: GroupMembershipListResponse;
   listGroups: GroupListResponse;
   listIdentities: IdentityListResponse;
@@ -1882,9 +2038,13 @@ export interface OperationOutputs {
   restoreTicketField: TicketFieldResponse;
   revokeSession: undefined;
   search: SearchResponse;
+  sendChatMessage: ChatMessageResponse;
+  setAgentPresence: PresenceResponse;
   signIn: SignInResponse;
   signOut: undefined;
   signUp: undefined;
+  startChatSession: StartChatResponse;
+  transferChatSession: ChatSessionResponse;
   unlinkIdentity: undefined;
   updateAutomation: AutomationResponse;
   updateGroup: GroupResponse;
@@ -1948,6 +2108,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: false,
   },
+  endChatSession: { method: 'POST', path: '/chat/sessions/{id}/end', base: 'api', csrf: true },
   eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true },
   exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
   getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
@@ -1969,6 +2130,12 @@ export const OPERATIONS = {
     csrf: true,
   },
   listAutomations: { method: 'GET', path: '/automations', base: 'api', csrf: false },
+  listChatMessages: {
+    method: 'GET',
+    path: '/chat/sessions/{id}/messages',
+    base: 'api',
+    csrf: false,
+  },
   listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
   listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
@@ -2004,9 +2171,23 @@ export const OPERATIONS = {
   },
   revokeSession: { method: 'DELETE', path: '/users/me/sessions/{id}', base: 'api', csrf: true },
   search: { method: 'GET', path: '/search', base: 'api', csrf: false },
+  sendChatMessage: {
+    method: 'POST',
+    path: '/chat/sessions/{id}/messages',
+    base: 'api',
+    csrf: false,
+  },
+  setAgentPresence: { method: 'PUT', path: '/agents/me/presence', base: 'api', csrf: true },
   signIn: { method: 'POST', path: '/auth/sign_in', base: 'api', csrf: false },
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
+  startChatSession: { method: 'POST', path: '/chat/sessions', base: 'api', csrf: false },
+  transferChatSession: {
+    method: 'POST',
+    path: '/chat/sessions/{id}/transfer',
+    base: 'api',
+    csrf: true,
+  },
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
   updateAutomation: { method: 'PATCH', path: '/automations/{id}', base: 'api', csrf: true },
   updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },

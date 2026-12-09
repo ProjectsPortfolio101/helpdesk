@@ -63,6 +63,24 @@ export const publicOperations: readonly PublicOperationEntry[] = [
     protection: 'rate_limit',
   },
   { method: 'POST', path: '/auth/sign_up', operationId: 'signUp', protection: 'rate_limit' },
+  {
+    method: 'POST',
+    path: '/chat/sessions',
+    operationId: 'startChatSession',
+    protection: 'visitor_token',
+  },
+  {
+    method: 'GET',
+    path: '/chat/sessions/{id}/messages',
+    operationId: 'listChatMessages',
+    protection: 'visitor_token',
+  },
+  {
+    method: 'POST',
+    path: '/chat/sessions/{id}/messages',
+    operationId: 'sendChatMessage',
+    protection: 'visitor_token',
+  },
   { method: 'GET', path: '/healthz', operationId: 'getHealth', protection: 'returns_no_data' },
   {
     method: 'POST',

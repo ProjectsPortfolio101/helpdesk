@@ -4,6 +4,7 @@
 import { automationOperations } from './automations.schema.ts';
 import { attachmentOperations } from './attachments.schema.ts';
 import { authOperations } from './auth.schema.ts';
+import { chatOperations } from './chat.schema.ts';
 import { commentOperations } from './comments.schema.ts';
 import { groupOperations } from './groups.schema.ts';
 import { healthOperations } from './health.schema.ts';
@@ -40,6 +41,7 @@ export const operations = [
   ...triggerOperations,
   ...automationOperations,
   ...slaOperations,
+  ...chatOperations,
 ] as const;
 
 /** Any one operation of the contract. */
