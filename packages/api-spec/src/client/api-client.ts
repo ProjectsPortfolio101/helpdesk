@@ -878,6 +878,28 @@ export type StartChatResponse = {
   visitor_token: string;
 };
 
+export type SuspendedEmail = {
+  id: string;
+  /** The sender address as received */
+  from_address: string;
+  subject: string;
+  reason:
+    | 'failed_authentication'
+    | 'blocked'
+    | 'automatic_reply'
+    | 'possible_mail_loop'
+    | 'not_allowed'
+    | 'too_large'
+    | 'unparseable';
+  created_at: string;
+};
+
+export type SuspendedEmailListResponse = {
+  suspended_emails: Array<SuspendedEmail>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
 export type Ticket = {
   id: string;
   /** Per-workspace number shown as #101 */
@@ -1422,6 +1444,7 @@ export type OperationId =
   | 'deleteHelpCenterSection'
   | 'deleteMacro'
   | 'deleteOrganization'
+  | 'deleteSuspendedEmail'
   | 'deleteTrigger'
   | 'deleteView'
   | 'deleteWebhook'
@@ -1459,6 +1482,7 @@ export type OperationId =
   | 'listMacros'
   | 'listOrganizations'
   | 'listSessions'
+  | 'listSuspendedEmails'
   | 'listTicketComments'
   | 'listTicketEvents'
   | 'listTicketFields'
@@ -1472,6 +1496,7 @@ export type OperationId =
   | 'markTicketDuplicate'
   | 'previewAutomation'
   | 'previewView'
+  | 'recoverSuspendedEmail'
   | 'redeliverWebhookDelivery'
   | 'reorderAutomations'
   | 'reorderTriggers'
@@ -1785,6 +1810,16 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Delete a suspended email */
+  deleteSuspendedEmail: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Delete a trigger */
   deleteTrigger: {
     params: {
@@ -2088,6 +2123,23 @@ export interface OperationInputs {
       'page[after]'?: string;
     };
   };
+  /** List suspended emails */
+  listSuspendedEmails: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      reason?:
+        | 'failed_authentication'
+        | 'blocked'
+        | 'automatic_reply'
+        | 'possible_mail_loop'
+        | 'not_allowed'
+        | 'too_large'
+        | 'unparseable';
+    };
+  };
   /** List the comments on a ticket */
   listTicketComments: {
     params: {
@@ -2238,6 +2290,16 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PreviewViewRequest;
+  };
+  /** Process a suspended email as normal mail */
+  recoverSuspendedEmail: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
   };
   /** Deliver an event again */
   redeliverWebhookDelivery: {
@@ -2651,6 +2713,7 @@ export interface OperationOutputs {
   deleteHelpCenterSection: undefined;
   deleteMacro: undefined;
   deleteOrganization: undefined;
+  deleteSuspendedEmail: undefined;
   deleteTrigger: undefined;
   deleteView: undefined;
   deleteWebhook: undefined;
@@ -2688,6 +2751,7 @@ export interface OperationOutputs {
   listMacros: MacroListResponse;
   listOrganizations: OrganizationListResponse;
   listSessions: UserSessionListResponse;
+  listSuspendedEmails: SuspendedEmailListResponse;
   listTicketComments: CommentListResponse;
   listTicketEvents: TicketEventListResponse;
   listTicketFields: TicketFieldListResponse;
@@ -2701,6 +2765,7 @@ export interface OperationOutputs {
   markTicketDuplicate: TicketResponse;
   previewAutomation: AutomationPreviewResponse;
   previewView: PreviewViewResponse;
+  recoverSuspendedEmail: undefined;
   redeliverWebhookDelivery: undefined;
   reorderAutomations: undefined;
   reorderTriggers: undefined;
@@ -2813,6 +2878,12 @@ export const OPERATIONS = {
   },
   deleteMacro: { method: 'DELETE', path: '/macros/{id}', base: 'api', csrf: true },
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
+  deleteSuspendedEmail: {
+    method: 'DELETE',
+    path: '/suspended_emails/{id}',
+    base: 'api',
+    csrf: true,
+  },
   deleteTrigger: { method: 'DELETE', path: '/triggers/{id}', base: 'api', csrf: true },
   deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true },
   deleteWebhook: { method: 'DELETE', path: '/webhooks/{id}', base: 'api', csrf: true },
@@ -2910,6 +2981,7 @@ export const OPERATIONS = {
   listMacros: { method: 'GET', path: '/macros', base: 'api', csrf: false },
   listOrganizations: { method: 'GET', path: '/organizations', base: 'api', csrf: false },
   listSessions: { method: 'GET', path: '/users/me/sessions', base: 'api', csrf: false },
+  listSuspendedEmails: { method: 'GET', path: '/suspended_emails', base: 'api', csrf: false },
   listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
   listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
   listTicketFields: { method: 'GET', path: '/ticket_fields', base: 'api', csrf: false },
@@ -2933,6 +3005,12 @@ export const OPERATIONS = {
   },
   previewAutomation: { method: 'POST', path: '/automations/preview', base: 'api', csrf: true },
   previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
+  recoverSuspendedEmail: {
+    method: 'POST',
+    path: '/suspended_emails/{id}/recover',
+    base: 'api',
+    csrf: true,
+  },
   redeliverWebhookDelivery: {
     method: 'POST',
     path: '/webhooks/{id}/deliveries/{delivery_id}/redeliver',

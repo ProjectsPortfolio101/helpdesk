@@ -17,6 +17,7 @@ import { organizationOperations } from './organizations.schema.ts';
 import { searchOperations } from './search.schema.ts';
 import { slaOperations } from './sla.schema.ts';
 import { sessionOperations } from './sessions.schema.ts';
+import { suspendedEmailOperations } from './suspended-emails.schema.ts';
 import { ticketEventOperations } from './ticket-events.schema.ts';
 import { viewOperations } from './views.schema.ts';
 import { ticketFieldOperations } from './ticket-fields.schema.ts';
@@ -50,6 +51,7 @@ export const operations = [
   ...helpCenterArticleOperations,
   ...aiOperations,
   ...webhookOperations,
+  ...suspendedEmailOperations,
 ] as const;
 
 /** Any one operation of the contract. */
