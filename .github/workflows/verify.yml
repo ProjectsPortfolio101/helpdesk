@@ -7,6 +7,10 @@ name: verify
 
 on:
   pull_request:
+  # Runs on main too so the pnpm and turbo caches are written from main: GitHub Actions caches
+  # saved on a PR branch are not readable by other PRs, only caches from the default branch are.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +18,8 @@ permissions:
 
 concurrency:
   group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a main run: it exists to write the shared caches.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   TURBO_TELEMETRY_DISABLED: '1'

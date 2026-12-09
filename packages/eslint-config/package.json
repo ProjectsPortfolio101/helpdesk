@@ -13,5 +13,9 @@
   },
   "devDependencies": {
     "@helpdesk/typescript-config": "workspace:*"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run --passWithNoTests integration.test"
   }
 }
