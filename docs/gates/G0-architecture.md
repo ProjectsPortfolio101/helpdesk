@@ -143,6 +143,9 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
   TEN-02 size M, ticket numbers increasing (gaps allowed), search through a database function.
 - 9 Dec 2026: ARCH-01a and ARCH-02c review follow-ups recorded on #13, #14, #19, #20, #21, #22,
   #25, #96, #113, #117 and #141.
+- 9 Dec 2026: the architect always runs on its own model (Fable); budget is never a reason to
+  switch it to another model (Mohsin). The Fable cap in the budget gate still applies; at the cap the
+  orchestrator asks Mohsin.
 - 9 Dec 2026: ARCH-01c (#162) added to P0 (Mohsin, G0 question 1, option A): migrations under
   forced RLS, from ARCH-01b security finding A. Closes open risk 5 when merged.
 
