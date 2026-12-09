@@ -101,7 +101,7 @@ Scenario: Linking a Google account needs a signed-in session
 **Depends on:** INFRA-01 (#9) (the skeleton and `verify` CI the spike's tests run on). Independent of ARCH-01a: the spike uses its own throwaway schema and RLS policy in `spikes/auth/`.
 **Open questions:** none blocking. If Better Auth 1.7 is younger than the 7-day `minimumReleaseAge` the root project uses, say so in the ADR (the spike is outside the workspace, but the production decision must respect it).
 **Docs impact:** `docs/adr/` and `docs/architecture/`
-**Test mapping:** filled on the story branch in `docs/stories/ARCH-02c.md`
+**Test mapping:** all in `spikes/auth/auth-spike.integration.test.ts`. "Auth spike proves per-tenant customer accounts" -> `@ARCH-02c same email in tenant A and B gives two accounts, and neither session reaches the other under RLS`; "Agent sign-in with TOTP" -> `@ARCH-02c a valid password and TOTP code creates a session for the agent organisation only` (plus `a wrong TOTP code or wrong password creates no session`); "Linking a Google account needs a signed-in session" -> `@ARCH-02c a Google callback without a session links nothing, even when the email matches` (plus `a link is keyed on the session user, not on the email in the callback`).
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
