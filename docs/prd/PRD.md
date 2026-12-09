@@ -5315,28 +5315,35 @@ Scenario: Slack connections belong to one workspace
 **As** Marco, an admin (all admins hold privacy.manage in the MVP), **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, AI-01, PRV-04
 
 ```gherkin
-@PRV-01 @worker
+@PRV-01 @worker @perf
 Scenario: Export
+  Given Tom has 50 tickets, 20 chats and 30 attachments in workspace A
   When Marco exports Tom's data
-  Then within 5 minutes a JSON file is ready containing Tom's profile, linked identities, organisations, tickets he requested or was copied on with public comments, chat messages, attachment list with links valid 24 hours, KB feedback, AI logs about his tickets and audit events about him
+  Then within 5 minutes a JSON file is ready containing Tom's profile, linked identities, organisations, tickets he requested or was copied on with public comments, chat messages, an attachment list with links valid 24 hours, KB feedback, AI logs about his tickets and audit events about him
 
-@PRV-01 @api
+@PRV-01 @worker
 Scenario: Internal notes are excluded
-  Then agents' internal notes are not in the export
+  Given one of Tom's tickets has an internal note
+  When Marco exports Tom's data
+  Then the note is not in the export
 
-@PRV-01 @api @security
-Scenario: Permission
-  When an agent tries to export
-  Then the API returns 403
-
-@PRV-01 @api
+@PRV-01 @worker
 Scenario: Recorded
-  Then the export is written to the audit log
+  Given Marco has privacy.manage
+  When he exports Tom's data
+  Then the export is written to the audit log with who, when and whose data
 
 @PRV-01 @worker
 Scenario: Person with no data
-  When Marco exports data for an email with no records in the workspace
-  Then the export contains only that no records were found, and it is still audited
+  Given no records exist for "nobody@example.com" in the workspace
+  When Marco exports data for that email
+  Then the export says that no records were found, and it is still audited
+
+@PRV-01 @api @security
+Scenario: Permission
+  Given Aisha is signed in as an agent
+  When she tries to export Tom's data
+  Then she receives 403
 
 @PRV-01 @api @security
 Scenario: Export holds only this workspace's data
@@ -5344,70 +5351,113 @@ Scenario: Export holds only this workspace's data
   When Marco in workspace A exports Tom's data
   Then nothing from workspace B is in the file
 
-@PRV-01 @ui @security
-Scenario: Download link is protected
+@PRV-01 @api @security
+Scenario Outline: Download link is protected
   Given an export link was issued to Marco
-  When someone without privacy.manage, or after 24 hours, opens it
+  When <who> opens it <when>
   Then the download is refused
+
+  Examples:
+    | who                           | when             |
+    | Aisha, without privacy.manage | within 24 hours  |
+    | Marco                         | after 24 hours   |
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Export time | 5 minutes for a person with 50 tickets, 20 chats and 30 attachments |
+| Link lifetime | 24 hours, privacy.manage only |
 
 #### PRV-02 Erase a customer on request
 
-**As** Marco, an admin, **I want** to erase a person's personal data while keeping our ticket statistics, **so that** we honour deletion requests without breaking reports. Phase P6 · Size L (split PRV-02a erasure job, PRV-02b search and AI log cleanup) · Depends on: PRV-01
+**As** Marco, an admin, **I want** to erase a person's personal data while keeping our ticket statistics, **so that** we honour deletion requests without breaking reports. Phase P6 · Size L (split PRV-02a erasure job, PRV-02b search, AI log and note cleanup) · Depends on: PRV-01
 
 ```gherkin
-@PRV-02 @worker
+@PRV-02a @worker @perf
 Scenario: Confirm erasure
+  Given Tom has 50 tickets with comments and uploads
   When Marco types Tom's email to confirm erasure
   Then within 15 minutes Tom's name, email, phone and linked identities are deleted
-  And his comment bodies become "[erased]", his uploads, raw inbound emails and AI logs about his tickets are deleted
-  And search indexes are rebuilt for affected tickets and a user.erased webhook is sent
+  And his comment bodies become "[erased]", and his uploads and raw inbound emails are deleted
+  And a user.erased webhook is sent
 
-@PRV-02 @ui
+@PRV-02a @api
+Scenario: Wrong confirmation
+  Given Marco is erasing Tom
+  When he types a different email
+  Then nothing is erased and he sees "The email doesn't match"
+
+@PRV-02a @api
 Scenario: Tickets keep their statistics
-  When an agent opens one of Tom's old tickets
+  Given Tom was erased
+  When Aisha opens one of Tom's old tickets
   Then status, timestamps and metrics remain and the requester shows "Erased user"
 
-@PRV-02 @api
-Scenario: Internal notes need review
-  Given an internal note mentions Tom by name
-  Then it is flagged for manual review
-
-@PRV-02 @ui
-Scenario: Review flagged notes
-  Given 3 internal notes were flagged after an erasure
-  When Marco opens Privacy > Needs review
-  Then he sees each note with its ticket and can edit the note or mark it reviewed
-  And each action is written to the audit log
-  And the list is empty once every note is reviewed
-
-@PRV-02 @api
+@PRV-02a @worker
 Scenario: Audit without personal data
+  Given Marco erased Tom
+  When the erasure job finishes
   Then the audit log records who erased, when, and counts of records affected, with no erased data
 
-@PRV-02 @worker
-Scenario: Wrong confirmation
-  When Marco types a different email
-  Then nothing is erased
+@PRV-02a @worker
+Scenario: A failed step is retried, then raised
+  Given deleting one upload fails every time
+  When the erasure job has retried that step 10 times with backoff
+  Then the erasure shows "Needs attention" to admins, an alert is raised, and every other step is complete
 
-@PRV-02 @api @security
+@PRV-02a @api @security
 Scenario: Agents cannot erase
-  Given I am signed in as an agent
-  When I try to erase a customer
-  Then I receive 403
+  Given Aisha is signed in as an agent
+  When she tries to erase a customer
+  Then she receives 403
 
-@PRV-02 @api @security
+@PRV-02a @worker @security
 Scenario: Erasure stays inside the workspace
   Given Tom is also a customer of workspace B
   When Marco in workspace A erases Tom
   Then Tom's records in workspace B are unchanged
 
-@PRV-02 @ui
-Scenario: Erasure finishes even if a step fails
-  Given deleting one upload fails
+@PRV-02b @worker
+Scenario: Search and AI logs are cleaned
+  Given Tom's tickets are in the search index and have AI call logs
   When the erasure job runs
-  Then the job retries that step until it succeeds, and Marco sees the erasure as "in progress" until every step is done
+  Then the search index is rebuilt for those tickets and the AI logs about them are deleted
+
+@PRV-02b @worker
+Scenario Outline: Internal notes that name Tom are flagged
+  Given an internal note containing "<text>"
+  When Tom ("Tom Baker", tom@example.com) is erased
+  Then the note is <result> for review
+
+  Examples:
+    | text                         | result      |
+    | Spoke to tom baker today      | flagged     |
+    | Emailed TOM@EXAMPLE.COM       | flagged     |
+    | Tom said thanks               | not flagged |
+
+@PRV-02b @ui
+Scenario: Review a flagged note
+  Given 3 internal notes were flagged after an erasure
+  When Marco marks one reviewed in Privacy > Needs review
+  Then it leaves the list, 2 remain, and the action is written to the audit log
+
+@PRV-02b @ui
+Scenario: Edit a flagged note
+  Given a flagged note
+  When Marco edits it to remove the name
+  Then the note is saved, leaves the list, and the edit is written to the audit log
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | PRV-02a erasure job (@PRV-02a); PRV-02b search, AI log and note cleanup (@PRV-02b) |
+| Erasure time | 15 minutes for a person with 50 tickets |
+| Mentions by name | case-insensitive match on the full name or the email address; first name alone does not count |
+| Retry cap | 10 retries per step with exponential backoff, then "Needs attention" and an alert |
 
 #### PRV-03 Delete old tickets automatically
 
@@ -5421,21 +5471,24 @@ Scenario: Retention runs
   Then tickets closed more than 24 months ago are hard-deleted with comments, attachments and AI logs
   And the count is written to the audit log
 
-@PRV-03 @api @security
+@PRV-03 @api
 Scenario Outline: Allowed values
-  When Priya sets retention to <months>
+  Given Priya is signed in as the owner
+  When she sets retention to <months>
   Then the setting is <result>
+
   Examples:
-    | months | result   |
-    | off    | saved    |
-    | 6      | saved    |
-    | 120    | saved    |
-    | 3      | refused  |
+    | months | result                                  |
+    | off    | saved                                   |
+    | 6      | saved                                   |
+    | 120    | saved                                   |
+    | 3      | refused with "Choose 6 to 120 months"   |
 
 @PRV-03 @api @security
 Scenario: Owner only
-  When Marco, an admin, tries to change retention
-  Then he gets 403
+  Given Marco is signed in as an admin
+  When he tries to change retention
+  Then he receives 403
 
 @PRV-03 @worker
 Scenario: Open tickets are never deleted by retention
@@ -5450,6 +5503,13 @@ Scenario: Retention runs per workspace
   Then only workspace A's tickets closed more than 6 months ago are deleted
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Allowed retention | off, or 6 to 120 months |
+| Run time | nightly, per workspace |
+
 #### PRV-04 Keep a tamper-proof audit log
 
 **As** Priya, the owner, **I want** every sensitive action recorded and kept for 400 days, **so that** we can investigate incidents and show regulators what happened. Phase P0 design, P6 build · Size M · Depends on: TEN-02 · NFR: OBS-04
@@ -5457,55 +5517,78 @@ Scenario: Retention runs per workspace
 ```gherkin
 @PRV-04 @api
 Scenario Outline: Audited events
+  Given Priya is signed in as the owner
   When <event> happens
-  Then an append-only audit event stores actor, IP, user agent, action, target and before and after where relevant
-  Examples:
-    | event                         |
-    | a login or failed login       |
-    | a 2FA change                  |
-    | an identity link or unlink    |
-    | a session revoke              |
-    | a role change                 |
-    | a rule change                 |
-    | a data export or erasure      |
+  Then an append-only audit event stores actor, IP, user agent, action and target, with before and after values for changes
 
-@PRV-04 @api
-Scenario: Append only
-  When any database role tries to update or delete an audit row
+  Examples:
+    | event                       |
+    | a login                     |
+    | a failed login              |
+    | a 2FA change                |
+    | an identity link or unlink  |
+    | a session revoke            |
+    | a role change               |
+    | a rule change               |
+    | a data export               |
+    | an erasure                  |
+
+@PRV-04 @api @security
+Scenario Outline: Append only
+  Given an audit row exists
+  When the <role> database role tries to <change> it
   Then the database refuses
+
+  Examples:
+    | role   | change |
+    | app    | update |
+    | app    | delete |
+    | worker | update |
+    | worker | delete |
 
 @PRV-04 @api
 Scenario: Filter and export
+  Given 200 audit events from 3 actors
   When Priya filters the audit log by actor and date and exports
-  Then she gets a CSV of the matching events
+  Then she gets a CSV of only the matching events
 
-@PRV-04 @api
+@PRV-04 @worker
 Scenario: Retention
-  Then audit events older than 400 days are removed by the nightly job
+  Given audit events 399 and 401 days old
+  When the nightly job runs
+  Then the 401-day-old event is removed and the 399-day-old event is kept
 
 @PRV-04 @api @security
 Scenario: Agents cannot read the audit log
-  Given I am signed in as an agent
-  When I open the audit log
-  Then I receive 403
+  Given Aisha is signed in as an agent
+  When she opens the audit log
+  Then she receives 403
 
 @PRV-04 @api @security
 Scenario: Audit events stay in their workspace
+  Given workspaces A and B both have audit events
   When an admin of workspace A filters the audit log
   Then no event from workspace B is returned
 
-@PRV-04 @ui @security
+@PRV-04 @api @security
 Scenario: Failed audit write blocks the action
   Given the audit log cannot be written
-  When an admin changes a user's role
-  Then the role change is rolled back and the admin sees an error
+  When Marco changes a user's role
+  Then the role change is rolled back and he sees "Couldn't save this change, try again"
 
-@PRV-04 @ui
+@PRV-04 @unit @security
 Scenario: CSV export is safe in spreadsheets
   Given an audited user agent starts with "="
   When Priya exports the audit log
   Then the cell is escaped so spreadsheets do not run it as a formula
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Retention | 400 days |
+| Before and after | stored for changes to roles, rules, settings and identities; not for logins |
 
 #### PRV-05 Offer chat without a cookie banner
 
@@ -5514,24 +5597,38 @@ Scenario: CSV export is safe in spreadsheets
 ```gherkin
 @PRV-05 @ui
 Scenario: No cookies and no third parties
-  When a visitor loads a page with the widget
+  Given a test page with the widget embedded
+  When a visitor loads the page and opens the widget
   Then the widget sets no cookies, loads no third-party scripts, and stores only the visitor token in localStorage
 
 @PRV-05 @ui
-Scenario: Documented
-  Then the tenant setup guide explains why the widget needs no consent banner
-
-@PRV-05 @api
 Scenario: Widget makes no calls to third parties
-  When a visitor uses the widget to chat and send a file
+  Given a test page with the widget embedded
+  When a visitor chats and sends a file
   Then every network request goes to the workspace's own helpdesk domain
 
 @PRV-05 @ui
 Scenario: Clearing the visitor token
-  Given a visitor clears their site data
+  Given a visitor has an earlier chat and then clears their site data
   When they open the widget again
   Then a new anonymous chat starts and no previous chat is shown
+
+@PRV-05 @realtime @security
+Scenario: A visitor token works for one workspace only
+  Given a visitor token issued by workspace B's widget
+  When it is used to connect to workspace A's chat
+  Then the connection is refused and no chat from either workspace is shown
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Accessibility | covered by CHT-01 and CHT-02; this story adds no new UI |
+
+**Checkable rules:**
+
+- [ ] The tenant setup guide explains why the widget needs no consent banner (checked by: docs-writer review against this story).
 
 ### Reporting (RPT)
 
