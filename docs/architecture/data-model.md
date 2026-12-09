@@ -11,6 +11,9 @@ How to read it:
   own `id`, the parent keys for link tables (ADR 0003). Every foreign key carries `tenant_id`.
 - Not in this story: `ticket_event`, `outbox_event`, `audit_event` (ARCH-01b, #113) and the sign-in
   tables (ADR 0005, ARCH-02c). The exact columns are in the migrations, which are the source of truth.
+- `ticket_event` and `outbox_event` are designed in ADR 0006, `audit_event` in ADR 0007, and how a
+  change travels through them is drawn in `event-flow.md`. They are not built yet: migrations
+  `0012` to `0014` add them, and this diagram is updated in the same change.
 
 ```mermaid
 erDiagram

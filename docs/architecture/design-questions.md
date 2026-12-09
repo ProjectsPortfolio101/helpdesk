@@ -1,6 +1,7 @@
 # Design questions from Mohsin's review (#110)
 
-Answers from ARCH-01a (#11). None of these is built; each says what the data model would need.
+Answers 2, 4 and 5 are from ARCH-01a (#11); answers 1 and 3, at the end, are from ARCH-01b (#113).
+None of these is built; each says what the data model would need.
 
 ## 2. Search results: one mixed list, or grouped by type?
 
@@ -39,3 +40,56 @@ panel the owner arranges needs two things:
    `tenant_settings`.
 
 Both are expand migrations. Nothing in today's schema has to change.
+
+## 1. Audit log filters, and what the design makes cheap to query
+
+Filter by **Area** first (as designed), then **action type** inside the area, **actor**,
+**object** ("this rule", "this person") and **date range**. Offer IP as a link on a row ("other
+events from this address"), not as a box to type in. Design: ADR 0007.
+
+| Filter | Cost | Why |
+| --- | --- | --- |
+| Date range, newest first (the default list) | Cheap | Index on time |
+| Area | Cheap | Index on area and time |
+| Action type | Cheap | Uses the area index, then checks the action |
+| Actor | Cheap | Index on actor and time. "System" and "Not signed in" are two extra choices |
+| Object | Cheap | Index on object and time: "who changed this rule" |
+| IP address | Works, exact address only | No index: it scans the chosen date range. The address is shown for 30 days; after that only "same address" can be matched, through a hash |
+| Several filters at once | Fine | One index finds the rows, the others are checked row by row; a workspace's log is small |
+
+Not offered: search inside the before and after values, address ranges, sorting by anything but
+time, and a total count of matches (pages use "more" like every other list). The CSV export uses
+the same filters. The areas are stored on each row as `sign_in`, `team`, `rules`, `settings` and
+`data`; the design should confirm that list (ADR 0007, question 3).
+
+## 3. Reports: which metrics the `ticket_event` log can compute reliably
+
+The log records every change with its source, the person, the old and new value and a gapless
+position per ticket (ADR 0006). That decides what it can and cannot answer:
+
+| Metric | From `ticket_event`? | Use |
+| --- | --- | --- |
+| First reply time | Yes | The first row whose comment is a public agent reply, minus creation. Stored copy: `ticket_metrics.first_reply_at` |
+| Resolution time (first and full), reopen rate, requester wait (time in Pending) | Yes | Status changes carry old and new value, in order |
+| Solved by a person or by an automation | Yes | `source` |
+| One-touch resolution, replies and solves per agent | Yes | Actor and comment on each row |
+| SLA breaches and attainment | Partly | A breach is time passing, not a change: the log has a row only when the SLA job notices one. Report from `ticket_sla_timer`, which holds targets, pauses and breach times |
+| Chat wait time, missed chats | No | `chat_session` (`queued_at`, `assigned_at`, `state`) |
+| CSAT | No | Nothing in the MVP collects a rating: no story and no table. It needs a PRD story first |
+
+Four limits the Reports redesign should know:
+
+1. **Business hours.** A schedule change is not versioned, so a business-hours figure recomputed
+   later can differ from what was true on the day. Show the stored values (`ticket_metrics`,
+   `ticket_sla_timer`); use the log to explain a number, not to produce it.
+2. **Retention.** Deleting old tickets (PRV-03) deletes their history, so totals for old periods
+   fall unless RPT-01 stores period totals. That needs a decision in RPT-01.
+3. **Customer actions** have no `source` value yet (ADR 0006, question 1). Until that is decided,
+   "reopened by the customer" is told apart by the actor's role, not by `source`.
+4. **By date across a workspace.** The log is indexed by ticket, not by date. Date-range reports
+   should read `ticket` and `ticket_metrics`; RPT-01 adds an index if it must read the log by date.
+
+Erasure (PRV-02) does not change any of these metrics: it removes typed text only.
+
+Recommendation: build the Reports screen on the "Yes" rows, SLA attainment from the timers and
+chat wait from chat sessions, and leave CSAT out until it has a story.

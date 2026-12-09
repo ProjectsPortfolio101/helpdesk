@@ -231,6 +231,13 @@ Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
 
 Helpers take `tx` and never a tenant ID. Only these helpers insert into the two tables.
 
+**Build run for this story.** Three expand migrations, each with a `.down.sql` that drops what it
+added (data lost) and the header `Phase: expand. Reversible: yes`: `0012_ticket-events.sql`,
+`0013_outbox.sql`, `0014_audit.sql` (ADR 0007). `0001` to `0011` are not edited. In
+`TENANT_TABLES`: `ticket_event` after `ticket_metrics`; `outbox_event` in a new group before
+`webhook` (its seed row must exist before `webhook_delivery`); `audit_event` in a new last group.
+`seedTwoTenants()` inserts one row per tenant in each. Every table and policy gets its comment.
+
 ### Differences from PRD section 14
 
 `ticket_event.changes` is `payload` plus `free_text` and `redacted_at`; `seq` is added. "The
@@ -243,7 +250,8 @@ erasure role" is the owner of one function, not a login. `outbox_event` gains `s
 - The ARCH-01a leak test runs `UPDATE` and `DELETE` on every table in `TENANT_TABLES` and expects
   zero rows. On `ticket_event` and `audit_event` those statements now raise `42501`, which is a
   stronger refusal, but that test fails until test-engineer lets it accept `42501` for
-  append-only tables. The story's "no change to those tests" cannot hold; see the PR.
+  append-only tables. The story's "no change to those tests" cannot hold for that one test;
+  reported to the orchestrator before the build run.
 - `UNIQUE (tenant_id, ticket_id, seq)` exists, but because the trigger replaces any supplied
   `seq`, copying a row with a new `id` still works (the positive control in the story's test).
 - Webhooks and emails show a record as it is when delivered, not as it was when the event
