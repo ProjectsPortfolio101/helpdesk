@@ -57,8 +57,9 @@ From ADRs 0006 and 0007 (design run of 9 Dec 2026, branch `story/ARCH-01b-event-
 Not yet answered; asked one at a time.
 
 ADR 0006, ticket event log and outbox:
-- [ ] Changes made by a customer have no `source` value: add `end_user` to the CLAUDE.md list
-  (recommended), or keep `system` with the customer as actor?
+- [x] Changes made by a customer have no `source` value: add `end_user` to the CLAUDE.md list
+  (recommended), or keep `system` with the customer as actor? **Mohsin, 9 Dec 2026: A, add
+  `end_user`** (meta PR #168; ADR 0006 and the contract updated in PR #166).
 - [ ] Deleting a ticket under retention deletes its history, with only the count in the audit log. Security review
   recommends: agents soft-delete; only the retention purge (a definer function that writes its own
   audit row) really deletes (PRV-03, #98).
