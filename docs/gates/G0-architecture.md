@@ -11,12 +11,12 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | Story | Issue | Delivers | PR | Status |
 | --- | --- | --- | --- | --- |
 | INFRA-01 | #9 | Monorepo skeleton, `verify` CI, Renovate, OSV and audit checks | #138 | Merged |
-| INFRA-02a | #10 | Local infrastructure stack, build-spend dashboard, encrypted backups | | In progress |
-| ARCH-01a | #11 | Tenancy and RLS model, initial schema, migration lint, leak test; ADRs 0002 to 0004 | | Paused (architect model access) |
-| ARCH-02c | #112 | Auth spike, ADR 0005 (Better Auth or fallback) | | Paused (architect model access) |
-| ARCH-01b | #113 | Event log, outbox and audit design | | Blocked by ARCH-01a |
-| ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Blocked |
-| ARCH-02b | #114 | Real-time chat design | | Blocked |
+| INFRA-02a | #10 | Local infrastructure stack, build-spend dashboard, encrypted backups | #143 | Merged |
+| ARCH-01a | #11 | Tenancy and RLS model, initial schema, migration lint, leak test; ADRs 0002 to 0004 | #151 | Merged |
+| ARCH-02c | #112 | Auth spike, ADR 0005 (Better Auth or fallback) | #150 | Merged |
+| ARCH-01b | #113 | Event log, outbox and audit design; ADRs 0006 and 0007, migrations 0012 to 0014 | #158 | Merged |
+| ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Unblocked, not started |
+| ARCH-02b | #114 | Real-time chat design | | Unblocked, not started |
 
 ## Questions Mohsin checks
 
@@ -110,7 +110,7 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | INFRA-02a | 4 | 4 (PR #143) |
 | ARCH-01a | 4 | 4 (PR #151) |
 | ARCH-02c | 3 | 3 (PR #150) |
-| ARCH-01b | | |
+| ARCH-01b | 1 outline, 4 examples | 4 of 4 (PR #158) |
 | ARCH-02a | | |
 | ARCH-02b | 0 (design only) | |
 
