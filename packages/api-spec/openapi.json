@@ -26,6 +26,7 @@
     { "name": "Health" },
     { "name": "Help centre" },
     { "name": "Identities" },
+    { "name": "Inbound" },
     { "name": "Macros" },
     { "name": "Organizations" },
     { "name": "SLA" },
@@ -4619,6 +4620,89 @@
           }
         },
         "x-capability": "kb.manage_structure"
+      }
+    },
+    "/inbound/email/{provider}": {
+      "post": {
+        "operationId": "receiveInboundEmail",
+        "summary": "Receive an email from the provider",
+        "description": "Provider-signed, not session-based. A wrong or missing signature is a 401 and nothing is created. Answers 202 once the message is stored for processing.",
+        "tags": ["Inbound"],
+        "servers": [
+          {
+            "url": "https://{domain}/api/v1",
+            "description": "The apex API, used before a workspace exists",
+            "variables": { "domain": { "default": "example.com" } }
+          }
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "description": "The email provider that signed the request",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/InboundEmailPayload" } }
+          }
+        },
+        "responses": {
+          "202": { "description": "The email is accepted for processing" },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-protection": "provider_signature"
       }
     },
     "/invitations/accept": {
@@ -12756,6 +12840,11 @@
         },
         "required": ["identities", "meta", "links"],
         "additionalProperties": false
+      },
+      "InboundEmailPayload": {
+        "type": "object",
+        "propertyNames": { "type": "string", "maxLength": 200 },
+        "additionalProperties": {}
       },
       "LinkIdentityRequest": {
         "type": "object",

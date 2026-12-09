@@ -132,6 +132,12 @@ export const publicOperations: readonly PublicOperationEntry[] = [
   },
   {
     method: 'POST',
+    path: '/inbound/email/{provider}',
+    operationId: 'receiveInboundEmail',
+    protection: 'provider_signature',
+  },
+  {
+    method: 'POST',
     path: '/invitations/accept',
     operationId: 'acceptInvitation',
     protection: 'invite_token',

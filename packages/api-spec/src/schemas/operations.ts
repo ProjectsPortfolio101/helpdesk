@@ -16,6 +16,7 @@ import { helpCenterArticleOperations } from './help-center-articles.schema.ts';
 import { helpCenterOperations } from './help-center.schema.ts';
 import { identityOperations } from './identities.schema.ts';
 import { macroOperations } from './macros.schema.ts';
+import { inboundOperations } from './inbound.schema.ts';
 import { organizationOperations } from './organizations.schema.ts';
 import { searchOperations } from './search.schema.ts';
 import { slaOperations } from './sla.schema.ts';
@@ -60,6 +61,7 @@ export const operations = [
   ...allowBlockRuleOperations,
   ...tenantOperations,
   ...exportOperations,
+  ...inboundOperations,
 ] as const;
 
 /** Any one operation of the contract. */

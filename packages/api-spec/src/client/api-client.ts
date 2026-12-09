@@ -686,6 +686,8 @@ export type IdentityListResponse = {
   links: PageLinks;
 };
 
+export type InboundEmailPayload = Record<string, unknown>;
+
 export type LinkIdentityRequest = {
   password: string;
 };
@@ -1665,6 +1667,7 @@ export type OperationId =
   | 'markTicketDuplicate'
   | 'previewAutomation'
   | 'previewView'
+  | 'receiveInboundEmail'
   | 'recoverSuspendedEmail'
   | 'redeliverWebhookDelivery'
   | 'reorderAutomations'
@@ -2550,6 +2553,18 @@ export interface OperationInputs {
     };
     body: PreviewViewRequest;
   };
+  /** Receive an email from the provider */
+  receiveInboundEmail: {
+    params: {
+      /** The email provider that signed the request */
+      provider: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: InboundEmailPayload;
+  };
   /** Process a suspended email as normal mail */
   recoverSuspendedEmail: {
     params: {
@@ -3040,6 +3055,7 @@ export interface OperationOutputs {
   markTicketDuplicate: TicketResponse;
   previewAutomation: AutomationPreviewResponse;
   previewView: PreviewViewResponse;
+  receiveInboundEmail: undefined;
   recoverSuspendedEmail: undefined;
   redeliverWebhookDelivery: undefined;
   reorderAutomations: undefined;
@@ -3294,6 +3310,12 @@ export const OPERATIONS = {
   },
   previewAutomation: { method: 'POST', path: '/automations/preview', base: 'api', csrf: true },
   previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
+  receiveInboundEmail: {
+    method: 'POST',
+    path: '/inbound/email/{provider}',
+    base: 'apex',
+    csrf: false,
+  },
   recoverSuspendedEmail: {
     method: 'POST',
     path: '/suspended_emails/{id}/recover',
