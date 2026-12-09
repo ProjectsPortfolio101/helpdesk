@@ -41,7 +41,13 @@ Prices are Anthropic API list prices per million input and output tokens (Decemb
   stronger but costs twice as much on every turn of the longest-running session.
 - **Fable 5.2 ($8 / $40) for the architect only.** Tenancy and RLS, the event log, the rule engine
   and the real-time design are expensive to get wrong and hard to change later. Fable is used for a
-  handful of sessions, under a separate $60 cap enforced by the budget hook.
+  handful of sessions, under a separate cap enforced by the budget hook (`fable_cap_usd` in
+  `.claude/budget.json`).
+  **Design work always runs on the architect's own model (Fable).** Budget is never a reason to run
+  the architect on another model. If design work was done on another model (for example when Fable
+  was unavailable), a Fable architect run reviews it before the PR goes to review. When the Fable
+  cap is reached, the orchestrator stops and asks Mohsin; it does not switch models (Mohsin,
+  9 Dec 2026).
 - **Opus 5.5 for realtime-dev and security-reviewer.** Concurrency bugs (ordering, duplicates,
   reconnect races) and security misses are subtle and costly. Volume is low: about 12 chat stories,
   and only security-labelled PRs.
