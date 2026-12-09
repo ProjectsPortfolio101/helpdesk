@@ -17,6 +17,11 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-01a Design the tenancy model and data model. The database schema for the MVP is in place, and
   the database itself stops one workspace from reading another workspace's data. (Issue #11, PR #151)
 
+### Changed
+
+- The repo is now the only master copy of the product requirements document (PRD). Changes need an
+  approved pull request, and the 9 Dec 2026 G0 decisions are recorded in it. (PR #156, PR #155)
+
 ### Decided
 
 - ARCH-02c Prove the sign-in approach before building accounts. Nothing changes for users yet: the
