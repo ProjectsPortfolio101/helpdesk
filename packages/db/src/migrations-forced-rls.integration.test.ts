@@ -311,6 +311,82 @@ describe('@ARCH-01c A data change reaches every tenant rows', () => {
   });
 });
 
+describe('@ARCH-01c A hidden data change fails loudly instead of skipping rows', () => {
+  const GUARD_MIGRATION = '0015_guard-do-block';
+  const GUARD_LINE = /^SET LOCAL row_security = off;.*\n/m;
+
+  /** Plain SQL, no template: a DO block that updates every ticket without a locale, after the guard. */
+  function readGuardFixture(): string {
+    return readFileSync(
+      fileURLToPath(new URL('./__fixtures__/migrations/guard/do-block.sql', import.meta.url)),
+      'utf8',
+    );
+  }
+
+  /** Locales of every ticket of every tenant, read as the superuser (setup and read-back only). */
+  async function allLocales(env: Env): Promise<(string | null)[]> {
+    return withClient(env.superUrl, async (c) => {
+      const { rows } = await c.query<{ locale: string | null }>(`SELECT locale FROM public.ticket`);
+      return rows.map((r) => r.locale);
+    });
+  }
+
+  // Passes as soon as the fixture exists: the guard is plain SQL in the fixture, so no product code
+  // is needed. It protects the guard rule against a Postgres change and the fixture against edits.
+  test('@ARCH-01c a DO block after the guard and without the template fails with 42501 and is not recorded', async () => {
+    const env = await newEnv();
+    const { tenantA, tenantB } = await migrateAndSeed(env);
+    await withClient(env.superUrl, async (c) => {
+      await c.query(`UPDATE public.ticket SET locale = NULL`);
+    });
+    // Guard against passing on empty tables: both tenants hold tickets.
+    const owners = await withClient(env.superUrl, async (c) => {
+      const { rows } = await c.query<{ tenant_id: string }>(
+        `SELECT DISTINCT tenant_id FROM public.ticket`,
+      );
+      return rows.map((r) => r.tenant_id);
+    });
+    expect(owners).toEqual(expect.arrayContaining([tenantA, tenantB]));
+    expect(readGuardFixture()).toMatch(GUARD_LINE);
+
+    let failure: unknown;
+    await withExtraMigration(GUARD_MIGRATION, readGuardFixture(), async () => {
+      failure = await migrate(env.migratorUrl).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    });
+
+    expect(failure, 'the migration must fail').toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain(GUARD_MIGRATION);
+    expect(((failure as Error).cause as { code?: string } | undefined)?.code).toBe('42501');
+    expect(await appliedMigrations(env)).not.toContain(GUARD_MIGRATION);
+    // Nothing changed for either tenant.
+    const locales = await allLocales(env);
+    expect(locales.length).toBeGreaterThan(0);
+    expect(locales.every((l) => l === null)).toBe(true);
+  });
+
+  test('@ARCH-01c control: the same DO block WITHOUT the guard succeeds, is recorded and changes no row', async () => {
+    const env = await newEnv();
+    await migrateAndSeed(env);
+    await withClient(env.superUrl, async (c) => {
+      await c.query(`UPDATE public.ticket SET locale = NULL`);
+    });
+    const withoutGuard = readGuardFixture().replace(GUARD_LINE, '');
+    expect(withoutGuard).not.toMatch(/^SET LOCAL row_security/m);
+    expect(withoutGuard).toContain('UPDATE ticket SET locale');
+
+    await withExtraMigration(GUARD_MIGRATION, withoutGuard, () => migrate(env.migratorUrl));
+
+    // The silent failure the guard exists to stop: applied, and no row changed.
+    expect(await appliedMigrations(env)).toContain(GUARD_MIGRATION);
+    const locales = await allLocales(env);
+    expect(locales.length).toBeGreaterThan(0);
+    expect(locales.every((l) => l === null)).toBe(true);
+  });
+});
+
 describe('@ARCH-01c Every tenant table is sealed again after the template runs', () => {
   /** Real migrations, then the view/user key set-up, then the two template fixtures. */
   async function applyEverything(env: Env): Promise<void> {

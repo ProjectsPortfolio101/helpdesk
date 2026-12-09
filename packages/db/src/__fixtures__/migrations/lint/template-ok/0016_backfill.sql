@@ -6,8 +6,9 @@
 -- Gives every ticket with no locale the default 'en', in every tenant, in one transaction.
 -- Fires ticket_set_updated_at, so updated_at moves on the changed rows.
 
-SET LOCAL lock_timeout = '5s';
 SET LOCAL row_security = off; -- guard: a filtered statement raises 42501
+
+SET LOCAL lock_timeout = '5s';
 -- Why NO FORCE: the UPDATE must reach every tenant's tickets. Never change tenant_id here.
 ALTER TABLE ticket NO FORCE ROW LEVEL SECURITY;
 
