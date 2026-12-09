@@ -1,6 +1,6 @@
 # Repo Structure Blueprint: Helpdesk (pre-build gate)
 
-- Status: **Proposed**, awaiting Mohsin's approval (pre-build gate). Nothing is scaffolded until then.
+- Status: **Approved** by Mohsin on 9 December 2026 (all five decisions as recommended). Scaffolding happens in INFRA-03, not in this PR.
 - Date: 9 December 2026 · Author: architect, with every agent role
 - Living copy: [Claude Doc](https://claude.ai/artifact/UVADnrxyA3TDpFCPYtvDj4)
 
@@ -430,7 +430,7 @@ These are proposals only, and none of them is in the draft PR. Mohsin edits CLAU
 
 ## Decisions for Mohsin
 
-Five choices change the plan. Each has a recommendation. Replying "approve as recommended" accepts all five and the plan.
+Mohsin approved all five decisions as recommended on 9 December 2026. In each case the recommended option (a) is the decision.
 
 | # | Question | Options | Recommendation |
 | --- | --- | --- | --- |
@@ -440,7 +440,7 @@ Five choices change the plan. Each has a recommendation. Replying "approve as re
 | D4 | Accept the 10 CODEOWNERS additions in section 8? | (a) All. (b) Only the rule 5 gaps (inbound, plugins, AI, privacy). | **(a).** Each path handles provider webhooks, tenant context, AI or personal data. That adds about one extra approval per AI or email story. |
 | D5 | How do files inside a workspace import across folders? | (a) Node subpath imports `#src/*` in `package.json`. (b) `tsconfig` paths `@/*`, which Node can't resolve at runtime without a bundler. | **(a).** One mechanism for api, worker, web and widget, built into Node. INFRA-02b verifies it on Next.js 16.5, and the fallback is (b) for `apps/web` only. |
 
-Once approved, the next steps are:
+The next steps are:
 
 1. Mohsin merges the draft PR, which holds this plan and the templates.
 2. The orchestrator applies the story changes and adds INFRA-03.
