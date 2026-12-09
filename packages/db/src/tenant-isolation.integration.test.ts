@@ -264,13 +264,39 @@ describe('@ARCH-01a Cross-tenant leak test proves isolation: write side', () => 
     test('@ARCH-01a tenant B cannot move its own row to tenant A by updating tenant_id', async () => {
       for (const name of TENANT_TABLES) {
         await asRole(url, getRole(), tenantB, async (c) => {
-          const attempt = c.query(
-            `UPDATE ${table(c, name)} SET tenant_id = $1 WHERE tenant_id = $2`,
-            [tenantA, tenantB],
-          );
-          await expect(attempt, `${name}: tenant_id change was not refused`).rejects.toThrow(
-            /row-level security/,
-          );
+          const sql = `UPDATE ${table(c, name)} SET tenant_id = $1 WHERE tenant_id = $2`;
+          if (!APPEND_ONLY_TABLES.includes(name)) {
+            await expect(
+              c.query(sql, [tenantA, tenantB]),
+              `${name}: tenant_id change was not refused`,
+            ).rejects.toThrow(/row-level security/);
+            return;
+          }
+          // ARCH-01b: privilege is checked before any row is matched, so 42501 is also a refusal.
+          const snapshot = async (): Promise<string[]> => {
+            const { rows } = await c.query<{ j: string }>(
+              `SELECT row_to_json(t)::text AS j FROM ${table(c, name)} t WHERE tenant_id = $1 ORDER BY id`,
+              [tenantB],
+            );
+            return rows.map((r) => r.j);
+          };
+          const before = await snapshot();
+          expect(before.length, `${name}: no tenant B row to protect`).toBeGreaterThan(0);
+          await c.query('SAVEPOINT move_tenant_attempt');
+          let message = '';
+          let code = '';
+          try {
+            await c.query(sql, [tenantA, tenantB]);
+          } catch (error) {
+            message = (error as Error).message;
+            code = (error as { code?: string }).code ?? '';
+          }
+          await c.query('ROLLBACK TO SAVEPOINT move_tenant_attempt');
+          expect(
+            code === '42501' || /row-level security/.test(message),
+            `${name}: tenant_id change was not refused (code ${code || 'none'})`,
+          ).toBe(true);
+          expect(await snapshot(), `${name}: tenant B row changed`).toEqual(before);
         });
       }
     });
