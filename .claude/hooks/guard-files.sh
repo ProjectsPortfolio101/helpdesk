@@ -15,8 +15,24 @@ case "$base" in
     exit 2;;
 esac
 
+# Sub-agents work in git worktrees under .claude/worktrees/<name>/. Judge a path inside a worktree
+# by its place in the repository (the part after the worktree folder), so ordinary files there are
+# editable, while the worktree's own .claude/, CLAUDE.md and other guardrail files stay blocked.
+# A ".." segment could climb out of a worktree into the real .claude/, so writes using one are refused.
 if [ "$tool" != "Read" ]; then
   case "$path" in
+    ../*|*/../*|*/..|..)
+      echo "BLOCKED by guard-files: use a path without '..' segments." >&2
+      exit 2;;
+  esac
+fi
+rel=$path
+case "$path" in
+  */.claude/worktrees/*/*) rel="/${path#*/.claude/worktrees/*/}";;
+esac
+
+if [ "$tool" != "Read" ]; then
+  case "$rel" in
     */.claude/*|*/CLAUDE.md|*/.github/CODEOWNERS|*/scripts/merge-gate.sh|*/docs/gates/*-SIGNED.md)
       echo "BLOCKED by guard-files: $path is a guardrail file. Only Mohsin edits it." >&2
       exit 2;;
