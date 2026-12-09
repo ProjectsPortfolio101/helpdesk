@@ -1907,7 +1907,7 @@
             "in": "query",
             "required": false,
             "description": "Also return archived fields",
-            "schema": { "type": "boolean" }
+            "schema": { "type": "string", "enum": ["true", "false"] }
           }
         ],
         "responses": {

@@ -1013,7 +1013,7 @@ export interface OperationInputs {
       /** Opaque cursor from meta.after_cursor of the previous page */
       'page[after]'?: string;
       /** Also return archived fields */
-      include_archived?: boolean;
+      include_archived?: 'true' | 'false';
     };
   };
   /** List tickets */

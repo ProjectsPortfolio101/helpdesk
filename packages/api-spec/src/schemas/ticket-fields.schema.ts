@@ -129,7 +129,7 @@ export const listTicketFields = defineOperation({
   description: 'In form order. Archived fields are left out unless `include_archived` is true.',
   access: { kind: 'session', capability: 'ticket.read' },
   query: listQuery(null, {
-    include_archived: z.coerce.boolean().optional().describe('Also return archived fields'),
+    include_archived: z.enum(['true', 'false']).optional().describe('Also return archived fields'),
   }),
   responses: { 200: { description: 'A page of fields', schema: TicketFieldListResponse } },
 });
