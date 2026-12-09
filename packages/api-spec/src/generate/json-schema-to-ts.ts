@@ -26,16 +26,38 @@ function union(parts: string[]): string {
   return unique.length === 1 ? (unique[0] as string) : `(${unique.join(' | ')})`;
 }
 
+/** Keywords that say nothing about the shape of a value; a schema of only these accepts anything. */
+const ANNOTATIONS = new Set(['description', 'title', 'default', 'examples', 'deprecated']);
+
+/**
+ * Keywords this converter cannot express. It stops on them instead of writing `unknown`: a client
+ * type that silently says less than the contract is the failure this file exists to prevent.
+ * To support one, add its case below and a schema that uses it.
+ */
+const UNSUPPORTED = ['not', 'prefixItems', 'patternProperties', 'if', 'then', 'else', 'contains'];
+
 /**
  * The TypeScript type for `schema`. `refName` maps a `$ref` to the name of a generated type.
- * Anything outside the subset becomes `unknown`, which is safe: it never claims more than it knows.
+ * Only a schema with no constraints at all (`{}` or `true`) becomes `unknown`; a keyword outside
+ * the supported subset throws, naming the schema.
  */
 export function schemaToTs(schema: unknown, refName: (ref: string) => string): string {
-  if (!isObject(schema)) return 'unknown';
+  if (schema === true || schema === undefined) return 'unknown';
+  if (!isObject(schema)) {
+    throw new Error(`Client generator: not a JSON Schema: ${JSON.stringify(schema)}`);
+  }
+  const unsupported = UNSUPPORTED.find((keyword) => keyword in schema);
+  if (unsupported !== undefined) {
+    throw new Error(
+      `Client generator: the keyword "${unsupported}" is not supported ` +
+        `(packages/api-spec/src/generate/json-schema-to-ts.ts): ${JSON.stringify(schema)}`,
+    );
+  }
   if (typeof schema['$ref'] === 'string') return refName(schema['$ref']);
   if ('const' in schema) return JSON.stringify(schema['const']);
-  if (Array.isArray(schema['enum']))
+  if (Array.isArray(schema['enum'])) {
     return union(schema['enum'].map((value) => JSON.stringify(value)));
+  }
   for (const key of ['anyOf', 'oneOf'] as const) {
     const options = schema[key];
     if (Array.isArray(options)) return union(options.map((option) => schemaToTs(option, refName)));
@@ -62,7 +84,11 @@ export function schemaToTs(schema: unknown, refName: (ref: string) => string): s
     case 'object':
       return objectToTs(schema, refName);
     default:
-      return isObject(schema['properties']) ? objectToTs(schema, refName) : 'unknown';
+      if (isObject(schema['properties'])) return objectToTs(schema, refName);
+      if (Object.keys(schema).every((keyword) => ANNOTATIONS.has(keyword))) return 'unknown';
+      throw new Error(
+        `Client generator: cannot turn this schema into a type: ${JSON.stringify(schema)}`,
+      );
   }
 }
 

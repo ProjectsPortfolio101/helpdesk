@@ -35,10 +35,23 @@ const ERROR_DESCRIPTIONS: Record<number, string> = {
   503: 'A dependency is unavailable',
 };
 
+/**
+ * Server variables carry a default only: the validator the tests use (swagger-parser 13) refuses
+ * `description` on a server variable, so the server's own description explains both.
+ */
 const SERVER_VARIABLES = {
-  subdomain: { default: 'demo', description: 'The workspace subdomain' },
-  domain: { default: 'example.com', description: 'The product domain' },
+  subdomain: { default: 'demo' },
+  domain: { default: 'example.com' },
 };
+
+/**
+ * The contract as plain definitions. `operations` is a tuple of exact types (so the Fastify
+ * adapter can type each handler); the generator only needs the common shape.
+ */
+const contractOperations: readonly OperationDefinition[] = operations;
+
+/** A path: `/segment` parts in snake_case, or `{snake_case}` placeholders. */
+const PATH_PATTERN = /^(\/([a-z][a-z0-9_]*|\{[a-z][a-z0-9_]*\}))+$/;
 
 /** The component name of a named schema, or a clear error naming the operation. */
 function componentRef(schema: z.ZodType, where: string): { $ref: string; id: string } {
@@ -119,7 +132,7 @@ function problemContent(ref: string): Json {
 function assertContractShape(): void {
   const ids = new Set<string>();
   const routes = new Set<string>();
-  for (const operation of operations) {
+  for (const operation of contractOperations) {
     const route = `${operation.method} ${operation.path}`;
     if (!/^[a-z][A-Za-z0-9]*$/.test(operation.operationId)) {
       throw new Error(`${route}: operationId "${operation.operationId}" must be camelCase.`);
@@ -128,6 +141,11 @@ function assertContractShape(): void {
       throw new Error(`operationId "${operation.operationId}" is used twice.`);
     }
     if (routes.has(route)) throw new Error(`${route} is declared twice.`);
+    if (!PATH_PATTERN.test(operation.path)) {
+      throw new Error(
+        `${route} (${operation.operationId}): path segments must be snake_case or {snake_case}.`,
+      );
+    }
     ids.add(operation.operationId);
     routes.add(route);
 
@@ -140,7 +158,7 @@ function assertContractShape(): void {
     }
   }
   for (const entry of publicOperations) {
-    const match = operations.find(
+    const match = contractOperations.find(
       (operation) => operation.method === entry.method && operation.path === entry.path,
     );
     if (match === undefined) {
@@ -189,6 +207,32 @@ function closure(roots: Set<string>, schemas: Record<string, Json>): Set<string>
 }
 
 /**
+ * The paths of object schemas inside `node` that accept unknown keys. Request bodies must refuse
+ * them (`z.strictObject`), so a misspelt or smuggled field (`tenant_id`, `role`) is a 400 naming
+ * it and never silently dropped. Maps (`z.record`) declare no properties and are left alone.
+ */
+function looseObjects(node: unknown, path: string, into: string[] = []): string[] {
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => looseObjects(item, `${path}[${index}]`, into));
+  } else if (typeof node === 'object' && node !== null) {
+    const schema = node as Json;
+    if (
+      typeof schema['properties'] === 'object' &&
+      schema['properties'] !== null &&
+      schema['additionalProperties'] !== false
+    ) {
+      into.push(path);
+    }
+    for (const [key, value] of Object.entries(schema)) {
+      if (key !== 'default' && key !== 'const' && key !== 'enum' && key !== 'examples') {
+        looseObjects(value, `${path}/${key}`, into);
+      }
+    }
+  }
+  return into;
+}
+
+/**
  * Converts the named schemas twice, as requests see them (`io: 'input'`: defaults optional) and as
  * responses see them (`io: 'output'`), and keeps each component in the form its users need.
  * A component used on both sides must convert identically, or the build stops.
@@ -222,6 +266,15 @@ function buildComponents(requestRoots: Set<string>, responseRoots: Set<string>):
           '(defaults, coercion or strictness). Name a separate request schema (ADR 0008).',
       );
     }
+    if (asRequest !== undefined) {
+      const loose = looseObjects(asRequest, id);
+      if (loose.length > 0) {
+        throw new Error(
+          `Request schema "${id}" accepts unknown keys at ${loose.join(', ')}. ` +
+            'Use z.strictObject for every object in a request body (ADR 0008).',
+        );
+      }
+    }
     components[id] = asRequest ?? asResponse;
   }
   return components;
@@ -241,10 +294,20 @@ function operationObject(
     tags: [operation.tag],
   };
   if (operation.base === 'root') {
-    result['servers'] = [{ url: 'https://{subdomain}.{domain}', variables: SERVER_VARIABLES }];
+    result['servers'] = [
+      {
+        url: 'https://{subdomain}.{domain}',
+        description: 'The workspace host root, outside /api/v1',
+        variables: SERVER_VARIABLES,
+      },
+    ];
   } else if (operation.base === 'apex') {
     result['servers'] = [
-      { url: 'https://{domain}/api/v1', variables: { domain: SERVER_VARIABLES.domain } },
+      {
+        url: 'https://{domain}/api/v1',
+        description: 'The apex API, used before a workspace exists',
+        variables: { domain: SERVER_VARIABLES.domain },
+      },
     ];
   }
   result['security'] = securityFor(operation);
@@ -331,7 +394,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
   const responseRoots = new Set<string>();
 
   const byPath = new Map<string, OperationDefinition[]>();
-  for (const operation of operations) {
+  for (const operation of contractOperations) {
     byPath.set(operation.path, [...(byPath.get(operation.path) ?? []), operation]);
   }
   const paths: Json = {};
@@ -346,7 +409,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
     paths[path] = item;
   }
 
-  const tags = [...new Set(operations.map((operation) => operation.tag))]
+  const tags = [...new Set(contractOperations.map((operation) => operation.tag))]
     .sort()
     .map((name) => ({ name }));
 
@@ -362,7 +425,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
     servers: [
       {
         url: 'https://{subdomain}.{domain}/api/v1',
-        description: 'The workspace API; the tenant comes from the host',
+        description:
+          'The workspace API. {subdomain} is the workspace and {domain} the product domain; ' +
+          'the tenant comes from the host',
         variables: SERVER_VARIABLES,
       },
     ],

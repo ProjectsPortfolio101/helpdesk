@@ -14,7 +14,11 @@ function isObject(value: unknown): value is Json {
 }
 
 function refName(ref: string): string {
-  if (!ref.startsWith(COMPONENT_PREFIX)) return 'unknown';
+  if (!ref.startsWith(COMPONENT_PREFIX)) {
+    throw new Error(
+      `Client generator: only ${COMPONENT_PREFIX}<Name> references are supported: ${ref}`,
+    );
+  }
   return ref.slice(COMPONENT_PREFIX.length);
 }
 

@@ -35,10 +35,10 @@ export type PublicProtection = (typeof PUBLIC_PROTECTIONS)[number];
 
 /** One entry on the named public list. `method` is upper case; `path` as in openapi.json. */
 export interface PublicOperationEntry {
-  method: string;
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   operationId: string;
-  protection: string;
+  protection: PublicProtection;
 }
 
 /** The named public list. Keep it sorted by path. */

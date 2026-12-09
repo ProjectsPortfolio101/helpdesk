@@ -14,6 +14,7 @@
     "./client": "./src/client/api-client.ts",
     "./events": "./src/events/event-payloads.ts",
     "./fastify": "./src/fastify/register-contract.ts",
+    "./fastify/problem-error-handler": "./src/fastify/problem-error-handler.ts",
     "./generate": "./src/generate/build-openapi-document.ts",
     "./operations": "./src/schemas/operations.ts",
     "./problems": "./src/problems/problem.ts",

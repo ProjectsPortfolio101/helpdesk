@@ -113,3 +113,12 @@ export function problemErrorHandler(
   if (body.status >= 500) request.log.error({ err: error }, 'contract route failed');
   return reply.status(body.status).type(PROBLEM_MEDIA_TYPE).send(JSON.stringify(body));
 }
+
+/**
+ * Answers an unknown route with a 404 problem. `registerContract` does not install it (Fastify
+ * allows one not-found handler per prefix); apps/api's `errors` plugin installs it once.
+ */
+export function problemNotFoundHandler(request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  const body = { ...problemBody('not_found', 'No such resource.'), instance: request.id };
+  return reply.status(404).type(PROBLEM_MEDIA_TYPE).send(JSON.stringify(body));
+}

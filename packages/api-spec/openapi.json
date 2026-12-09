@@ -8,11 +8,8 @@
   "servers": [
     {
       "url": "https://{subdomain}.{domain}/api/v1",
-      "description": "The workspace API; the tenant comes from the host",
-      "variables": {
-        "subdomain": { "default": "demo", "description": "The workspace subdomain" },
-        "domain": { "default": "example.com", "description": "The product domain" }
-      }
+      "description": "The workspace API. {subdomain} is the workspace and {domain} the product domain; the tenant comes from the host",
+      "variables": { "subdomain": { "default": "demo" }, "domain": { "default": "example.com" } }
     }
   ],
   "tags": [
@@ -450,9 +447,10 @@
         "servers": [
           {
             "url": "https://{subdomain}.{domain}",
+            "description": "The workspace host root, outside /api/v1",
             "variables": {
-              "subdomain": { "default": "demo", "description": "The workspace subdomain" },
-              "domain": { "default": "example.com", "description": "The product domain" }
+              "subdomain": { "default": "demo" },
+              "domain": { "default": "example.com" }
             }
           }
         ],
@@ -567,9 +565,10 @@
         "servers": [
           {
             "url": "https://{subdomain}.{domain}",
+            "description": "The workspace host root, outside /api/v1",
             "variables": {
-              "subdomain": { "default": "demo", "description": "The workspace subdomain" },
-              "domain": { "default": "example.com", "description": "The product domain" }
+              "subdomain": { "default": "demo" },
+              "domain": { "default": "example.com" }
             }
           }
         ],
@@ -1474,9 +1473,8 @@
         "servers": [
           {
             "url": "https://{domain}/api/v1",
-            "variables": {
-              "domain": { "default": "example.com", "description": "The product domain" }
-            }
+            "description": "The apex API, used before a workspace exists",
+            "variables": { "domain": { "default": "example.com" } }
           }
         ],
         "security": [],
