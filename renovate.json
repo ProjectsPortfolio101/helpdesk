@@ -10,7 +10,7 @@
   "schedule": ["before 6am on monday"],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
-  "enabledManagers": ["npm", "dockerfile", "docker-compose", "github-actions", "node-version"],
+  "enabledManagers": ["npm", "dockerfile", "docker-compose", "github-actions", "nodenv"],
   "labels": ["dependencies"],
   "prConcurrentLimit": 5,
   "packageRules": [
