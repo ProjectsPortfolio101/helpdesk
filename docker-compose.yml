@@ -6,15 +6,17 @@
 #   - every image is name:version@sha256:digest, multi-arch (arm64 and amd64); Renovate bumps both parts
 #   - every service has a health check
 #   - one Prometheus only: the one inside grafana/otel-lgtm, on host port 9090 (budget-gate reads it)
-# Memory limits add up to 6.25 GiB, inside the 8 GB Docker Desktop allowance on the Mac mini and leaving
-# about 1.75 GiB for the api, worker and web that INFRA-02b adds.
+# Memory limits add up to 6.75 GiB (postgres 1, valkey 0.25, seaweedfs 0.75, mailpit 0.125, ollama 2,
+# otel-lgtm 2.5, backup 0.125), inside the 8 GB Docker Desktop allowance on the Mac mini and leaving
+# 1.25 GiB for the api, worker and web that INFRA-02b adds. Limits are ceilings, not use: measured use is
+# about 1 GiB. otel-lgtm has the biggest margin because QA saw 1.77 GiB just after a start.
 
 services:
   postgres:
     image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - '127.0.0.1:5432:5432'
@@ -34,8 +36,8 @@ services:
     # AOF on, so BullMQ jobs and Socket.IO streams survive a restart. Password via the environment.
     command: ['sh', '-c', 'exec valkey-server --requirepass "$$VALKEY_PASSWORD" --appendonly yes']
     environment:
-      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
-      REDISCLI_AUTH: ${VALKEY_PASSWORD} # lets valkey-cli in the health check authenticate without a flag
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env} # lets valkey-cli in the health check authenticate without a flag
     ports:
       - '127.0.0.1:6379:6379'
     volumes:
@@ -62,8 +64,8 @@ services:
       - -s3
       - -s3.port=8333
     environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
     ports:
       - '127.0.0.1:8333:8333'
     volumes:
@@ -117,7 +119,11 @@ services:
   otel-lgtm:
     image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      # The image defaults to anonymous Admin, which would make the password pointless. Viewer keeps the
+      # "Build spend" dashboard readable without signing in; changing anything needs the admin login.
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       # Keep build-spend history for the whole MVP (the old Prometheus kept 180 days too).
       PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=180d
     extra_hosts:
@@ -138,7 +144,7 @@ services:
       timeout: 10s
       retries: 30
       start_period: 40s
-    mem_limit: 2g
+    mem_limit: 2560m
     restart: unless-stopped
 
   # Nightly encrypted pg_dump (SEC-09). Plain Alpine; the entrypoint installs postgresql18-client (pg_dump
@@ -154,13 +160,13 @@ services:
     environment:
       PGHOST: postgres
       PGUSER: ${POSTGRES_USER}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT}
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS}
-      TZ: ${BACKUP_TZ}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      TZ: ${BACKUP_TZ:-Europe/London}
     volumes:
-      - ${BACKUP_DIR}:/backups
+      - ${BACKUP_DIR:-./.backups}:/backups
       - ./infra/backup:/opt/backup:ro
     healthcheck:
       test: ['CMD-SHELL', 'age --version >/dev/null && pidof crond >/dev/null && pg_isready -q']

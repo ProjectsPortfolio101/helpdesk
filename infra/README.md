@@ -14,4 +14,5 @@ Persistent named volumes: `postgres-data`, `valkey-data` (AOF on), `seaweedfs-da
 `lgtm-data` (Prometheus, Loki, Tempo, Grafana). Only Postgres has a scheduled backup; Valkey and
 SeaweedFS rely on their volumes until a backup story is scheduled.
 
-Grafana is `http://localhost:3001` (user `admin`, password `GRAFANA_ADMIN_PASSWORD`).
+Grafana is `http://localhost:3001`. Anonymous visitors are Viewers, so the "Build spend" dashboard opens
+without signing in; to change anything sign in as user `admin` with `GRAFANA_ADMIN_PASSWORD`.
