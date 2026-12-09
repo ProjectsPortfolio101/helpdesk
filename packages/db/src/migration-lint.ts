@@ -162,6 +162,11 @@ function splitActions(text: string): string[] {
 function isCopy(statement: string): boolean {
   if (CREATE_MATVIEW.test(statement)) return true;
   if (/^select\b/.test(statement) && /\binto\s+(?!strict\b)\w+/.test(statement)) return true;
+  // INSERT ... SELECT into a table with no tenant policy (for example one created in this file) is a copy too.
+  if (/^insert\b/.test(statement) && /\bselect\b/.test(statement)) {
+    const target = /^insert into (\w+)/.exec(statement)?.[1];
+    if (target !== undefined && !TENANT_SET.has(target)) return true;
+  }
   if (!CREATE_TABLE.test(statement)) return false;
   // Drop parenthesised groups so a column's "generated always as (...)" is not mistaken for AS SELECT.
   let flat = statement;
@@ -237,6 +242,9 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
   // true = protected (forced: a statement sees no rows), false = lifted by NO FORCE or DISABLE.
   // Tables created in this file are empty and not tracked.
   const forced = new Map<string, boolean>();
+  // After DISABLE, row security is back only once ENABLE and FORCE have both run (either order):
+  // FORCE alone does not turn it on. Tracks which of the two has run since the DISABLE.
+  const disabled = new Map<string, { enable: boolean; force: boolean }>();
   for (const t of TENANT_SET) if (!created.has(t)) forced.set(t, true);
 
   statements.forEach(({ clean: s, raw }, index) => {
@@ -277,15 +285,38 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
     const target = alter?.[1];
     if (alter !== null && target !== undefined && forced.has(target)) {
       for (const action of splitActions(alter[2] as string)) {
-        if (action === 'force row level security') forced.set(target, true);
-        else if (action === 'no force row level security') forced.set(target, false);
-        else if (action === 'disable row level security') forced.set(target, false);
+        const pending = disabled.get(target);
+        if (action === 'disable row level security') {
+          forced.set(target, false);
+          disabled.set(target, { enable: false, force: false });
+        } else if (action === 'enable row level security' && pending !== undefined) {
+          pending.enable = true;
+        } else if (action === 'force row level security') {
+          if (pending === undefined) forced.set(target, true);
+          else pending.force = true;
+        } else if (action === 'no force row level security') {
+          forced.set(target, false);
+          if (pending !== undefined) pending.force = false;
+        }
+        const now = disabled.get(target);
+        if (now?.enable === true && now.force) {
+          disabled.delete(target);
+          forced.set(target, true);
+        }
       }
     }
   });
 
   for (const [table, isForced] of forced) {
-    if (!isForced) {
+    const pending = disabled.get(table);
+    if (!isForced && pending?.force === true && !pending.enable) {
+      problems.push(
+        report(
+          table,
+          'FORCE after DISABLE leaves row security off: run ENABLE ROW LEVEL SECURITY too',
+        ),
+      );
+    } else if (!isForced) {
       problems.push(
         report(
           table,
