@@ -89,6 +89,15 @@ export type CommentResponse = {
   comment: Comment;
 };
 
+export type CreateGroupMembershipRequest = {
+  group_id: string;
+  user_id: string;
+};
+
+export type CreateGroupRequest = {
+  name: string;
+};
+
 export type CreateOrganizationRequest = {
   name: string;
   tier?: string;
@@ -147,6 +156,39 @@ export type CreateWorkspaceRequest = {
 
 export type EraseUserRequest = {
   confirm_email: string;
+};
+
+export type Group = {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GroupListResponse = {
+  groups: Array<Group>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type GroupMembership = {
+  group_id: string;
+  user_id: string;
+  created_at: string;
+};
+
+export type GroupMembershipListResponse = {
+  group_memberships: Array<GroupMembership>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type GroupMembershipResponse = {
+  group_membership: GroupMembership;
+};
+
+export type GroupResponse = {
+  group: Group;
 };
 
 export type HealthResponse = {
@@ -408,6 +450,10 @@ export type TicketSearchResult = {
   status: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 };
 
+export type UpdateGroupRequest = {
+  name: string;
+};
+
 export type UpdateOrganizationRequest = {
   name?: string;
   tier?: string | null;
@@ -527,6 +573,8 @@ export type OperationId =
   | 'acceptInvitation'
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
+  | 'createGroup'
+  | 'createGroupMembership'
   | 'createOrganization'
   | 'createTicket'
   | 'createTicketComment'
@@ -534,11 +582,14 @@ export type OperationId =
   | 'createUser'
   | 'createWorkspace'
   | 'deactivateUser'
+  | 'deleteGroup'
+  | 'deleteGroupMembership'
   | 'deleteOrganization'
   | 'downloadAttachment'
   | 'eraseUser'
   | 'exportUser'
   | 'getCurrentUser'
+  | 'getGroup'
   | 'getHealth'
   | 'getOrganization'
   | 'getReadiness'
@@ -546,6 +597,8 @@ export type OperationId =
   | 'getTicket'
   | 'getUser'
   | 'linkIdentity'
+  | 'listGroupMemberships'
+  | 'listGroups'
   | 'listIdentities'
   | 'listOrganizations'
   | 'listSessions'
@@ -561,6 +614,7 @@ export type OperationId =
   | 'signOut'
   | 'signUp'
   | 'unlinkIdentity'
+  | 'updateGroup'
   | 'updateOrganization'
   | 'updateTicket'
   | 'updateUser'
@@ -591,6 +645,22 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PasswordResetConfirmRequest;
+  };
+  /** Create a group */
+  createGroup: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateGroupRequest;
+  };
+  /** Add an agent to a group */
+  createGroupMembership: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateGroupMembershipRequest;
   };
   /** Create an organisation */
   createOrganization: {
@@ -654,6 +724,31 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Delete a group */
+  deleteGroup: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      /** The group that takes over the tickets */
+      target_group_id?: string;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Remove an agent from a group */
+  deleteGroupMembership: {
+    params: {
+      group_id: string | number;
+      user_id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Delete an organisation */
   deleteOrganization: {
     params: {
@@ -696,6 +791,12 @@ export interface OperationInputs {
     query?: {
       /** Comma-separated side-loads: organizations */
       include?: string;
+    };
+  };
+  /** Get a group */
+  getGroup: {
+    params: {
+      id: string | number;
     };
   };
   /** Liveness */
@@ -741,6 +842,26 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: LinkIdentityRequest;
+  };
+  /** List group memberships */
+  listGroupMemberships: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      group_id?: string;
+      user_id?: string;
+    };
+  };
+  /** List groups */
+  listGroups: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
   };
   /** List my linked sign-in providers */
   listIdentities: {
@@ -906,6 +1027,17 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Rename a group */
+  updateGroup: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateGroupRequest;
+  };
   /** Update an organisation */
   updateOrganization: {
     params: {
@@ -957,6 +1089,8 @@ export interface OperationOutputs {
   acceptInvitation: SessionResponse;
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
+  createGroup: GroupResponse;
+  createGroupMembership: GroupMembershipResponse;
   createOrganization: OrganizationResponse;
   createTicket: TicketResponse;
   createTicketComment: CommentResponse;
@@ -964,11 +1098,14 @@ export interface OperationOutputs {
   createUser: UserResponse;
   createWorkspace: WorkspaceResponse;
   deactivateUser: undefined;
+  deleteGroup: undefined;
+  deleteGroupMembership: undefined;
   deleteOrganization: undefined;
   downloadAttachment: AttachmentDownloadResponse;
   eraseUser: undefined;
   exportUser: undefined;
   getCurrentUser: UserResponse;
+  getGroup: GroupResponse;
   getHealth: HealthResponse;
   getOrganization: OrganizationResponse;
   getReadiness: HealthResponse;
@@ -976,6 +1113,8 @@ export interface OperationOutputs {
   getTicket: TicketResponse;
   getUser: UserResponse;
   linkIdentity: LinkIdentityResponse;
+  listGroupMemberships: GroupMembershipListResponse;
+  listGroups: GroupListResponse;
   listIdentities: IdentityListResponse;
   listOrganizations: OrganizationListResponse;
   listSessions: UserSessionListResponse;
@@ -991,6 +1130,7 @@ export interface OperationOutputs {
   signOut: undefined;
   signUp: undefined;
   unlinkIdentity: undefined;
+  updateGroup: GroupResponse;
   updateOrganization: OrganizationResponse;
   updateTicket: TicketResponse;
   updateUser: UserResponse;
@@ -1007,6 +1147,8 @@ export const OPERATIONS = {
     base: 'api',
     csrf: false,
   },
+  createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
+  createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
   createOrganization: { method: 'POST', path: '/organizations', base: 'api', csrf: true },
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
   createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
@@ -1014,6 +1156,13 @@ export const OPERATIONS = {
   createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
   deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
+  deleteGroup: { method: 'DELETE', path: '/groups/{id}', base: 'api', csrf: true },
+  deleteGroupMembership: {
+    method: 'DELETE',
+    path: '/group_memberships/{group_id}/{user_id}',
+    base: 'api',
+    csrf: true,
+  },
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
   downloadAttachment: {
     method: 'GET',
@@ -1024,6 +1173,7 @@ export const OPERATIONS = {
   eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true },
   exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
   getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
+  getGroup: { method: 'GET', path: '/groups/{id}', base: 'api', csrf: false },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
   getOrganization: { method: 'GET', path: '/organizations/{id}', base: 'api', csrf: false },
   getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
@@ -1036,6 +1186,8 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
+  listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
   listOrganizations: { method: 'GET', path: '/organizations', base: 'api', csrf: false },
   listSessions: { method: 'GET', path: '/users/me/sessions', base: 'api', csrf: false },
@@ -1056,6 +1208,7 @@ export const OPERATIONS = {
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
+  updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },
   updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
