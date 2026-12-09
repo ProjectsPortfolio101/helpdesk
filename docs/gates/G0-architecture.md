@@ -24,11 +24,31 @@ Copied from the end of each ADR when its PR merges.
 
 ### ADR 0002 to 0004 (ARCH-01a): tenancy and RLS, IDs and ticket numbering, file storage
 
-_Pending._
+Answered by Mohsin on 9 Dec 2026, ahead of signing:
+
+- [x] Ticket numbers: keep the per-workspace counter (gapless in practice) but promise only
+  "increasing per workspace", never "no gaps". No global counter (it would leak volumes).
+- [x] Search and tag filters under RLS: build a purpose-built search function in the database
+  (fixed `search_path`, tenant taken from `app.tenant_id`, never a parameter) so indexes are used.
+  Applies to TKT-08 (P1, PERF-07 under 500 ms) and KB-05 (#83). Never weaken RLS for speed.
+- [x] Storage: one private bucket, tenant-prefixed keys (ADR 0004).
+- [x] Unattached uploads are kept 24 hours, then removed by the retention worker.
+- [x] Role names `helpdesk_api` and `helpdesk_worker` are final.
+- [ ] Hand-written SQL migrations with a Drizzle columns-only mirror: Mohsin asked for the
+  condition (drift check and down-migration round trip in TEN-02, #14).
+- [x] Global `tenant` table readable without tenant context: replaced by a SECURITY DEFINER host
+  lookup in TEN-01 (#13), per the ARCH-01a security review.
+- [x] Commit `7d35856` (partly written through shell commands) is kept; three reviews checked it.
 
 ### ADR 0005 (ARCH-02c): sign-in approach
 
-_Pending._
+Answered by Mohsin on 9 Dec 2026 (PR #150 merged):
+
+- [x] SEC-03 allows any approved 256-bit AEAD from a maintained library (AES-256-GCM or
+  XChaCha20-Poly1305). PRD wording to update in Claude Docs (Mohsin).
+- [x] One login per person per workspace (no shared identity across workspaces).
+- [x] We own the three glue pieces (tenant-scoped adapter, session-token hashing, link only from
+  a signed-in session).
 
 ### ARCH-01b: event log, outbox and audit
 
@@ -68,6 +88,11 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
   endpoints, uploads through the api, after G0); PRIV-03 banner moved to TEN-01.
 - 9 Dec 2026: IAM-05 tests against the contract's named public list; ARCH-02a's list extended.
 - 9 Dec 2026: TEN-02 reuses ARCH-01a's three database-level scenarios; size L to M.
+- 9 Dec 2026: P0 budget option A chosen ($180, Fable cap $90); Mohsin applies it in a meta PR.
+- 9 Dec 2026: the sub-agent merge guard is narrowed to command position (Mohsin, meta PR), after
+  it blocked two review comments that only mentioned the merge script.
+- 9 Dec 2026: ARCH-01a and ARCH-02c review follow-ups recorded on #13, #14, #19, #20, #21, #22,
+  #25, #96, #113, #117 and #141.
 
 ## Cuts
 
@@ -75,12 +100,15 @@ None. P0 has nothing in the PRD cut order.
 
 ## Budget used
 
-_From the Grafana "Build spend" dashboard at signing time._ P0 budget $90, Fable cap $60.
+_From the Grafana "Build spend" dashboard at signing time._ P0 budget $180, Fable cap $90 (option A, pending Mohsin's meta PR).
 
 ## Open risks
 
-1. Architect model access (Fable 5.2 now needs usage credits): ARCH-01a and ARCH-02c are paused,
-   and both are on the critical path to this gate.
+1. Architect runs overrunning their step limit (twice in step 1). Mitigation: one deliverable per
+   run, Node 26 for every agent, commit after each step.
 2. Better Auth may not meet per-tenant customer accounts cleanly; the fallback in ADR 0001 costs
    more build time in IAM stories.
 3. The local stack must fit in 8 GB of Docker memory on the Mac mini alongside Ollama.
+4. On managed Postgres (G4) migration 0001 stops if an app role holds a grant the migrator cannot
+   revoke. Runbook note needed (docs-writer); never grant roles to `helpdesk_api` or
+   `helpdesk_worker`.
