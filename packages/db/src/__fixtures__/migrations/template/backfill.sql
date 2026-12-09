@@ -9,16 +9,18 @@
 -- transaction (migrate()): every tenant's rows change, or none do. Fires ticket_set_updated_at,
 -- so updated_at moves on the changed rows.
 
--- Fail fast instead of queueing the app's traffic behind this migration's locks.
-SET LOCAL lock_timeout = '5s';
--- Guard: from here to the commit, a statement that forced RLS would filter raises 42501 instead
--- of silently changing no rows. It catches a tenant table left out of the list below.
+-- Guard, the first statement of every migration from 0015: from here to the commit, a statement
+-- that forced RLS would filter raises 42501 instead of silently changing no rows. It gives no
+-- access; it catches a tenant table left out of the list below.
 SET LOCAL row_security = off;
 
+-- Fail fast instead of queueing the app's traffic behind this migration's locks.
+SET LOCAL lock_timeout = '5s';
+
 -- Why NO FORCE: the migrator owns ticket but is not a superuser. With FORCE on and no
--- app.tenant_id, the UPDATE would see no row and change nothing, without an error. NO FORCE
--- exempts only the owner, takes an ACCESS EXCLUSIVE lock held until commit, and is undone below in
--- this same transaction, so no committed state and no other session ever sees it off.
+-- app.tenant_id, the UPDATE would see no row and change nothing. NO FORCE exempts only the owner,
+-- takes an ACCESS EXCLUSIVE lock held until commit, and is undone below in this same transaction,
+-- so no committed state and no other session ever sees it off.
 -- With FORCE off the policy's WITH CHECK does not apply either: never change tenant_id here.
 ALTER TABLE ticket NO FORCE ROW LEVEL SECURITY;
 

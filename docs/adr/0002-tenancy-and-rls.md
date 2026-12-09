@@ -66,9 +66,9 @@ Rules every later story follows literally:
 5. **Migrations are hand-written SQL** in `packages/db/migrations/NNNN_<slug>.sql`, each with a
    `.down.sql`, applied by `migrate()` (advisory lock, one transaction each, checksum so a merged
    file is never edited). The Drizzle files in `src/schema/<area>.ts` are a typed mirror with
-   columns only; isolation never depends on the ORM. drizzle-kit is not used. From `0015` on, a
-   migration that reads existing tenant rows follows the template in section "Migrations under
-   forced RLS" below.
+   columns only; isolation never depends on the ORM. drizzle-kit is not used. From `0015` on,
+   every migration file starts with the guard line, and one that reads existing tenant rows uses
+   the block: see section "Migrations under forced RLS" below.
 
 **Tenant-owned tables** (`TENANT_TABLES`, 38): `tenant_settings`; `organization`,
 `organization_domain`, `user`, `group`, `group_membership`; `ticket_counter`, `ticket`, `comment`,
@@ -109,7 +109,7 @@ the API may select and insert, the worker may select, nobody may update or delet
   it, which catches a wrong column name but not every type. See follow-ups in the PR.
 - G4: nothing blocks the move. Managed Postgres has no superuser; the migrator needs only
   `CREATEROLE` and ownership, and `pg_trgm` is a trusted extension. Because that migrator is
-  subject to forced RLS, data-changing migrations follow "Migrations under forced RLS" below.
+  subject to forced RLS, migrations follow "Migrations under forced RLS" below.
 
 ## How it is tested (fitness checks)
 
@@ -146,88 +146,149 @@ separation; or a Postgres upgrade changes how policies are printed (the lint the
 
 **Context.** Forced RLS applies to the table owner too. The migrator owns every table, is not a
 superuser on managed Postgres, and sets no `app.tenant_id`. So inside a migration the policy
-matches no row, and two things fail **silently** (found in ARCH-01b, security finding A on #158):
+matches no row, and every statement that reads tenant rows through a query is filtered
+**silently** (found in ARCH-01b, security finding A on #158):
 
-- `ADD ... FOREIGN KEY` and `VALIDATE CONSTRAINT`: Postgres checks existing rows with one query that
-  RLS filters to nothing, so orphans are accepted and the key is marked valid.
-- `UPDATE`, `DELETE` and `INSERT ... SELECT` (also in a `DO` block or a function the migration
-  calls) see no rows and change nothing. A backfill that should encrypt secrets or blank stored IP
-  addresses would skip every row.
+- `ADD ... FOREIGN KEY` (also an inline `REFERENCES`) and `VALIDATE CONSTRAINT`: Postgres checks
+  existing rows with one query that RLS filters to nothing, so orphans are accepted and the key is
+  marked valid. (The Postgres manual says key checks always bypass row security. That holds for
+  the per-row checks and cascades, not for this one-off check when the owner is under FORCE; the
+  control test proves it.)
+- `UPDATE`, `DELETE`, `INSERT ... SELECT`, `CREATE TABLE ... AS SELECT` and a plain `SELECT` see no
+  rows and change nothing. The same is true after `WITH`, in a `DO` block, in a function the
+  migration calls, and in a trigger that fires on a changed row (`ticket_event_assign_seq()` reads
+  `ticket`). A backfill that should encrypt secrets or blank stored IP addresses would skip every row.
 
 Not affected, because Postgres reads the table directly: `CHECK`, `SET NOT NULL`, index builds,
-`TRUNCATE`. Tests did not see it because the container's superuser bypasses RLS.
+column type changes, `TRUNCATE`, and the per-row key checks and cascades. `INSERT ... VALUES` fails
+loudly. Tests did not see the gap because the container's superuser bypasses RLS.
 
 **Options.**
 
 1. **A superuser migrator.** Rejected: managed Postgres has none, and tests would again not match G4.
-2. **A migrator with `BYPASSRLS`.** Rejected: reverses rule 3 ("no role with `BYPASSRLS` exists"),
-   not every host grants it, and it lifts RLS for every statement of every migration for good,
-   instead of for the named tables of one transaction.
+2. **A migrator with `BYPASSRLS`.** The simplest: no template and no table locks. Rejected: it
+   reverses rule 3 ("no role with `BYPASSRLS` exists"); it is permanent and silent (every statement
+   of every migration, and anyone holding that login, reads and writes across tenants, with
+   `WITH CHECK` off for good); and it is not portable (only a superuser, or since Postgres 16 a
+   role that has `BYPASSRLS` itself, can hand it out, so it depends on the host).
 3. **Set `app.tenant_id` and loop over tenants inside the migration.** Rejected: works for a
    backfill but not for a key check (with one tenant set, the check still misses the others'
    orphans), and it needs `DO` blocks the lint cannot read.
-4. **Lift FORCE for the owner on the named tables, inside the migration's transaction.** Chosen.
+4. **Leave tenant tables unforced, or add a policy that admits the migrator.** Rejected: FORCE is
+   what makes anything running as the owner fail closed (a function owned by the migrator, an app
+   started with the migrator's login by mistake), and `lintRls()` requires it.
+5. **Lift FORCE for the owner on the named tables, inside the migration's transaction, behind a
+   guard that turns a filtered statement into an error.** Chosen.
 
-**Decision.** From migration `0015` on, every statement above on a tenant table that the same file
-does not create uses the block in `docs/architecture/templates/migration.md`: `SET LOCAL
-lock_timeout = '5s'`; `SET LOCAL row_security = off` (the guard); `ALTER TABLE <t> NO FORCE ROW
-LEVEL SECURITY` on every tenant table the statement reads or changes (both sides of a key, parents
-first); the statement; `ALTER TABLE <t> FORCE ROW LEVEL SECURITY` on each; a comment saying why.
+**Decision.** From migration `0015` on, two rules, both written out in
+`docs/architecture/templates/migration.md`:
+
+1. **The guard, in every file.** The first statement of every up and down file is
+   `SET LOCAL row_security = off`. It bypasses nothing: until the commit, Postgres raises `42501`
+   ("query would be affected by row-level security policy") for any statement a policy would
+   filter, instead of returning no rows. It is in every file, not only in files with a block,
+   because the statements the lint cannot see (`DO`, functions, triggers) are the ones whose author
+   gets no reminder to add it.
+2. **The block, around each statement that reads tenant rows.** For each statement in "Context" on
+   a tenant table that the same file does not create: `SET LOCAL lock_timeout = '5s'`;
+   `ALTER TABLE <t> NO FORCE ROW LEVEL SECURITY` on every tenant table the statement or its
+   triggers read or change (both sides of a key, in the order of `TENANT_TABLES`); the statement;
+   `ALTER TABLE <t> FORCE ROW LEVEL SECURITY` on each; a comment saying why.
+
 While FORCE is off, `WITH CHECK` does not bind the migrator, so a migration never changes
-`tenant_id`. Migrations `0001` to `0014` are exempt: they ran only on empty or demo data, `migrate()`
-checksums forbid editing them, and `0013`'s `VALIDATE` ran on an empty table.
+`tenant_id`. The block also reaches `ticket_event` and `audit_event`: their append-only grants
+(ADR 0006, 0007) bind the app roles, not the owner, so a migration that changes their rows says
+why in its header. Migrations `0001` to `0014` are exempt from both rules: they ran only on empty
+or demo data, `migrate()` checksums forbid editing them, `0013`'s `VALIDATE` ran on an empty table,
+and `0004` and `0013` would fail under the guard.
 
 **Why it is safe.**
 
 - FORCE concerns only the owner. The app roles are filtered whether FORCE is on or off, so NO
   FORCE gives them nothing. The owner could always lift FORCE; the block makes that visible,
   scoped to named tables, linted and reviewed.
-- `ALTER TABLE ... NO FORCE` takes an ACCESS EXCLUSIVE lock held until commit (checked on 18.7), and
-  FORCE is back on before commit, so no other session and no committed state ever sees it off.
-  A failure rolls back everything, FORCE included.
-- The guard turns a forgotten table into error `42501` ("query would be affected by row-level
-  security policy") instead of a silent no-op, also inside `DO` blocks (checked on 18.7). Both
-  sides of a key are listed because, without the guard, lifting only the child makes every row
-  look like an orphan, and lifting only the parent accepts orphans again; with it, both raise `42501`.
+- `ALTER TABLE ... NO FORCE` takes an ACCESS EXCLUSIVE lock held until commit, and FORCE is back
+  on before commit, so no other session and no committed state ever sees it off. A failure rolls
+  back everything, FORCE included.
+- The guard can only add errors. `row_security = off` grants no access (it is what `pg_dump`
+  uses), `SET LOCAL` ends with the transaction whether it commits or fails, and it works behind a
+  transaction-mode pooler. A tenant table left out of the block raises `42501` naming it. For a
+  key both sides are needed: with only one lifted the check raises `42501` naming the other.
+  Without the guard, lifting only the parent accepts orphans again, which is why the guard is a
+  rule and not advice.
 
 **The cost: the lock.** ACCESS EXCLUSIVE blocks the app's reads and writes on every listed table
 until the migration commits. At MVP size (2 to 25 agents, demo data until G4) that is seconds or
 less. On a large table at G4 it is downtime for those tables for as long as the scan or the update
-runs, and it removes the benefit of splitting `NOT VALID` from `VALIDATE`. `lock_timeout` makes the
-migration fail fast rather than queue all traffic behind it. Online changes are out of scope; the
-path when needed is a worker job that loops over tenants with `withTenant` in small batches (no
-block needed, RLS applies normally), plus the schema change in a migration.
+runs, and it removes the benefit of splitting `NOT VALID` from `VALIDATE`. `lock_timeout` bounds
+the wait to get the lock, so a migration fails fast (error `55P03`, rolled back, safe to run
+again) rather than queue all traffic behind it; it does not bound how long the lock is then held.
+Online changes are out of scope; the path when needed is a worker job that loops over tenants
+with `withTenant` in small batches (no block needed, RLS applies normally), plus the schema change
+in a migration.
 
-**Cost of changing later:** cheap. It is a rule for new files, a lint and a template.
+**Cost of changing later:** cheap. It is a rule for new files, a lint and a template. Moving to
+option 2 later only deletes lines.
 
 **How it is tested (fitness checks).**
 
-- `migrations-forced-rls.integration.test.ts` runs every migration as a role created `NOSUPERUSER
-  NOBYPASSRLS` that owns every table. Controls prove the gap (a key without the block accepts an
-  orphan; an `UPDATE` changes 0 rows). The two worked examples in
+- `migrations-forced-rls.integration.test.ts` runs every migration, and every down, as a role
+  created `NOSUPERUSER NOBYPASSRLS` that owns every table. Controls prove the gap (a key without
+  the block accepts an orphan; an `UPDATE` changes 0 rows). The two worked examples in
   `packages/db/src/__fixtures__/migrations/template/` must fail with `23503` on an orphan, change
   tenant A's and tenant B's rows, and leave `lintRls()` empty after apply, roll back, apply.
+  Because the guard raises when a statement is planned, not when it finds rows, this run also
+  fails on any later migration that reads a tenant table outside a block, on an empty database.
 - `lintMigrations()` (`pnpm --filter @helpdesk/db lint:migrations`, in `pnpm verify` and CI) reads
-  every file numbered `0015` or later, up and down, and reports file and table for: a statement in
-  the "Context" list on an existing tenant table without `NO FORCE` before it and `FORCE` after it,
-  and any `NO FORCE` without a later `FORCE` on the same table.
-- At run time, the guard line.
+  every file numbered `0015` or later, up and down, with comments, string literals and
+  dollar-quoted bodies removed. It reports the file and the table for: a first statement that is
+  not the guard, a later statement that names `row_security`, or a `BEGIN`, `COMMIT` or `ROLLBACK`
+  (table `*`); a statement in the "Context" list that names an existing tenant table while the
+  latest switch for that table earlier in the file is not `NO FORCE`; and a table whose last
+  switch in the file is `NO FORCE`. It reads text, so it is an early warning: it cannot see into
+  `DO` blocks, functions or triggers. The guard can.
+- **Checked by hand** (throwaway container, Postgres 18.7, owner without superuser, 9 Dec 2026,
+  removed afterwards): `NO FORCE` holds `AccessExclusiveLock`; under the guard a forced table
+  raises `42501` even when empty, for `UPDATE`, `WITH ... UPDATE`, a `DELETE` inside `WITH`,
+  `CREATE TABLE AS`, `SELECT`, a `DO` block and a trigger that reads a second table, and each of
+  these is silent without it; a key raises `42501` with neither or one side lifted and `23503`
+  with both; per-row key checks and cascades work across a forced table; `CHECK`, `SET NOT NULL`,
+  `CREATE INDEX`, a type change, `CREATE VIEW` and `CREATE POLICY` are untouched by the guard; a
+  `LANGUAGE sql` function over a forced table cannot be created under it (`plpgsql` can); run
+  outside a transaction, `SET LOCAL` only warns, and a failure after `NO FORCE` leaves the table
+  unforced.
 
 **Revisit when** a migration must change a table too large to lock for a few seconds, Postgres
 changes how owners and FORCE interact (the controls fail), or we move to a host that forbids
 `ALTER TABLE ... NO FORCE` for the owner (none known).
 
-**Follow-ups.** `migrate()` could set `row_security = off` itself for files from `0015`, so the
-guard does not depend on the author (it cannot apply to `0001` to `0014`: `0004` creates a
-`LANGUAGE sql` function over `ticket_counter` and `0013` validates a key, and both fail under it).
-`migrate(url, dir?)` would let tests apply fixtures without mocking `node:fs/promises`. TEN-02's down
-runner must run each down as one transaction and handle `Reversible: no`.
+**Follow-ups** (for the orchestrator; none is in this story).
+
+- TEN-02's down runner runs each down file as one transaction, stops at the first error, runs
+  `lintRls()` afterwards and handles `Reversible: no`. Until it exists a down is run by hand as in
+  the template.
+- The db test fixture should migrate as a non-superuser owner by default, so every integration
+  test runs in the G4 shape, not this one file (question 8).
+- G4 runbook: the migrator is a dedicated role, `NOSUPERUSER NOBYPASSRLS CREATEROLE`, that owns
+  the database; never the host's built-in admin login, which on some hosts (Neon, for example)
+  carries `BYPASSRLS`. Take a backup before any down labelled `destructive`.
+- `migrate(url, dir?)` would let tests apply fixtures without mocking `node:fs/promises`.
+- ADR 0006 section 4 still says "follow-up for ADR 0002"; it needs a pointer to this section.
 
 ### Questions Mohsin checks at G0 (ARCH-01c)
 
-6. Do you accept that a migration changing existing data locks those tables for the app until it
-   commits, and that very large changes become worker jobs instead (online migrations out of scope)?
-7. Do you agree to keep "no role with `BYPASSRLS`" and lift FORCE per migration instead?
-8. Should `migrate()` enforce the guard itself from `0015` on (recommended: a small backend-dev
-   story), rather than relying on the template line?
-9. Is a 5-second `lock_timeout` right, accepting that a busy moment makes the deploy retry?
+6. **The lock.** A migration that changes or checks existing rows stops the app reading and
+   writing those tables until it finishes: under a second today, longer as tables grow. It gives
+   up after 5 seconds if it cannot get the tables (the deploy is then run again), and a change too
+   big for this becomes a background job instead. Do you accept that? Recommended: yes; the number
+   is cheap to change.
+7. **No bypass login.** The simpler design gives the migration login a permanent right to skip
+   tenant isolation: no template and no lock. We keep "no login skips isolation" and lift the
+   protection per migration, per named table, with a guard. The price is the lock in question 6,
+   one extra line in every migration, and at G4 a dedicated migration login instead of the host's
+   admin login. Do you agree? Recommended: yes; switching to the bypass later is cheap, the other
+   direction is not, because by then nobody has checked what the bypass let through.
+8. **Tests in the production shape.** Today one test file runs migrations as a login that is not
+   a superuser; the rest use the container's superuser, which hides this kind of bug. Do you want
+   a small test-engineer story that makes it the default for every database test? Recommended:
+   yes, before the first P1 migration.

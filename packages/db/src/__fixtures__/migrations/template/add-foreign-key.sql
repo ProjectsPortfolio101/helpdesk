@@ -8,18 +8,20 @@
 -- against "user" before it marks the key valid, and a row whose owner is missing fails the
 -- migration with 23503. The whole file is one transaction (migrate()), so a failure rolls it all back.
 
+-- Guard, the first statement of every migration from 0015: from here to the commit, a statement
+-- that forced RLS would filter raises 42501 instead of silently seeing no rows. It gives no
+-- access; it catches a tenant table left out of the list below.
+SET LOCAL row_security = off;
+
 -- Fail fast instead of queueing the app's traffic behind this migration's locks.
 SET LOCAL lock_timeout = '5s';
--- Guard: from here to the commit, a statement that forced RLS would filter raises 42501 instead
--- of silently seeing no rows. It catches a tenant table left out of the list below.
-SET LOCAL row_security = off;
 
 -- Why NO FORCE: the migrator owns these tables but is not a superuser. With FORCE on and no
 -- app.tenant_id, the key check would see no row on either side and accept orphans. NO FORCE
 -- exempts only the owner, takes an ACCESS EXCLUSIVE lock held until commit, and is undone below in
 -- this same transaction, so no committed state and no other session ever sees it off.
--- Both sides of the key, parents first (the order of TENANT_TABLES): with only view lifted, every
--- view row would look like an orphan.
+-- Both sides of the key, parents first (the order of TENANT_TABLES): with only one side lifted the
+-- guard stops the migration with 42501.
 ALTER TABLE "user" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE view NO FORCE ROW LEVEL SECURITY;
 
