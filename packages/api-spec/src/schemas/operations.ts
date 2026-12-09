@@ -6,6 +6,7 @@ import { authOperations } from './auth.schema.ts';
 import { commentOperations } from './comments.schema.ts';
 import { healthOperations } from './health.schema.ts';
 import { identityOperations } from './identities.schema.ts';
+import { organizationOperations } from './organizations.schema.ts';
 import { searchOperations } from './search.schema.ts';
 import { sessionOperations } from './sessions.schema.ts';
 import { ticketEventOperations } from './ticket-events.schema.ts';
@@ -24,6 +25,7 @@ export const operations = [
   ...userOperations,
   ...identityOperations,
   ...sessionOperations,
+  ...organizationOperations,
 ] as const;
 
 /** Any one operation of the contract. */

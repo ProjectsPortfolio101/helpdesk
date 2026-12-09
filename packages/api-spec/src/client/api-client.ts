@@ -89,6 +89,14 @@ export type CommentResponse = {
   comment: Comment;
 };
 
+export type CreateOrganizationRequest = {
+  name: string;
+  tier?: string;
+  tags?: Array<string>;
+  notes?: string;
+  domains?: Array<string>;
+};
+
 export type CreateTicketRequest = {
   subject: string;
   /** An existing user; or send requester instead */
@@ -171,6 +179,28 @@ export type LinkIdentityResponse = {
 export type MarkTicketDuplicateRequest = {
   /** The ticket UUID or its number, for example 101 */
   original_id: string;
+};
+
+export type Organization = {
+  id: string;
+  name: string;
+  /** Seeded with Standard, Premium and Enterprise */
+  tier: string | null;
+  tags: Array<string>;
+  notes: string | null;
+  domains: Array<string>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type OrganizationListResponse = {
+  organizations: Array<Organization>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type OrganizationResponse = {
+  organization: Organization;
 };
 
 export type OrganizationSearchResult = {
@@ -378,6 +408,14 @@ export type TicketSearchResult = {
   status: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 };
 
+export type UpdateOrganizationRequest = {
+  name?: string;
+  tier?: string | null;
+  tags?: Array<string>;
+  notes?: string | null;
+  domains?: Array<string>;
+};
+
 export type UpdateTicketRequest = {
   subject?: string;
   status?: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
@@ -489,23 +527,27 @@ export type OperationId =
   | 'acceptInvitation'
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
+  | 'createOrganization'
   | 'createTicket'
   | 'createTicketComment'
   | 'createUpload'
   | 'createUser'
   | 'createWorkspace'
   | 'deactivateUser'
+  | 'deleteOrganization'
   | 'downloadAttachment'
   | 'eraseUser'
   | 'exportUser'
   | 'getCurrentUser'
   | 'getHealth'
+  | 'getOrganization'
   | 'getReadiness'
   | 'getSession'
   | 'getTicket'
   | 'getUser'
   | 'linkIdentity'
   | 'listIdentities'
+  | 'listOrganizations'
   | 'listSessions'
   | 'listTicketComments'
   | 'listTicketEvents'
@@ -519,6 +561,7 @@ export type OperationId =
   | 'signOut'
   | 'signUp'
   | 'unlinkIdentity'
+  | 'updateOrganization'
   | 'updateTicket'
   | 'updateUser'
   | 'verifySignInTwoFactor';
@@ -548,6 +591,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PasswordResetConfirmRequest;
+  };
+  /** Create an organisation */
+  createOrganization: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateOrganizationRequest;
   };
   /** Create a ticket */
   createTicket: {
@@ -603,6 +654,16 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Delete an organisation */
+  deleteOrganization: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Get a download link for an attachment */
   downloadAttachment: {
     params: {
@@ -639,6 +700,12 @@ export interface OperationInputs {
   };
   /** Liveness */
   getHealth: Record<never, never>;
+  /** Get an organisation */
+  getOrganization: {
+    params: {
+      id: string | number;
+    };
+  };
   /** Readiness */
   getReadiness: Record<never, never>;
   /** Get the signed-in user */
@@ -682,6 +749,17 @@ export interface OperationInputs {
       'page[size]'?: number;
       /** Opaque cursor from meta.after_cursor of the previous page */
       'page[after]'?: string;
+    };
+  };
+  /** List organisations */
+  listOrganizations: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      /** Name or domain words */
+      query?: string;
     };
   };
   /** List my active sessions */
@@ -828,6 +906,17 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Update an organisation */
+  updateOrganization: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateOrganizationRequest;
+  };
   /** Update a ticket */
   updateTicket: {
     params: {
@@ -868,23 +957,27 @@ export interface OperationOutputs {
   acceptInvitation: SessionResponse;
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
+  createOrganization: OrganizationResponse;
   createTicket: TicketResponse;
   createTicketComment: CommentResponse;
   createUpload: UploadResponse;
   createUser: UserResponse;
   createWorkspace: WorkspaceResponse;
   deactivateUser: undefined;
+  deleteOrganization: undefined;
   downloadAttachment: AttachmentDownloadResponse;
   eraseUser: undefined;
   exportUser: undefined;
   getCurrentUser: UserResponse;
   getHealth: HealthResponse;
+  getOrganization: OrganizationResponse;
   getReadiness: HealthResponse;
   getSession: SessionResponse;
   getTicket: TicketResponse;
   getUser: UserResponse;
   linkIdentity: LinkIdentityResponse;
   listIdentities: IdentityListResponse;
+  listOrganizations: OrganizationListResponse;
   listSessions: UserSessionListResponse;
   listTicketComments: CommentListResponse;
   listTicketEvents: TicketEventListResponse;
@@ -898,6 +991,7 @@ export interface OperationOutputs {
   signOut: undefined;
   signUp: undefined;
   unlinkIdentity: undefined;
+  updateOrganization: OrganizationResponse;
   updateTicket: TicketResponse;
   updateUser: UserResponse;
   verifySignInTwoFactor: SessionResponse;
@@ -913,12 +1007,14 @@ export const OPERATIONS = {
     base: 'api',
     csrf: false,
   },
+  createOrganization: { method: 'POST', path: '/organizations', base: 'api', csrf: true },
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
   createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
   createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
   createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
   deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
+  deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
   downloadAttachment: {
     method: 'GET',
     path: '/attachments/{id}/download',
@@ -929,6 +1025,7 @@ export const OPERATIONS = {
   exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
   getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
+  getOrganization: { method: 'GET', path: '/organizations/{id}', base: 'api', csrf: false },
   getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
@@ -940,6 +1037,7 @@ export const OPERATIONS = {
     csrf: true,
   },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
+  listOrganizations: { method: 'GET', path: '/organizations', base: 'api', csrf: false },
   listSessions: { method: 'GET', path: '/users/me/sessions', base: 'api', csrf: false },
   listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
   listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
@@ -958,6 +1056,7 @@ export const OPERATIONS = {
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
+  updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
   verifySignInTwoFactor: {
