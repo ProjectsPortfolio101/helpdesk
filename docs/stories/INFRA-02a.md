@@ -108,7 +108,7 @@ Scenario: Backups can be restored
 **Depends on:** INFRA-01 (#9), merged.
 **Open questions:** none blocking. If Claude Code's exporter has no per-agent label, the PR says so and the dashboard shows spend by model only (see Definitions).
 **Docs impact:** `docs/ops/` setup steps (docs-writer)
-**Test mapping:** filled on the story branch in `docs/stories/INFRA-02a.md`
+**Test mapping:** One command starts the infrastructure: `tests/infra/INFRA-02a.static.test.mjs` (image, health check, port rules; `pnpm verify`) and `tests/infra/INFRA-02a.stack.test.mjs` (180 s health; `pnpm test:stack`). Object storage is S3-compatible: `INFRA-02a.stack.test.mjs` (multipart and expiry) plus the S3 variables in `INFRA-02a.static.test.mjs`. Build spend is visible: `INFRA-02a.static.test.mjs` (dashboard) and `INFRA-02a.stack.test.mjs` (budget-gate query). Backups can be restored: `INFRA-02a.stack.test.mjs`.
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
