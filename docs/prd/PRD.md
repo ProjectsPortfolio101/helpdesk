@@ -4257,10 +4257,11 @@ Phase P4. Cut order applies: KB-04 (languages) is cut first, then KB-03 (version
 ```gherkin
 @KB-01 @api
 Scenario: Build the structure
+  Given the help centre has no categories
   When Marco creates category "Orders" with section "Returns"
-  Then both get a slug and a position he can change by dragging or with Move up and Move down buttons (NFR A11Y-06)
+  Then both get a slug and a position
 
-@KB-01 @ui
+@KB-01 @ui @security
 Scenario Outline: Section visibility
   Given section "Returns" has visibility <visibility>
   When <viewer> opens it
@@ -4274,79 +4275,105 @@ Scenario Outline: Section visibility
 
 @KB-01 @api
 Scenario: Delete a non-empty section
-  Given "Returns" contains articles
+  Given "Returns" contains 4 articles
   When Marco deletes it
-  Then he must move the articles to another section first
+  Then it is refused with "Move this section's articles first"
+  And the section and its articles remain
 
-@KB-01 @ui
+@KB-01 @api
 Scenario Outline: Invalid structure changes
+  Given section "Returns" exists
   When Marco <action>
-  Then he sees "<message>" and nothing is saved
+  Then it is refused with "<message>"
+  And nothing is saved
   Examples:
     | action                                          | message                       |
     | creates a category with a blank name            | Enter a name                  |
     | gives a section the slug of an existing section | This address is already used  |
 
 @KB-01 @api @security
-Scenario: Agents cannot change the structure
+Scenario Outline: Agents cannot change the structure
   Given I am signed in as an agent with kb.edit
-  When I try to create, move or delete a category or section
-  Then I receive 403
+  When I <action> a section
+  Then I receive 403 and nothing changes
+  Examples:
+    | action |
+    | create |
+    | move   |
+    | delete |
 
 @KB-01 @ui @security
 Scenario: Help centres are separate per workspace
   Given workspace B has a public section "Returns"
   When a visitor opens workspace A's help centre
-  Then workspace B's section is not shown and its URL returns not found
+  Then workspace B's section is not shown
+  And its address under workspace A's help centre returns not found
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Reordering | Positions change by dragging or with Move up and Move down buttons (A11Y-06; checked by: Playwright test) |
 
 #### KB-02 Write and publish an article
 
 **As** Aisha, an agent with kb.edit, **I want** to draft an article and publish it when ready, **so that** customers can solve common problems themselves. Phase P4 · Size M · Depends on: KB-01, TKT-04 · NFR: SEC-06
 
 ```gherkin
-@KB-02 @ui
+@KB-02 @api
 Scenario: Save a draft
-  When Aisha writes an article in markdown and saves
-  Then a draft revision is stored and the public help centre does not show it
+  Given Aisha has kb.edit
+  When Aisha saves a new article in markdown
+  Then a draft revision is stored
+  And the public help centre does not show it
 
-@KB-02 @realtime
+@KB-02 @api
 Scenario: Publish
+  Given a draft article in section "Returns"
   When Aisha publishes the draft
-  Then that revision becomes live and the article appears in its section and in search
+  Then that revision becomes live
+  And the article appears in its section and in search
 
 @KB-02 @api
 Scenario: Images
-  When Aisha uploads an image to a draft
-  Then it goes through the attachment scan and is publicly served only after the article is published
+  Given a draft article
+  When Aisha uploads an image to it
+  Then the image goes through the attachment scan
+  And it is not publicly served until the article is published
 
-@KB-02 @api
+@KB-02 @api @security
 Scenario: Sanitised markdown
-  Given the body contains a script tag and an iframe from an unknown site
+  Given the body contains a script tag, an iframe from an unknown site and a YouTube embed
   When it renders
-  Then both are removed, while a YouTube or Vimeo embed is kept
+  Then the script tag and the unknown iframe are removed
+  And the YouTube embed is kept
 
 @KB-02 @api
 Scenario: Archive
-  When Aisha archives a published article
-  Then it disappears from the help centre and search and its URL returns 410
+  Given a published article
+  When Aisha archives it
+  Then it is gone from the help centre and search
+  And its address returns 410
 
 @KB-02 @api @security
 Scenario: Permission
   Given an agent without kb.edit
-  When they try to save an article
-  Then the API returns 403
+  When they save an article
+  Then they receive 403 and nothing is saved
 
 @KB-02 @api @security
 Scenario: Article from another workspace
-  When an editor in workspace A requests an article ID from workspace B
+  Given article 12 belongs to workspace B
+  When an editor in workspace A requests article 12
   Then they receive 404
 
 @KB-02 @ui @a11y
 Scenario: The editor is accessible
   Given Aisha uses only a keyboard and a screen reader
-  When she writes, previews and publishes an article
-  Then every control is reachable and labelled and the result is announced
+  When she writes and publishes an article
+  Then every control is reachable and labelled
+  And "Article published" is announced
 ```
 
 #### KB-03 See and restore earlier versions
@@ -4356,34 +4383,41 @@ Scenario: The editor is accessible
 ```gherkin
 @KB-03 @ui
 Scenario: History
-  When Aisha opens an article's History
+  Given an article with 7 revisions
+  When Aisha opens the article's history
   Then she sees every revision with author and time
 
 @KB-03 @ui
 Scenario: Compare
-  When she selects two revisions
+  Given an article with 7 revisions
+  When Aisha selects revisions 3 and 7
   Then she sees a side-by-side diff
 
 @KB-03 @api
 Scenario: Restore
-  When she restores revision 3 of 7
-  Then revision 8 is created with revision 3's content and the history is unchanged
+  Given an article with 7 revisions
+  When Aisha restores revision 3
+  Then revision 8 is created with revision 3's content
+  And revisions 1 to 7 are unchanged
 
 @KB-03 @api @security
 Scenario: Restoring needs kb.edit
   Given an agent without kb.edit
-  When they try to restore a revision
+  When they restore a revision
   Then they receive 403
 
 @KB-03 @api @security
 Scenario: Revisions from another workspace
-  When an editor in workspace A requests revision history for an article in workspace B
+  Given article 12 belongs to workspace B
+  When an editor in workspace A requests article 12's revision history
   Then they receive 404
 
-@KB-03 @realtime
+@KB-03 @api
 Scenario: Restoring the current revision
-  When Aisha restores the revision that is already live
-  Then she sees "This is already the current version" and no revision is created
+  Given revision 7 is live
+  When Aisha restores revision 7
+  Then it is refused with "This is already the current version"
+  And no revision is created
 ```
 
 #### KB-04 Publish help in several languages
@@ -4391,18 +4425,19 @@ Scenario: Restoring the current revision
 **As** Marco, an admin, **I want** human-written translations of each article per enabled language, **so that** customers outside the UK read help in their own language. Phase P4 · Size L (split KB-04a translation model and status, KB-04b locale routing and hreflang) · Depends on: KB-02, KB-06 · Cut order: 1
 
 ```gherkin
-@KB-04 @ui
+@KB-04a @api
 Scenario: Enable a language
+  Given the help centre has 20 English articles and no other language
   When Marco enables "fr"
-  Then each article shows a French translation status of missing, draft, published or outdated
+  Then each of the 20 articles has French translation status "missing"
 
-@KB-04 @api
+@KB-04a @api
 Scenario: Outdated translation
   Given the French translation is published
   When the English source is updated and published
   Then the French status becomes "outdated"
 
-@KB-04 @ui
+@KB-04b @ui
 Scenario Outline: Locale choice
   Given <signal>
   When a visitor opens an article
@@ -4414,28 +4449,38 @@ Scenario Outline: Locale choice
     | the browser sends Accept-Language es          | Spanish |
     | no signal                                     | English, the workspace default |
 
-@KB-04 @ui
+@KB-04b @ui
 Scenario: Missing translation
   Given the article has no Spanish translation
   When a Spanish visitor opens it
   Then the English version shows with a notice that it is not available in Spanish
 
-@KB-04 @ui
+@KB-04b @ui
 Scenario: hreflang
-  When a page with published translations renders
+  Given an article published in English and French
+  When its page renders
   Then it includes hreflang alternates for each published locale
 
-@KB-04 @api @security
+@KB-04a @api @security
 Scenario: Only admins enable languages
   Given I am signed in as an agent with kb.edit
-  When I try to enable a language
+  When I enable a language
   Then I receive 403
 
-@KB-04 @ui
+@KB-04a @api
 Scenario: An unsupported locale
+  Given French is enabled
   When Marco enables the locale "xx"
-  Then he sees "Choose a supported language" and nothing changes
+  Then it is refused with "Choose a supported language"
+  And nothing changes
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | KB-04a translation model and status (4 scenarios, @KB-04a); KB-04b locale routing and hreflang (3, @KB-04b) |
+| Translation statuses | missing, draft, published, outdated |
 
 **Out of scope:** machine translation; translated UI strings (UI is English only, i18n-ready).
 
