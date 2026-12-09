@@ -46,6 +46,8 @@ export const TENANT_TABLES: readonly string[] = [
   'kb_revision',
   'kb_translation',
   'kb_feedback',
+  // outbox (before integrations: webhook_delivery references outbox_event)
+  'outbox_event',
   // integrations
   'webhook',
   'webhook_delivery',

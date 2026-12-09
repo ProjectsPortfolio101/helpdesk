@@ -17,6 +17,7 @@ import {
   users,
 } from './schema/identity.ts';
 import { slackConnections, webhookDeliveries, webhooks } from './schema/integrations.ts';
+import { outboxEvents } from './schema/outbox.ts';
 import {
   kbArticles,
   kbCategories,
@@ -269,7 +270,14 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
       })
       .returning({ id: webhooks.id }),
   ).id;
-  await tx.insert(webhookDeliveries).values({ ...t, webhookId, eventId: await newId(tx) });
+  // The outbox event the delivery belongs to (ADR 0006): thin payload, ids only.
+  const eventId = one(
+    await tx
+      .insert(outboxEvents)
+      .values({ ...t, type: 'ticket.created', payload: { ticket_id: ticketId } })
+      .returning({ id: outboxEvents.id }),
+  ).id;
+  await tx.insert(webhookDeliveries).values({ ...t, webhookId, eventId });
   await tx.insert(slackConnections).values({ ...t, channel: '#support' });
 
   await tx.insert(emailDomains).values({ ...t, domain: 'example.com' });
