@@ -368,3 +368,49 @@ describe('@ARCH-01c The migration lint reads the whole FROM list and every DO bl
     expect(lintMigrations(lintDir('do-block-ok'))).toEqual([]);
   });
 });
+
+describe('@ARCH-01c The copy rule finds a tenant table anywhere and ignores reserved words (architect recheck, fix round 3)', () => {
+  // The tenant table is not the first FROM item, or the target is a schema-qualified non-tenant table.
+  test.each([
+    [
+      'CREATE TABLE AS after a subquery',
+      'copy-ctas-after-subquery',
+      '0015_ctas-after-subquery.sql',
+      'ticket',
+    ],
+    [
+      'SELECT INTO after a function',
+      'copy-select-into-after-function',
+      '0015_select-into-after-function.sql',
+      'ticket',
+    ],
+    [
+      'a materialized view over a bracketed join',
+      'copy-matview-bracketed-join',
+      '0015_matview-bracketed-join.sql',
+      'ticket',
+    ],
+    [
+      'an insert into a schema-qualified table',
+      'copy-insert-other-schema',
+      '0015_insert-other-schema.sql',
+      'ticket',
+    ],
+    ['a quoted "group" table', 'copy-quoted-group', '0015_quoted-group.sql', 'group'],
+  ] as const)('@ARCH-01c reports %s as a copy', (_what, directory, file, table) => {
+    const problems = lintMigrations(lintDir(directory));
+    const match = problems.find(
+      (p: Problem) =>
+        p.file.endsWith(file) && p.table === table && /copy|unprotected/i.test(p.problem),
+    );
+    expect(match, `no copy problem for ${table}: ${JSON.stringify(problems)}`).toBeDefined();
+  });
+
+  // Unquoted `group` and `user` are keywords (GROUP BY, USER, current_user), not the tenant tables.
+  test.each([
+    ['GROUP BY in a global-table update', 'global-write-group-by-ok'],
+    ['the user and current_user keywords in a global-table update', 'global-write-user-keyword-ok'],
+  ] as const)('@ARCH-01c does not report %s', (_what, directory) => {
+    expect(lintMigrations(lintDir(directory))).toEqual([]);
+  });
+});
