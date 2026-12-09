@@ -291,3 +291,31 @@ describe('@ARCH-01c The migration lint follows the spec: DISABLE needs ENABLE, a
     expect(match?.problem).toMatch(/copy|unprotected/i);
   });
 });
+
+// Fix round 1c (security finding M1). Rule: any statement that writes to a non-tenant table and
+// reads a tenant table is a copy, whatever its first word. Each fixture has its own directory.
+describe('@ARCH-01c The migration lint follows the spec: copies hidden behind another first word', () => {
+  const copies = [
+    ['a WITH-led INSERT', 'copy-cte-insert', '0015_copy-cte-insert.sql'],
+    [
+      'a DELETE ... RETURNING CTE feeding an INSERT',
+      'copy-cte-delete-returning',
+      '0015_copy-cte-delete-returning.sql',
+    ],
+    [
+      'an UPDATE of a global table FROM ticket',
+      'copy-update-global',
+      '0015_copy-update-global.sql',
+    ],
+    ['a MERGE into a global table USING ticket', 'copy-merge-global', '0015_copy-merge-global.sql'],
+  ] as const;
+
+  test.each(copies)('@ARCH-01c reports ticket as a copy for %s', (_what, directory, file) => {
+    const problems = lintMigrations(lintDir(directory));
+    const match = problems.find(
+      (p: Problem) =>
+        p.file.endsWith(file) && p.table === 'ticket' && /copy|unprotected/i.test(p.problem),
+    );
+    expect(match, `no copy problem for ticket: ${JSON.stringify(problems)}`).toBeDefined();
+  });
+});
