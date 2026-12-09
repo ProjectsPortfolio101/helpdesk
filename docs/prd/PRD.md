@@ -558,10 +558,6 @@ Scenario: Sign-in works with a keyboard and a screen reader
   And axe reports no serious or critical violations on the page
 ```
 
-**Rules:**
-
-- [ ] Agent sessions expire after 12 hours idle and customer sessions after 30 days (checked by: test with fake time).
-
 **Definitions and values:**
 
 | Term or number | Value |
@@ -569,6 +565,10 @@ Scenario: Sign-in works with a keyboard and a screen reader
 | Secure, HTTP-only session cookie | Secure, HttpOnly, SameSite=Lax, scoped to the workspace host |
 | Backoff | Attempt 6 waits 1 s, then doubling per failure up to 30 s, per account and per IP (proposed) |
 | Reset link lifetime | 60 minutes, single use |
+
+**Rules:**
+
+- [ ] Agent sessions expire after 12 hours idle and customer sessions after 30 days (checked by: test with fake time).
 
 #### IAM-02 Protect agent accounts with two-factor authentication
 
@@ -4956,12 +4956,6 @@ Scenario: Suggestions appear
   When Tom creates a ticket
   Then suggestions for intent, sentiment and priority are stored on the ticket within 10 seconds at p95
 
-@AI-04 @eval
-Scenario: Triage accuracy
-  Given the 50 evaluation tickets with expected intents
-  When suggestions are generated
-  Then at least 80% match the expected intent
-
 @AI-04 @api
 Scenario: Accept a suggestion
   Given the ticket has the intent suggestion "refund_request"
@@ -5011,6 +5005,7 @@ Scenario: Chips are accessible
 | --- | --- |
 | Suggestion time | 10 seconds at p95 from ticket creation, 20 tickets created per minute |
 | Seeded intents | 10 common intents, editable by admins |
+| Intent accuracy | at least 80% on the 50 evaluation tickets, checked by the AI-05 quality bars (@eval) |
 
 #### AI-05 Prove AI quality before release
 
@@ -5051,7 +5046,8 @@ Scenario Outline: Quality bars
 
 @AI-05 @unit @security
 Scenario: Evaluation data is synthetic
-  When the evaluation set is loaded
+  Given the evaluation set in evals/
+  When it is loaded
   Then every ticket uses @example.com addresses and +44 7700 900xxx numbers only
 ```
 
@@ -5626,7 +5622,7 @@ Scenario: A visitor token works for one workspace only
 | --- | --- |
 | Accessibility | covered by CHT-01 and CHT-02; this story adds no new UI |
 
-**Checkable rules:**
+**Rules:**
 
 - [ ] The tenant setup guide explains why the widget needs no consent banner (checked by: docs-writer review against this story).
 
