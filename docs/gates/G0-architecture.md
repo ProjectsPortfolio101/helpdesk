@@ -204,3 +204,9 @@ _From the Grafana "Build spend" dashboard at signing time._ P0 budget $180, Fabl
    sees no rows, so orphan rows pass and the key is marked valid. Harmless today (empty or demo
    data). Needs an ADR 0002 amendment and a migration-template rule before G4; story to be agreed
    with Mohsin.
+   Being closed by ARCH-01c (#162, PR #164).
+6. G4 runbook (from the ARCH-01c security review): a dedicated migrator role with no superuser and no
+   `BYPASSRLS`, never the host's admin login; no `pg_read_server_files`, `pg_write_server_files` or
+   `pg_execute_server_program`; a backup before any destructive down migration.
+7. The `tenant_id` match inside a migration's template block has no automated check; only review
+   (checklist in the migration template) catches a statement that mixes tenants (G0 question 7).
