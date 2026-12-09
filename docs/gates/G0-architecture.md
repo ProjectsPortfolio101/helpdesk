@@ -89,16 +89,17 @@ ADR 0007, audit log:
 
 ### ARCH-01c: migrations under forced RLS (ADR 0002 amendment, PR #164)
 
-From the ADR 0002 section "Migrations under forced RLS" (numbered 6 to 9 in the ADR). Draft; final
-after review.
+From the ADR 0002 section "Migrations under forced RLS" (questions 6 to 8 in the ADR), after the
+Fable design review (commit 748df8a).
 
-1. A migration that changes existing data locks those tables (reads and writes wait) until it
-   commits. Accept? Very large changes would become worker jobs; online changes are out of scope.
-2. Keep "no role with BYPASSRLS" and lift FORCE per migration (the template), rather than give the
-   migrator BYPASSRLS?
-3. Should `migrate()` itself turn on the `row_security = off` guard for migrations from 0015, so it
-   does not depend on the author? Recommended yes, as a small backend-dev story.
-4. Is a 5-second lock timeout right, accepting a deploy can fail at a busy moment and need a retry?
+1. The lock: a migration that changes or checks existing rows stops the app reading and writing
+   those tables until it finishes; it gives up after 5 seconds if it cannot get them, and a change
+   too big for this becomes a background job. Accept? Recommended: yes.
+2. No bypass login: keep "no login skips tenant isolation" and lift the protection per migration
+   and per table, at the price of the lock, one guard line in every migration and a dedicated
+   migration login at G4? Recommended: yes.
+3. Tests in the production shape: a small test-engineer story so every database test migrates as a
+   login that is not a superuser? Recommended: yes, before the first P1 migration.
 
 ### ARCH-02a: API contract
 
