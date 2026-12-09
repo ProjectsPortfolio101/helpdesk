@@ -25,12 +25,70 @@ export type Action = {
   body?: string;
 };
 
+export type Article = {
+  id: string;
+  section_id: string;
+  author_id: string | null;
+  status: 'draft' | 'published' | 'archived';
+  tags: Array<string>;
+  source_locale: string;
+  /** The version in the asked locale; null when it has none */
+  translation: ArticleTranslation | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ArticleFeedbackRequest = {
   helpful: boolean;
   /** The language that was read; the source locale if left out */
   locale?: string;
   /** Plain text, 1,000 characters at most; asked after a "No" */
   comment?: string;
+};
+
+export type ArticleListResponse = {
+  articles: Array<Article>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type ArticleResponse = {
+  article: Article;
+};
+
+export type ArticleRevision = {
+  id: string;
+  article_id: string;
+  locale: string;
+  title: string;
+  body_md: string;
+  author_id: string | null;
+  /** True for the revision that is live now */
+  published: boolean;
+  created_at: string;
+};
+
+export type ArticleRevisionListResponse = {
+  revisions: Array<ArticleRevision>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type ArticleTranslation = {
+  article_id: string;
+  locale: string;
+  title: string;
+  body_md: string;
+  /** Sanitised HTML rendered from body_md */
+  body_html: string;
+  status: 'missing' | 'draft' | 'published' | 'outdated';
+  /** The revision that is live; null if none */
+  published_revision_id: string | null;
+  updated_at: string;
+};
+
+export type ArticleTranslationResponse = {
+  translation: ArticleTranslation;
 };
 
 export type AttachmentDownload = {
@@ -205,6 +263,16 @@ export type Condition = {
 export type ConditionSet = {
   all: Array<Condition>;
   any?: Array<Condition>;
+};
+
+export type CreateArticleRequest = {
+  section_id: string;
+  title: string;
+  /** Markdown; sanitised on save */
+  body_md: string;
+  tags?: Array<string>;
+  /** The source language; the workspace default if left out */
+  locale?: string;
 };
 
 export type CreateAutomationRequest = {
@@ -595,6 +663,14 @@ export type ReplaceSlaPolicyRequest = {
   targets: Array<SlaTarget>;
 };
 
+export type SaveTranslationRequest = {
+  title: string;
+  /** Markdown; sanitised on save */
+  body_md: string;
+  /** True makes this revision live */
+  publish?: boolean;
+};
+
 export type Schedule = {
   /** An IANA timezone name, for example Europe/London */
   timezone: string;
@@ -922,6 +998,14 @@ export type TriggerResponse = {
   trigger: Trigger;
 };
 
+export type UpdateArticleRequest = {
+  /** Moves the article to another section */
+  section_id?: string;
+  tags?: Array<string>;
+  /** True archives it; false brings it back */
+  archived?: boolean;
+};
+
 export type UpdateAutomationRequest = {
   title?: string;
   active?: boolean;
@@ -1159,6 +1243,7 @@ export type OperationId =
   | 'createAutomation'
   | 'createGroup'
   | 'createGroupMembership'
+  | 'createHelpCenterArticle'
   | 'createHelpCenterCategory'
   | 'createHelpCenterSection'
   | 'createMacro'
@@ -1185,9 +1270,11 @@ export type OperationId =
   | 'endChatSession'
   | 'eraseUser'
   | 'exportUser'
+  | 'getArticleTranslation'
   | 'getCurrentUser'
   | 'getGroup'
   | 'getHealth'
+  | 'getHelpCenterArticle'
   | 'getHelpCenterCategory'
   | 'getHelpCenterSection'
   | 'getOrganization'
@@ -1200,10 +1287,12 @@ export type OperationId =
   | 'getUser'
   | 'getView'
   | 'linkIdentity'
+  | 'listArticleRevisions'
   | 'listAutomations'
   | 'listChatMessages'
   | 'listGroupMemberships'
   | 'listGroups'
+  | 'listHelpCenterArticles'
   | 'listHelpCenterCategories'
   | 'listHelpCenterSections'
   | 'listIdentities'
@@ -1226,8 +1315,10 @@ export type OperationId =
   | 'replaceSchedule'
   | 'replaceSlaPolicy'
   | 'requestPasswordReset'
+  | 'restoreArticleRevision'
   | 'restoreTicketField'
   | 'revokeSession'
+  | 'saveArticleTranslation'
   | 'search'
   | 'searchHelpCenter'
   | 'sendArticleFeedback'
@@ -1241,6 +1332,7 @@ export type OperationId =
   | 'unlinkIdentity'
   | 'updateAutomation'
   | 'updateGroup'
+  | 'updateHelpCenterArticle'
   | 'updateHelpCenterCategory'
   | 'updateHelpCenterSection'
   | 'updateMacro'
@@ -1325,6 +1417,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: CreateGroupMembershipRequest;
+  };
+  /** Create an article */
+  createHelpCenterArticle: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateArticleRequest;
   };
   /** Create a category */
   createHelpCenterCategory: {
@@ -1569,6 +1669,13 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Get one language of an article, including its draft */
+  getArticleTranslation: {
+    params: {
+      id: string | number;
+      locale: string | number;
+    };
+  };
   /** Get the signed-in user */
   getCurrentUser: {
     query?: {
@@ -1584,6 +1691,15 @@ export interface OperationInputs {
   };
   /** Liveness */
   getHealth: Record<never, never>;
+  /** Get an article */
+  getHelpCenterArticle: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      locale?: string;
+    };
+  };
   /** Get a category */
   getHelpCenterCategory: {
     params: {
@@ -1655,6 +1771,19 @@ export interface OperationInputs {
     };
     body: LinkIdentityRequest;
   };
+  /** List the revisions of an article */
+  listArticleRevisions: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      locale?: string;
+    };
+  };
   /** List automations */
   listAutomations: {
     query?: {
@@ -1696,6 +1825,19 @@ export interface OperationInputs {
       'page[size]'?: number;
       /** Opaque cursor from meta.after_cursor of the previous page */
       'page[after]'?: string;
+    };
+  };
+  /** List articles */
+  listHelpCenterArticles: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      section_id?: string;
+      status?: 'draft' | 'published' | 'archived';
+      /** The language of the returned translation */
+      locale?: string;
     };
   };
   /** List help centre categories */
@@ -1925,6 +2067,17 @@ export interface OperationInputs {
     };
     body: PasswordResetRequest;
   };
+  /** Restore an earlier revision */
+  restoreArticleRevision: {
+    params: {
+      id: string | number;
+      revision_id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Restore an archived custom field */
   restoreTicketField: {
     params: {
@@ -1944,6 +2097,18 @@ export interface OperationInputs {
       /** Client-chosen key; a retry with the same key and body returns the first result */
       'Idempotency-Key'?: string;
     };
+  };
+  /** Save or publish one language of an article */
+  saveArticleTranslation: {
+    params: {
+      id: string | number;
+      locale: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: SaveTranslationRequest;
   };
   /** Search tickets, customers and organisations */
   search: {
@@ -2075,6 +2240,17 @@ export interface OperationInputs {
     };
     body: UpdateGroupRequest;
   };
+  /** Update, move or archive an article */
+  updateHelpCenterArticle: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateArticleRequest;
+  };
   /** Update or move a category */
   updateHelpCenterCategory: {
     params: {
@@ -2198,6 +2374,7 @@ export interface OperationOutputs {
   createAutomation: AutomationResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
+  createHelpCenterArticle: ArticleResponse;
   createHelpCenterCategory: CategoryResponse;
   createHelpCenterSection: SectionResponse;
   createMacro: MacroResponse;
@@ -2224,9 +2401,11 @@ export interface OperationOutputs {
   endChatSession: ChatSessionResponse;
   eraseUser: undefined;
   exportUser: undefined;
+  getArticleTranslation: ArticleTranslationResponse;
   getCurrentUser: UserResponse;
   getGroup: GroupResponse;
   getHealth: HealthResponse;
+  getHelpCenterArticle: ArticleResponse;
   getHelpCenterCategory: CategoryResponse;
   getHelpCenterSection: SectionResponse;
   getOrganization: OrganizationResponse;
@@ -2239,10 +2418,12 @@ export interface OperationOutputs {
   getUser: UserResponse;
   getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
+  listArticleRevisions: ArticleRevisionListResponse;
   listAutomations: AutomationListResponse;
   listChatMessages: ChatMessageListResponse;
   listGroupMemberships: GroupMembershipListResponse;
   listGroups: GroupListResponse;
+  listHelpCenterArticles: ArticleListResponse;
   listHelpCenterCategories: CategoryListResponse;
   listHelpCenterSections: SectionListResponse;
   listIdentities: IdentityListResponse;
@@ -2265,8 +2446,10 @@ export interface OperationOutputs {
   replaceSchedule: ScheduleResponse;
   replaceSlaPolicy: SlaPolicyResponse;
   requestPasswordReset: undefined;
+  restoreArticleRevision: ArticleTranslationResponse;
   restoreTicketField: TicketFieldResponse;
   revokeSession: undefined;
+  saveArticleTranslation: ArticleTranslationResponse;
   search: SearchResponse;
   searchHelpCenter: HelpCenterSearchResponse;
   sendArticleFeedback: undefined;
@@ -2280,6 +2463,7 @@ export interface OperationOutputs {
   unlinkIdentity: undefined;
   updateAutomation: AutomationResponse;
   updateGroup: GroupResponse;
+  updateHelpCenterArticle: ArticleResponse;
   updateHelpCenterCategory: CategoryResponse;
   updateHelpCenterSection: SectionResponse;
   updateMacro: MacroResponse;
@@ -2313,6 +2497,12 @@ export const OPERATIONS = {
   createAutomation: { method: 'POST', path: '/automations', base: 'api', csrf: true },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
+  createHelpCenterArticle: {
+    method: 'POST',
+    path: '/help_center/articles',
+    base: 'api',
+    csrf: true,
+  },
   createHelpCenterCategory: {
     method: 'POST',
     path: '/help_center/categories',
@@ -2369,9 +2559,21 @@ export const OPERATIONS = {
   endChatSession: { method: 'POST', path: '/chat/sessions/{id}/end', base: 'api', csrf: true },
   eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true },
   exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
+  getArticleTranslation: {
+    method: 'GET',
+    path: '/help_center/articles/{id}/translations/{locale}',
+    base: 'api',
+    csrf: false,
+  },
   getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
   getGroup: { method: 'GET', path: '/groups/{id}', base: 'api', csrf: false },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
+  getHelpCenterArticle: {
+    method: 'GET',
+    path: '/help_center/articles/{id}',
+    base: 'api',
+    csrf: false,
+  },
   getHelpCenterCategory: {
     method: 'GET',
     path: '/help_center/categories/{id}',
@@ -2399,6 +2601,12 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  listArticleRevisions: {
+    method: 'GET',
+    path: '/help_center/articles/{id}/revisions',
+    base: 'api',
+    csrf: false,
+  },
   listAutomations: { method: 'GET', path: '/automations', base: 'api', csrf: false },
   listChatMessages: {
     method: 'GET',
@@ -2408,6 +2616,12 @@ export const OPERATIONS = {
   },
   listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
   listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
+  listHelpCenterArticles: {
+    method: 'GET',
+    path: '/help_center/articles',
+    base: 'api',
+    csrf: false,
+  },
   listHelpCenterCategories: {
     method: 'GET',
     path: '/help_center/categories',
@@ -2445,6 +2659,12 @@ export const OPERATIONS = {
   replaceSchedule: { method: 'PUT', path: '/schedule', base: 'api', csrf: true },
   replaceSlaPolicy: { method: 'PUT', path: '/sla_policy', base: 'api', csrf: true },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
+  restoreArticleRevision: {
+    method: 'POST',
+    path: '/help_center/articles/{id}/revisions/{revision_id}/restore',
+    base: 'api',
+    csrf: true,
+  },
   restoreTicketField: {
     method: 'POST',
     path: '/ticket_fields/{id}/restore',
@@ -2452,6 +2672,12 @@ export const OPERATIONS = {
     csrf: true,
   },
   revokeSession: { method: 'DELETE', path: '/users/me/sessions/{id}', base: 'api', csrf: true },
+  saveArticleTranslation: {
+    method: 'PUT',
+    path: '/help_center/articles/{id}/translations/{locale}',
+    base: 'api',
+    csrf: true,
+  },
   search: { method: 'GET', path: '/search', base: 'api', csrf: false },
   searchHelpCenter: { method: 'GET', path: '/help_center/search', base: 'api', csrf: false },
   sendArticleFeedback: {
@@ -2480,6 +2706,12 @@ export const OPERATIONS = {
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
   updateAutomation: { method: 'PATCH', path: '/automations/{id}', base: 'api', csrf: true },
   updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },
+  updateHelpCenterArticle: {
+    method: 'PATCH',
+    path: '/help_center/articles/{id}',
+    base: 'api',
+    csrf: true,
+  },
   updateHelpCenterCategory: {
     method: 'PATCH',
     path: '/help_center/categories/{id}',

@@ -84,6 +84,24 @@ export const publicOperations: readonly PublicOperationEntry[] = [
   { method: 'GET', path: '/healthz', operationId: 'getHealth', protection: 'returns_no_data' },
   {
     method: 'GET',
+    path: '/help_center/articles',
+    operationId: 'listHelpCenterArticles',
+    protection: 'rate_limit',
+  },
+  {
+    method: 'GET',
+    path: '/help_center/articles/{id}',
+    operationId: 'getHelpCenterArticle',
+    protection: 'rate_limit',
+  },
+  {
+    method: 'POST',
+    path: '/help_center/articles/{id}/feedback',
+    operationId: 'sendArticleFeedback',
+    protection: 'rate_limit',
+  },
+  {
+    method: 'GET',
     path: '/help_center/categories',
     operationId: 'listHelpCenterCategories',
     protection: 'rate_limit',
@@ -92,12 +110,6 @@ export const publicOperations: readonly PublicOperationEntry[] = [
     method: 'GET',
     path: '/help_center/categories/{id}',
     operationId: 'getHelpCenterCategory',
-    protection: 'rate_limit',
-  },
-  {
-    method: 'POST',
-    path: '/help_center/articles/{id}/feedback',
-    operationId: 'sendArticleFeedback',
     protection: 'rate_limit',
   },
   {
