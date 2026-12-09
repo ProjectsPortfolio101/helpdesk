@@ -34,6 +34,7 @@ import {
   ticketCcs,
   ticketFieldValues,
   ticketFields,
+  ticketEvents,
   ticketMetrics,
   tickets,
 } from './schema/tickets.ts';
@@ -169,6 +170,20 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
   await tx.insert(ticketFieldValues).values({ ...t, ticketId, fieldId, valueText: 'ORD-1001' });
   await tx.insert(ticketCcs).values({ ...t, ticketId, userId: ownerId });
   await tx.insert(ticketMetrics).values({ ...t, ticketId });
+  // One step of history (ADR 0006): the agent opened the ticket. seq comes from the trigger.
+  const [firstEvent] = await tx
+    .insert(ticketEvents)
+    .values({
+      ...t,
+      ticketId,
+      source: 'agent',
+      actorId: agentId,
+      payload: { changes: [{ field: 'status', from: 'new', to: 'open' }] },
+    })
+    .returning({ seq: ticketEvents.seq });
+  if (firstEvent?.seq !== 1) {
+    throw new Error(`The first ticket_event must get seq 1; got ${String(firstEvent?.seq)}.`);
+  }
 
   await tx
     .insert(chatSessions)

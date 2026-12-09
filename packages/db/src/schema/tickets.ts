@@ -1,5 +1,5 @@
-// Tickets and what hangs off them (ARCH-01a, ADR 0002 to 0004). SQL source of truth: migrations/0004_tickets.sql.
-// ticket_event is not here: it arrives with ARCH-01b.
+// Tickets and what hangs off them (ARCH-01a, ADR 0002 to 0004). SQL source of truth: migrations/0004_tickets.sql,
+// and migrations/0012_ticket-events.sql for ticket_event (ARCH-01b, ADR 0006).
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -139,4 +139,30 @@ export const ticketMetrics = pgTable('ticket_metrics', {
   firstReplyAt: timestamptz('first_reply_at'),
   firstResolvedAt: timestamptz('first_resolved_at'),
   fullResolutionMinutes: integer('full_resolution_minutes'),
+});
+
+/**
+ * Append-only ticket history, one row per step (ADR 0006). The app roles may only SELECT and
+ * INSERT; write it through `appendTicketEvent` in packages/services, never directly.
+ */
+export const ticketEvents = pgTable('ticket_event', {
+  /** Defaults to `app.tenant_id`, so helpers may omit it; RLS still refuses a wrong value. */
+  tenantId: tenantId().default(sql`nullif(current_setting('app.tenant_id', true), '')::uuid`),
+  id: id(),
+  ticketId: uuid('ticket_id').notNull(),
+  /** Gapless position per ticket. Leave it out: the `ticket_event_assign_seq` trigger sets it. */
+  seq: integer('seq').notNull().default(0),
+  /** `agent`, `ai`, `api`, `system`, or `rule:trigger:<uuid>`, `automation:<uuid>`, `macro:<uuid>`. */
+  source: text('source').notNull(),
+  /** Required when `source` is `agent`. */
+  actorId: uuid('actor_id'),
+  commentId: uuid('comment_id'),
+  /** `{"changes":[{"field","from","to"}]}`; ids, enum values, numbers, booleans, timestamps only. */
+  payload: jsonb('payload')
+    .notNull()
+    .default(sql`'{}'`),
+  /** Text a person typed, keyed by field; the only content erasure removes. */
+  freeText: jsonb('free_text'),
+  redactedAt: timestamptz('redacted_at'),
+  createdAt: createdAt(),
 });

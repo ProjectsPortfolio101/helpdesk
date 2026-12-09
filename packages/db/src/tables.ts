@@ -25,6 +25,7 @@ export const TENANT_TABLES: readonly string[] = [
   'ticket_field_value',
   'ticket_cc',
   'ticket_metrics',
+  'ticket_event', // append-only (ADR 0006)
   // chat
   'chat_session',
   // rules
@@ -57,6 +58,13 @@ export const TENANT_TABLES: readonly string[] = [
   'ai_call_log',
   'intent',
 ];
+
+/**
+ * Tenant tables the app roles may only SELECT and INSERT (ADR 0006 and 0007). UPDATE, DELETE and
+ * TRUNCATE on them raise 42501: append-only.integration.test.ts checks the grants, and the leak
+ * test accepts 42501 as a refusal for these tables only. Every entry is also in TENANT_TABLES.
+ */
+export const APPEND_ONLY_TABLES: readonly string[] = ['ticket_event', 'audit_event'];
 
 /** Tables with no tenant_id and no RLS. Each needs a one-line reason a reviewer can challenge. */
 export const GLOBAL_TABLES: readonly { name: string; reason: string }[] = [
