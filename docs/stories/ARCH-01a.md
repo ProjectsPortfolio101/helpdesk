@@ -114,7 +114,7 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 **Depends on:** INFRA-01 (#9) (CI must exist to run the migration lint and leak tests)
 **Open questions:** none blocking. New dependencies expected in `packages/db` (Drizzle 1.0 and drizzle-kit, a Postgres driver, Testcontainers): name each and why in the PR (rule 9); versions must respect `minimumReleaseAge` (7 days).
 **Docs impact:** `docs/adr/` and `docs/architecture/`
-**Test mapping:** filled on the story branch in `docs/stories/ARCH-01a.md`
+**Test mapping:** Every tenant-owned table is isolated -> `packages/db/src/rls-lint.integration.test.ts` (describe `@ARCH-01a Every tenant-owned table is isolated`); Cross-tenant leak test proves isolation -> `packages/db/src/tenant-isolation.integration.test.ts` (describe `@ARCH-01a Cross-tenant leak test proves isolation`); Missing tenant context fails closed -> same file (describe `@ARCH-01a Missing tenant context fails closed`); The application role cannot bypass RLS -> `packages/db/src/roles.integration.test.ts` (describe `@ARCH-01a The application role cannot bypass RLS`); list coverage -> `packages/db/src/tables.integration.test.ts` (describe `@ARCH-01a Table lists match the migrated schema`)
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
