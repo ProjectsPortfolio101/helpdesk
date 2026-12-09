@@ -86,8 +86,9 @@ Migration `0014_audit.sql`.
 **What `before`, `after` and `details` may hold.** Configuration, not people: rule JSON, setting
 values, role names, a provider's name. A person is always an ID. Never a password hash, TOTP
 secret, recovery code, session or visitor token, webhook or Slack secret, and never a customer's
-name, email address or message text. A failed sign-in for an unknown address stores no address at
-all, only `details.reason`.
+name, email address or message text. A webhook URL is stored as its origin only (`url_origin`:
+scheme and host), never the full URL: a path or query often carries a secret (Slack, Zapier). A
+failed sign-in for an unknown address stores no address at all, only `details.reason`.
 
 ### 2. Append-only by grants
 
@@ -104,9 +105,11 @@ database seals the workspace, not the role within it.
 
 `recordAuditEvent(tx, { action, actor, target?, before?, after?, details?, request? })` lives in
 `packages/services/src/privacy/record-audit-event.ts` (security-reviewed lane). The list of
-actions, each with its area and whether it stores before and after, is pure data in
-`packages/domain/src/audit/`. The helper looks up the area, computes `ip_hash`, cuts the user
-agent, and drops forbidden keys from `before` and `after`.
+actions, each with its area and the keys it may keep in `before`, `after` and `details`, is pure
+data in `packages/domain/src/audit/`. The helper looks up the area, computes `ip_hash`, cuts the
+user agent, and **keeps only the allowed keys** of that action: an allowlist, never a denylist, so
+a field nobody classified (a credential column a later story adds) is dropped by default. Full
+webhook URLs, secrets, tokens and password-reset links are never on any action's list.
 
 - The use case calls it with the same `tx` as the change. If the insert fails, the change rolls
   back (PRV-04 "Failed audit write blocks the action"). The audit log does **not** go through the
@@ -196,8 +199,9 @@ only `ip_hash`) and `user_agent` (the PRV-04 scenario stores it; the table omitt
   same pattern as the erasure function checked for ADR 0006. The script is thrown away.
 - **Tests PRV-04 must add** (P6): its eight scenarios, including "399 kept, 401 removed", "agents
   get 403", "failed audit write rolls the action back" and "another workspace's events are never
-  returned"; a unit test that the helper drops forbidden keys and stores no address for an unknown
-  sign-in; the catalog privilege test named in ADR 0006.
+  returned"; a unit test that the helper keeps only each action's allowed keys (and one that fails
+  when an action has no list), stores a webhook URL as its origin only, and stores no address for
+  an unknown sign-in; the catalog privilege test named in ADR 0006.
 
 ## Revisit when
 

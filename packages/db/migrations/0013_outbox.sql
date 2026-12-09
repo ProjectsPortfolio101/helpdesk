@@ -1,6 +1,8 @@
 -- Migration 0013_outbox (ARCH-01b, ADR 0006 section 4; tenancy ADR 0002, IDs ADR 0003).
--- Phase: expand. Reversible: yes, 0013_outbox.down.sql (drops the table and the webhook_delivery
--- foreign key; pending events are lost).
+-- Phase: expand. Reversible: yes, loses the webhook delivery log. 0013_outbox.down.sql drops the
+-- table, the webhook_delivery foreign key and its index, and empties webhook_delivery: pending
+-- events are lost, and so is every delivery attempt, because each one points at an outbox event
+-- that no longer exists. Keeping those rows would make this migration fail on the way back up.
 --
 -- outbox_event: the transactional outbox. A use case inserts the event in the same transaction as
 -- the change, so a side effect happens if the change commits and never if it rolls back. The relay
@@ -63,8 +65,20 @@ REVOKE ALL ON outbox_event FROM PUBLIC, helpdesk_api, helpdesk_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON outbox_event TO helpdesk_api, helpdesk_worker;
 
 -- The foreign key 0009_integrations left open: each delivery attempt belongs to one outbox event
--- of the same tenant. NOT VALID first so existing rows are checked in a separate step.
+-- of the same tenant. Before G4 the table holds demo rows only. Rows that point at missing outbox
+-- events (a database seeded before this migration) must be removed first, as 0013_outbox.down.sql
+-- does: a superuser migrator fails here on them, and a non-superuser migrator does not even see
+-- them, because the check runs under the forced RLS of webhook_delivery with app.tenant_id unset
+-- (checked by hand on Postgres 18.7, 9 Dec 2026). The constraint then says VALID while orphans exist.
+-- Do not copy this NOT VALID then VALIDATE pair for a large populated table. The runner puts the
+-- whole migration in one transaction, so the ACCESS EXCLUSIVE lock from ADD CONSTRAINT is still
+-- held while VALIDATE scans: no locking benefit over a plain ADD CONSTRAINT. The benefit needs
+-- VALIDATE in a separate, later migration (its own transaction).
 ALTER TABLE webhook_delivery
   ADD CONSTRAINT webhook_delivery_event_fkey FOREIGN KEY (tenant_id, event_id)
   REFERENCES outbox_event (tenant_id, id) ON DELETE CASCADE NOT VALID;
 ALTER TABLE webhook_delivery VALIDATE CONSTRAINT webhook_delivery_event_fkey;
+-- Supports the cascade: each outbox row the retention job deletes (ADR 0006 section 5) finds its
+-- delivery attempts through this index instead of scanning webhook_delivery. Also serves "the
+-- attempts for this event" in the delivery log and redelivery.
+CREATE INDEX webhook_delivery_event_idx ON webhook_delivery (tenant_id, event_id);

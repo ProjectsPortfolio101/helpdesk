@@ -18,7 +18,6 @@ import {
   users,
 } from './schema/identity.ts';
 import { slackConnections, webhookDeliveries, webhooks } from './schema/integrations.ts';
-import { outboxEvents } from './schema/outbox.ts';
 import {
   kbArticles,
   kbCategories,
@@ -27,6 +26,7 @@ import {
   kbSections,
   kbTranslations,
 } from './schema/kb.ts';
+import { outboxEvents } from './schema/outbox.ts';
 import { automationFires, automations, macros, triggers, views } from './schema/rules.ts';
 import { holidays, schedules, slaPolicies, ticketSlaTimers } from './schema/sla.ts';
 import { tenantSettings, tenants } from './schema/tenancy.ts';
@@ -34,9 +34,9 @@ import {
   attachments,
   comments,
   ticketCcs,
+  ticketEvents,
   ticketFieldValues,
   ticketFields,
-  ticketEvents,
   ticketMetrics,
   tickets,
 } from './schema/tickets.ts';
@@ -298,8 +298,9 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
     .values({ ...t, ticketId, feature: 'draft', model: 'seed-model', templateVersion: 'v1' });
   await tx.insert(intents).values({ ...t, key: 'refund_request', title: 'Refund request' });
 
-  // One audit entry (ADR 0007): the owner created the webhook. Configuration only, never the
-  // secret; the address is from the RFC 5737 documentation range.
+  // One audit entry (ADR 0007): the owner created the webhook. Configuration only, kept by the
+  // per-action allowlist: the URL's origin (scheme and host), never the full URL, because a path or
+  // query can carry a secret; never the signing secret. The IP is from the RFC 5737 range.
   await tx.insert(auditEvents).values({
     ...t,
     area: 'settings',
@@ -308,7 +309,7 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
     actorId: ownerId,
     targetType: 'webhook',
     targetId: webhookId,
-    after: { url: 'https://hooks.example.com/helpdesk', events: ['ticket.created'], active: true },
+    after: { url_origin: 'https://hooks.example.com', events: ['ticket.created'], active: true },
     ip: '192.0.2.10',
     userAgent: 'Mozilla/5.0 (seed)',
   });

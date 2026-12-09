@@ -82,6 +82,9 @@ explains it. Migration `0012_ticket-events.sql`.
 | `redacted_at` | `timestamptz`, `CHECK (redacted_at IS NULL OR free_text IS NULL)` | When erasure blanked `free_text`. |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | When it happened. |
 
+- **Payload rule.** `ticket_event.payload` holds only IDs and enum values (plus numbers, booleans
+  and timestamps) under a closed Zod allowlist (ARCH-02a, #12); anything personal (subject, tags,
+  text custom fields, CC addresses, filenames) goes in `free_text`, which erasure can reach.
 - **Keys.** `PRIMARY KEY (tenant_id, id)`; `UNIQUE (tenant_id, ticket_id, seq)`;
   `FOREIGN KEY (tenant_id, ticket_id) REFERENCES ticket ON DELETE CASCADE`;
   `FOREIGN KEY (tenant_id, actor_id) REFERENCES "user"` and
@@ -186,8 +189,20 @@ Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
   `GRANT SELECT, INSERT, UPDATE, DELETE` to both roles, like every other table.
 - The same migration adds the foreign key that `0009` left open:
   `webhook_delivery (tenant_id, event_id) REFERENCES outbox_event (tenant_id, id) ON DELETE CASCADE`,
-  added `NOT VALID`, then `VALIDATE`d. The two-tenant seed must insert an `outbox_event` row first
-  and use its ID.
+  added `NOT VALID`, then `VALIDATE`d, with the index `webhook_delivery_event_idx` on
+  `(tenant_id, event_id)` so the cascade from retention deletes does not scan `webhook_delivery`.
+  Both run in the one migration transaction, so the pair gives no locking benefit; it must not be
+  copied for a large populated table (there, `VALIDATE` goes in a later migration). Checked by
+  hand (Postgres 18.7): a migrator that is the owner but not a superuser validates a foreign key
+  under the table's forced RLS, so with `app.tenant_id` unset it sees no row and accepts orphans.
+  Here that is harmless (demo data only before G4, and the down empties the table); for any later
+  foreign key on a populated tenant table it is not (follow-up for ADR 0002). The two-tenant
+  seed must insert an `outbox_event` row first and use its ID.
+- **Down loses the delivery log.** `0013_outbox.down.sql` empties `webhook_delivery` (with
+  `TRUNCATE`, which RLS does not filter) as well as dropping `outbox_event`: every delivery attempt
+  points at an outbox event, and orphans would fail the `VALIDATE` when `0013` is applied again.
+  Header: `Reversible: yes, loses the webhook delivery log`. Keeping the rows was rejected: the
+  only way back up would be to leave the key `NOT VALID` or to invent outbox rows.
 - **Written in the same transaction.** A use case does all of this inside one `withTenant`: lock
   and change the ticket, update `ticket_metrics`, `appendTicketEvent(tx, ...)`, then
   `enqueueOutboxEvent(tx, ...)` once per event name. One COMMIT or one ROLLBACK covers them all.
@@ -251,7 +266,8 @@ Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
 Helpers take `tx` and never a tenant ID. Only these helpers insert into the two tables.
 
 **Build run for this story.** Three expand migrations, each with a `.down.sql` that drops what it
-added (data lost) and the header `Phase: expand. Reversible: yes`: `0012_ticket-events.sql`,
+added (data lost) and the header `Phase: expand. Reversible: yes` (`0013` adds "loses the webhook
+delivery log", above): `0012_ticket-events.sql`,
 `0013_outbox.sql`, `0014_audit.sql` (ADR 0007). `0001` to `0011` are not edited. In
 `TENANT_TABLES`: `ticket_event` after `ticket_metrics`; `outbox_event` in a new group before
 `webhook` (its seed row must exist before `webhook_delivery`); `audit_event` in a new last group.
@@ -296,6 +312,11 @@ erasure role" is the owner of one function, not a login. `outbox_event` gains `s
   section 3 worked as written; deleting a ticket removed its events; the doorbell fired once
   after COMMIT and not after ROLLBACK; the claim query returned one tenant's rows. The script is
   thrown away; these become the committed tests listed next.
+- **Round trip, checked by hand** (fix round 1, Postgres 18.7, migrator both superuser and
+  non-superuser owner): migrate, `seedTwoTenants()`, run the `0014`, `0013`, `0012` downs, migrate
+  again. It succeeds, `webhook_delivery` is empty, and the key is valid with its index. With the
+  old down (rows kept), the superuser migrator fails the `VALIDATE` and the non-superuser one
+  accepts the 2 orphan rows (above).
 - **Tests later stories must add:** a catalog test that the app roles hold no UPDATE, DELETE,
   TRUNCATE, REFERENCES or TRIGGER privilege and no column-level UPDATE on `ticket_event` and
   `audit_event` (test-engineer, with the build run); parallel writers stay gapless (TKT-02); a
@@ -320,7 +341,9 @@ a ticket write shows waits on the ticket row lock; or a consumer needs strict or
 4. Webhooks and emails carry the record as it is at delivery time, because outbox events hold IDs
    only. Acceptable, including for redelivery?
 5. Is the role name `helpdesk_maintenance` final? Role names are hard to change later.
-6. Keep handed-over outbox rows 14 days and dead ones 30 days?
+6. Keep handed-over outbox rows 14 days and dead ones 30 days? The two numbers are linked: the
+   foreign key cascades, so the webhook delivery log shown to admins is also kept 14 days.
+   Changing one changes the other.
 7. History shows a rule's current name, or "Deleted trigger" once it is gone. Acceptable, or
    should each event keep the name as it was?
 8. Build the erasure role and function with PRV-02a in P6 (recommended, with their own tests), or
