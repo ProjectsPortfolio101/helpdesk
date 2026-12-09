@@ -25,6 +25,14 @@ export type Action = {
   body?: string;
 };
 
+export type ArticleFeedbackRequest = {
+  helpful: boolean;
+  /** The language that was read; the source locale if left out */
+  locale?: string;
+  /** Plain text, 1,000 characters at most; asked after a "No" */
+  comment?: string;
+};
+
 export type AttachmentDownload = {
   /** Presigned download URL */
   url: string;
@@ -88,6 +96,16 @@ export type BulkUpdateTicketsResponse = {
     /** Why a ticket was skipped */
     reason: 'ticket_closed' | null;
   }>;
+};
+
+export type CategoryListResponse = {
+  categories: Array<HelpCenterCategory>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type CategoryResponse = {
+  category: HelpCenterCategory;
 };
 
 export type ChatMessage = {
@@ -196,6 +214,13 @@ export type CreateAutomationRequest = {
   actions: Array<Action>;
 };
 
+export type CreateCategoryRequest = {
+  name: string;
+  /** Made from the name when left out */
+  slug?: string;
+  visibility?: 'public' | 'signed_in' | 'agents';
+};
+
 export type CreateGroupMembershipRequest = {
   group_id: string;
   user_id: string;
@@ -220,6 +245,14 @@ export type CreateOrganizationRequest = {
   tags?: Array<string>;
   notes?: string;
   domains?: Array<string>;
+};
+
+export type CreateSectionRequest = {
+  category_id: string;
+  name: string;
+  /** Made from the name when left out */
+  slug?: string;
+  visibility?: 'public' | 'signed_in' | 'agents';
 };
 
 export type CreateTicketFieldRequest = {
@@ -342,6 +375,42 @@ export type GroupResponse = {
 
 export type HealthResponse = {
   status: 'ok';
+};
+
+export type HelpCenterCategory = {
+  id: string;
+  slug: string;
+  name: string;
+  position: number;
+  visibility: 'public' | 'signed_in' | 'agents';
+  created_at: string;
+  updated_at: string;
+};
+
+export type HelpCenterSearchResponse = {
+  results: Array<HelpCenterSearchResult>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type HelpCenterSearchResult = {
+  article_id: string;
+  section_id: string;
+  locale: string;
+  title: string;
+  /** Plain text around the match, never HTML */
+  snippet: string;
+};
+
+export type HelpCenterSection = {
+  id: string;
+  category_id: string;
+  slug: string;
+  name: string;
+  position: number;
+  visibility: 'public' | 'signed_in' | 'agents';
+  created_at: string;
+  updated_at: string;
 };
 
 export type Holiday = {
@@ -545,6 +614,16 @@ export type SearchResponse = {
 };
 
 export type SearchResult = TicketSearchResult | UserSearchResult | OrganizationSearchResult;
+
+export type SectionListResponse = {
+  sections: Array<HelpCenterSection>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type SectionResponse = {
+  section: HelpCenterSection;
+};
 
 export type SendChatMessageRequest = {
   /** Chosen by the sender; a retry with the same value returns the stored message */
@@ -850,6 +929,14 @@ export type UpdateAutomationRequest = {
   actions?: Array<Action>;
 };
 
+export type UpdateCategoryRequest = {
+  name?: string;
+  /** Lower case letters, digits and single hyphens */
+  slug?: string;
+  visibility?: 'public' | 'signed_in' | 'agents';
+  position?: number;
+};
+
 export type UpdateGroupRequest = {
   name: string;
 };
@@ -869,6 +956,16 @@ export type UpdateOrganizationRequest = {
   tags?: Array<string>;
   notes?: string | null;
   domains?: Array<string>;
+};
+
+export type UpdateSectionRequest = {
+  /** Moves the section to another category */
+  category_id?: string;
+  name?: string;
+  /** Lower case letters, digits and single hyphens */
+  slug?: string;
+  visibility?: 'public' | 'signed_in' | 'agents';
+  position?: number;
 };
 
 export type UpdateTicketFieldRequest = {
@@ -1062,6 +1159,8 @@ export type OperationId =
   | 'createAutomation'
   | 'createGroup'
   | 'createGroupMembership'
+  | 'createHelpCenterCategory'
+  | 'createHelpCenterSection'
   | 'createMacro'
   | 'createOrganization'
   | 'createTicket'
@@ -1076,6 +1175,8 @@ export type OperationId =
   | 'deleteAutomation'
   | 'deleteGroup'
   | 'deleteGroupMembership'
+  | 'deleteHelpCenterCategory'
+  | 'deleteHelpCenterSection'
   | 'deleteMacro'
   | 'deleteOrganization'
   | 'deleteTrigger'
@@ -1087,6 +1188,8 @@ export type OperationId =
   | 'getCurrentUser'
   | 'getGroup'
   | 'getHealth'
+  | 'getHelpCenterCategory'
+  | 'getHelpCenterSection'
   | 'getOrganization'
   | 'getReadiness'
   | 'getSchedule'
@@ -1101,6 +1204,8 @@ export type OperationId =
   | 'listChatMessages'
   | 'listGroupMemberships'
   | 'listGroups'
+  | 'listHelpCenterCategories'
+  | 'listHelpCenterSections'
   | 'listIdentities'
   | 'listMacros'
   | 'listOrganizations'
@@ -1124,6 +1229,8 @@ export type OperationId =
   | 'restoreTicketField'
   | 'revokeSession'
   | 'search'
+  | 'searchHelpCenter'
+  | 'sendArticleFeedback'
   | 'sendChatMessage'
   | 'setAgentPresence'
   | 'signIn'
@@ -1134,6 +1241,8 @@ export type OperationId =
   | 'unlinkIdentity'
   | 'updateAutomation'
   | 'updateGroup'
+  | 'updateHelpCenterCategory'
+  | 'updateHelpCenterSection'
   | 'updateMacro'
   | 'updateOrganization'
   | 'updateTicket'
@@ -1216,6 +1325,22 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: CreateGroupMembershipRequest;
+  };
+  /** Create a category */
+  createHelpCenterCategory: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateCategoryRequest;
+  };
+  /** Create a section */
+  createHelpCenterSection: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateSectionRequest;
   };
   /** Create a macro */
   createMacro: {
@@ -1346,6 +1471,26 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Delete a category */
+  deleteHelpCenterCategory: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Delete a section */
+  deleteHelpCenterSection: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Delete a macro */
   deleteMacro: {
     params: {
@@ -1439,6 +1584,18 @@ export interface OperationInputs {
   };
   /** Liveness */
   getHealth: Record<never, never>;
+  /** Get a category */
+  getHelpCenterCategory: {
+    params: {
+      id: string | number;
+    };
+  };
+  /** Get a section */
+  getHelpCenterSection: {
+    params: {
+      id: string | number;
+    };
+  };
   /** Get an organisation */
   getOrganization: {
     params: {
@@ -1539,6 +1696,25 @@ export interface OperationInputs {
       'page[size]'?: number;
       /** Opaque cursor from meta.after_cursor of the previous page */
       'page[after]'?: string;
+    };
+  };
+  /** List help centre categories */
+  listHelpCenterCategories: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
+  /** List help centre sections */
+  listHelpCenterSections: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      category_id?: string;
     };
   };
   /** List my linked sign-in providers */
@@ -1782,6 +1958,30 @@ export interface OperationInputs {
       result_type?: 'ticket' | 'user' | 'organization';
     };
   };
+  /** Search the help centre */
+  searchHelpCenter: {
+    query: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      /** Search words */
+      query: string;
+      /** Search this language; the workspace default if left out */
+      locale?: string;
+    };
+  };
+  /** Say whether an article helped */
+  sendArticleFeedback: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: ArticleFeedbackRequest;
+  };
   /** Send a chat message (widget) */
   sendChatMessage: {
     params: {
@@ -1874,6 +2074,28 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: UpdateGroupRequest;
+  };
+  /** Update or move a category */
+  updateHelpCenterCategory: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateCategoryRequest;
+  };
+  /** Update or move a section */
+  updateHelpCenterSection: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateSectionRequest;
   };
   /** Update a macro */
   updateMacro: {
@@ -1976,6 +2198,8 @@ export interface OperationOutputs {
   createAutomation: AutomationResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
+  createHelpCenterCategory: CategoryResponse;
+  createHelpCenterSection: SectionResponse;
   createMacro: MacroResponse;
   createOrganization: OrganizationResponse;
   createTicket: TicketResponse;
@@ -1990,6 +2214,8 @@ export interface OperationOutputs {
   deleteAutomation: undefined;
   deleteGroup: undefined;
   deleteGroupMembership: undefined;
+  deleteHelpCenterCategory: undefined;
+  deleteHelpCenterSection: undefined;
   deleteMacro: undefined;
   deleteOrganization: undefined;
   deleteTrigger: undefined;
@@ -2001,6 +2227,8 @@ export interface OperationOutputs {
   getCurrentUser: UserResponse;
   getGroup: GroupResponse;
   getHealth: HealthResponse;
+  getHelpCenterCategory: CategoryResponse;
+  getHelpCenterSection: SectionResponse;
   getOrganization: OrganizationResponse;
   getReadiness: HealthResponse;
   getSchedule: ScheduleResponse;
@@ -2015,6 +2243,8 @@ export interface OperationOutputs {
   listChatMessages: ChatMessageListResponse;
   listGroupMemberships: GroupMembershipListResponse;
   listGroups: GroupListResponse;
+  listHelpCenterCategories: CategoryListResponse;
+  listHelpCenterSections: SectionListResponse;
   listIdentities: IdentityListResponse;
   listMacros: MacroListResponse;
   listOrganizations: OrganizationListResponse;
@@ -2038,6 +2268,8 @@ export interface OperationOutputs {
   restoreTicketField: TicketFieldResponse;
   revokeSession: undefined;
   search: SearchResponse;
+  searchHelpCenter: HelpCenterSearchResponse;
+  sendArticleFeedback: undefined;
   sendChatMessage: ChatMessageResponse;
   setAgentPresence: PresenceResponse;
   signIn: SignInResponse;
@@ -2048,6 +2280,8 @@ export interface OperationOutputs {
   unlinkIdentity: undefined;
   updateAutomation: AutomationResponse;
   updateGroup: GroupResponse;
+  updateHelpCenterCategory: CategoryResponse;
+  updateHelpCenterSection: SectionResponse;
   updateMacro: MacroResponse;
   updateOrganization: OrganizationResponse;
   updateTicket: TicketResponse;
@@ -2079,6 +2313,18 @@ export const OPERATIONS = {
   createAutomation: { method: 'POST', path: '/automations', base: 'api', csrf: true },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
+  createHelpCenterCategory: {
+    method: 'POST',
+    path: '/help_center/categories',
+    base: 'api',
+    csrf: true,
+  },
+  createHelpCenterSection: {
+    method: 'POST',
+    path: '/help_center/sections',
+    base: 'api',
+    csrf: true,
+  },
   createMacro: { method: 'POST', path: '/macros', base: 'api', csrf: true },
   createOrganization: { method: 'POST', path: '/organizations', base: 'api', csrf: true },
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
@@ -2098,6 +2344,18 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  deleteHelpCenterCategory: {
+    method: 'DELETE',
+    path: '/help_center/categories/{id}',
+    base: 'api',
+    csrf: true,
+  },
+  deleteHelpCenterSection: {
+    method: 'DELETE',
+    path: '/help_center/sections/{id}',
+    base: 'api',
+    csrf: true,
+  },
   deleteMacro: { method: 'DELETE', path: '/macros/{id}', base: 'api', csrf: true },
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
   deleteTrigger: { method: 'DELETE', path: '/triggers/{id}', base: 'api', csrf: true },
@@ -2114,6 +2372,18 @@ export const OPERATIONS = {
   getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
   getGroup: { method: 'GET', path: '/groups/{id}', base: 'api', csrf: false },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
+  getHelpCenterCategory: {
+    method: 'GET',
+    path: '/help_center/categories/{id}',
+    base: 'api',
+    csrf: false,
+  },
+  getHelpCenterSection: {
+    method: 'GET',
+    path: '/help_center/sections/{id}',
+    base: 'api',
+    csrf: false,
+  },
   getOrganization: { method: 'GET', path: '/organizations/{id}', base: 'api', csrf: false },
   getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
   getSchedule: { method: 'GET', path: '/schedule', base: 'api', csrf: false },
@@ -2138,6 +2408,18 @@ export const OPERATIONS = {
   },
   listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
   listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
+  listHelpCenterCategories: {
+    method: 'GET',
+    path: '/help_center/categories',
+    base: 'api',
+    csrf: false,
+  },
+  listHelpCenterSections: {
+    method: 'GET',
+    path: '/help_center/sections',
+    base: 'api',
+    csrf: false,
+  },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
   listMacros: { method: 'GET', path: '/macros', base: 'api', csrf: false },
   listOrganizations: { method: 'GET', path: '/organizations', base: 'api', csrf: false },
@@ -2171,6 +2453,13 @@ export const OPERATIONS = {
   },
   revokeSession: { method: 'DELETE', path: '/users/me/sessions/{id}', base: 'api', csrf: true },
   search: { method: 'GET', path: '/search', base: 'api', csrf: false },
+  searchHelpCenter: { method: 'GET', path: '/help_center/search', base: 'api', csrf: false },
+  sendArticleFeedback: {
+    method: 'POST',
+    path: '/help_center/articles/{id}/feedback',
+    base: 'api',
+    csrf: false,
+  },
   sendChatMessage: {
     method: 'POST',
     path: '/chat/sessions/{id}/messages',
@@ -2191,6 +2480,18 @@ export const OPERATIONS = {
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
   updateAutomation: { method: 'PATCH', path: '/automations/{id}', base: 'api', csrf: true },
   updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },
+  updateHelpCenterCategory: {
+    method: 'PATCH',
+    path: '/help_center/categories/{id}',
+    base: 'api',
+    csrf: true,
+  },
+  updateHelpCenterSection: {
+    method: 'PATCH',
+    path: '/help_center/sections/{id}',
+    base: 'api',
+    csrf: true,
+  },
   updateMacro: { method: 'PATCH', path: '/macros/{id}', base: 'api', csrf: true },
   updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },

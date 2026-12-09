@@ -8,6 +8,7 @@ import { chatOperations } from './chat.schema.ts';
 import { commentOperations } from './comments.schema.ts';
 import { groupOperations } from './groups.schema.ts';
 import { healthOperations } from './health.schema.ts';
+import { helpCenterOperations } from './help-center.schema.ts';
 import { identityOperations } from './identities.schema.ts';
 import { macroOperations } from './macros.schema.ts';
 import { organizationOperations } from './organizations.schema.ts';
@@ -42,6 +43,7 @@ export const operations = [
   ...automationOperations,
   ...slaOperations,
   ...chatOperations,
+  ...helpCenterOperations,
 ] as const;
 
 /** Any one operation of the contract. */
