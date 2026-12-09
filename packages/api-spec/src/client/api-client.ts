@@ -145,6 +145,29 @@ export type HealthResponse = {
   status: 'ok';
 };
 
+export type Identity = {
+  id: string;
+  provider: 'google' | 'apple';
+  /** May be an Apple private relay address */
+  provider_email: string | null;
+  linked_at: string;
+};
+
+export type IdentityListResponse = {
+  identities: Array<Identity>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type LinkIdentityRequest = {
+  password: string;
+};
+
+export type LinkIdentityResponse = {
+  /** Redirect the browser here to approve */
+  authorization_url: string;
+};
+
 export type MarkTicketDuplicateRequest = {
   /** The ticket UUID or its number, for example 101 */
   original_id: string;
@@ -463,6 +486,8 @@ export type OperationId =
   | 'getSession'
   | 'getTicket'
   | 'getUser'
+  | 'linkIdentity'
+  | 'listIdentities'
   | 'listTicketComments'
   | 'listTicketEvents'
   | 'listTickets'
@@ -473,6 +498,7 @@ export type OperationId =
   | 'signIn'
   | 'signOut'
   | 'signUp'
+  | 'unlinkIdentity'
   | 'updateTicket'
   | 'updateUser'
   | 'verifySignInTwoFactor';
@@ -618,6 +644,26 @@ export interface OperationInputs {
       include?: string;
     };
   };
+  /** Start linking a provider */
+  linkIdentity: {
+    params: {
+      provider: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: LinkIdentityRequest;
+  };
+  /** List my linked sign-in providers */
+  listIdentities: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
   /** List the comments on a ticket */
   listTicketComments: {
     params: {
@@ -733,6 +779,16 @@ export interface OperationInputs {
     };
     body: SignUpRequest;
   };
+  /** Unlink a provider */
+  unlinkIdentity: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Update a ticket */
   updateTicket: {
     params: {
@@ -788,6 +844,8 @@ export interface OperationOutputs {
   getSession: SessionResponse;
   getTicket: TicketResponse;
   getUser: UserResponse;
+  linkIdentity: LinkIdentityResponse;
+  listIdentities: IdentityListResponse;
   listTicketComments: CommentListResponse;
   listTicketEvents: TicketEventListResponse;
   listTickets: TicketListResponse;
@@ -798,6 +856,7 @@ export interface OperationOutputs {
   signIn: SignInResponse;
   signOut: undefined;
   signUp: undefined;
+  unlinkIdentity: undefined;
   updateTicket: TicketResponse;
   updateUser: UserResponse;
   verifySignInTwoFactor: SessionResponse;
@@ -833,6 +892,13 @@ export const OPERATIONS = {
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
   getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false },
+  linkIdentity: {
+    method: 'POST',
+    path: '/users/me/identities/{provider}/link',
+    base: 'api',
+    csrf: true,
+  },
+  listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
   listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
   listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
   listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false },
@@ -848,6 +914,7 @@ export const OPERATIONS = {
   signIn: { method: 'POST', path: '/auth/sign_in', base: 'api', csrf: false },
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
+  unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
   verifySignInTwoFactor: {
