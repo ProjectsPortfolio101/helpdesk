@@ -115,13 +115,12 @@ helpdesk/
 │   ├── services/                           NEW. Use cases and repositories shared by api and worker
 │   │   └── src/<aggregate>/                <verb>-<noun>.ts use cases, <aggregate>.repository.ts, tests beside
 │   ├── db/                                 Drizzle schema, migrations, RLS, seeds (all security-reviewed)
-│   │   ├── drizzle.config.ts
-│   │   ├── migrations/                     NNNN_<slug>.sql, generated plus hand-written RLS SQL; never edited after merge
+│   │   ├── migrations/                     NNNN_<slug>.sql + NNNN_<slug>.down.sql, hand-written SQL incl. RLS (ADR 0002); never edited after merge
 │   │   ├── seeds/
 │   │   │   ├── demo/                       Synthetic demo tenant for pnpm db:seed:demo (TEN-04)
 │   │   │   └── test/                       Test seeds (test-engineer lane)
 │   │   └── src/
-│   │       ├── schema/                     <area>.ts tables: tenancy, identity, tickets, chat, rules, sla, kb, integrations, privacy, audit, ai, outbox
+│   │       ├── schema/                     <area>.ts typed mirror of the SQL, columns only: tenancy, identity, tickets, chat, rules, sla, kb, integrations, email, privacy, audit, ai, outbox
 │   │       ├── client.ts                   Pool and Drizzle instance as the app role (never BYPASSRLS)
 │   │       ├── tenant.ts                   withTenant(): transaction-local app.tenant_id
 │   │       └── rls.integration.test.ts     Fitness test: every tenant table has RLS enabled, forced and a policy

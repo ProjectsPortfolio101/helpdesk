@@ -6,12 +6,31 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
-    "test:integration": "vitest run --passWithNoTests integration.test"
+    "test:integration": "vitest run --passWithNoTests integration.test",
+    "db:migrate": "node src/migrate.cli.ts",
+    "lint:rls": "node src/rls-lint.cli.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./migrate": "./src/migrate.ts",
+    "./rls-lint": "./src/rls-lint.ts",
+    "./roles": "./src/roles.ts",
+    "./schema/*": "./src/schema/*.ts",
+    "./seed": "./src/seed.ts",
+    "./tables": "./src/tables.ts",
+    "./tenant": "./src/tenant.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "1.0.0-rc.6",
+    "pg": "8.23.1"
   },
   "devDependencies": {
-    "@helpdesk/typescript-config": "workspace:*"
+    "@helpdesk/typescript-config": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/pg": "^8.23.1"
   }
 }
