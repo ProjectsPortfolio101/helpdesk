@@ -12,6 +12,9 @@
     ".": "./src/index.ts"
   },
   "devDependencies": {
-    "@helpdesk/typescript-config": "workspace:*"
+    "@apidevtools/swagger-parser": "^13.1.0",
+    "@helpdesk/typescript-config": "workspace:*",
+    "typescript": "^7.0.2",
+    "zod": "^4.6.7"
   }
 }

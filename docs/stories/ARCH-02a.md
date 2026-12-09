@@ -129,7 +129,7 @@ Scenario: Generated client builds
 **Depends on:** ARCH-01a (#11) (resources follow the schema), ARCH-01b (#113) (webhook catalogue follows the event log), ARCH-02c (#112) (the auth decision fixes the sign-in, signup and password-reset operations)
 **Open questions:** none blocking. PRD section 15's `openapi.yaml` sentence is corrected by a PRD PR; the story follows ADR 0001
 **Docs impact:** `docs/adr/` and `docs/architecture/`
-**Test mapping:** filled on the story branch in `docs/stories/ARCH-02a.md`
+**Test mapping:** (all under `packages/api-spec/src/`) generated and valid, and drift: `generate/openapi-document.test.ts`; typed client builds: `generate/client.test.ts`; same schemas validate requests: `fastify/contract-validation.integration.test.ts`; conventions outline (five Examples rows) and unauthenticated access is explicit: `rules/lint-spec.test.ts` (fixtures in `__fixtures__/spec-documents.fixture.ts`); event payload and audit-action rules: `events/event-payloads.test.ts` (walker fixtures in `__fixtures__/`).
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
