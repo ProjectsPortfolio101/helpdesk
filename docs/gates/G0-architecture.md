@@ -128,6 +128,13 @@ From ADR 0008 "Questions Mohsin checks at G0" (Fable, commit 9e50c29). Draft unt
 11. End users can read their own tickets, but the ticket record holds staff fields. Recommended: a
     customer-safe `/requests` resource in PRD section 15, built with the portal stories; `/tickets`
     stays staff-only. (A PRD change.)
+12. Every custom field value goes to `free_text` (erasable), whatever its type, never to the
+    unerasable `payload`. Stricter than the security finding asked. Accept?
+13. Webhook deliveries are thin (IDs and changes, no record), and the MVP has no API keys for a
+    receiver to fetch the record. Recommended: INT-01b adds the current record next to `data` at
+    delivery time. Accept?
+14. The audit action allowlist lives in `@helpdesk/api-spec/events`, not `packages/domain`. Accept?
+15. Are the 19 audit actions (the 9 from ADR 0007 plus 10 the PRD names) the right start?
 
 ### ARCH-02b: real-time design
 
