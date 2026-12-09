@@ -383,6 +383,38 @@ export type CreateCategoryRequest = {
   visibility?: 'public' | 'signed_in' | 'agents';
 };
 
+export type CreateExportRequest = {
+  kind: 'tickets_csv' | 'audit_events_csv';
+  /** tickets_csv: export the tickets of this view */
+  view_id?: string;
+  /** tickets_csv: search operators */
+  query?: string;
+  area?: 'sign_in' | 'team' | 'rules' | 'settings' | 'data';
+  action?:
+    | 'session.created'
+    | 'session.failed'
+    | 'session.revoked'
+    | 'two_factor.enabled'
+    | 'two_factor.disabled'
+    | 'two_factor.reset'
+    | 'recovery_codes.regenerated'
+    | 'identity.linked'
+    | 'identity.unlinked'
+    | 'membership.role_changed'
+    | 'trigger.created'
+    | 'trigger.updated'
+    | 'trigger.deleted'
+    | 'webhook.created'
+    | 'webhook.updated'
+    | 'webhook.deleted'
+    | 'export.requested'
+    | 'user.erased'
+    | 'retention.completed';
+  actor_id?: string;
+  created_after?: string;
+  created_before?: string;
+};
+
 export type CreateGroupMembershipRequest = {
   group_id: string;
   user_id: string;
@@ -534,6 +566,31 @@ export type EndChatRequest = {
 
 export type EraseUserRequest = {
   confirm_email: string;
+};
+
+export type Export = {
+  id: string;
+  kind: 'tickets_csv' | 'audit_events_csv';
+  state: 'queued' | 'running' | 'ready' | 'failed' | 'expired';
+  requested_by_id: string;
+  created_at: string;
+  ready_at: string | null;
+  /** 24 hours after it is ready */
+  expires_at: string | null;
+};
+
+export type ExportDownload = {
+  /** Presigned download URL */
+  url: string;
+  expires_at: string;
+};
+
+export type ExportDownloadResponse = {
+  download: ExportDownload;
+};
+
+export type ExportResponse = {
+  export: Export;
 };
 
 export type Group = {
@@ -1525,6 +1582,7 @@ export type OperationId =
   | 'countViewTickets'
   | 'createAllowBlockRule'
   | 'createAutomation'
+  | 'createExport'
   | 'createGroup'
   | 'createGroupMembership'
   | 'createHelpCenterArticle'
@@ -1555,11 +1613,13 @@ export type OperationId =
   | 'deleteView'
   | 'deleteWebhook'
   | 'downloadAttachment'
+  | 'downloadExport'
   | 'endChatSession'
   | 'eraseUser'
   | 'exportUser'
   | 'getArticleTranslation'
   | 'getCurrentUser'
+  | 'getExport'
   | 'getGroup'
   | 'getHealth'
   | 'getHelpCenterArticle'
@@ -1710,6 +1770,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: CreateAutomationRequest;
+  };
+  /** Start a CSV export */
+  createExport: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateExportRequest;
   };
   /** Create a group */
   createGroup: {
@@ -1984,6 +2052,12 @@ export interface OperationInputs {
       id: string | number;
     };
   };
+  /** Get a download link for a finished export */
+  downloadExport: {
+    params: {
+      id: string | number;
+    };
+  };
   /** End a chat */
   endChatSession: {
     params: {
@@ -2028,6 +2102,12 @@ export interface OperationInputs {
     query?: {
       /** Comma-separated side-loads: organizations */
       include?: string;
+    };
+  };
+  /** Get the state of an export */
+  getExport: {
+    params: {
+      id: string | number;
     };
   };
   /** Get a group */
@@ -2877,6 +2957,7 @@ export interface OperationOutputs {
   countViewTickets: ViewCountResponse;
   createAllowBlockRule: AllowBlockRuleResponse;
   createAutomation: AutomationResponse;
+  createExport: ExportResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
   createHelpCenterArticle: ArticleResponse;
@@ -2907,11 +2988,13 @@ export interface OperationOutputs {
   deleteView: undefined;
   deleteWebhook: undefined;
   downloadAttachment: AttachmentDownloadResponse;
+  downloadExport: ExportDownloadResponse;
   endChatSession: ChatSessionResponse;
   eraseUser: undefined;
   exportUser: undefined;
   getArticleTranslation: ArticleTranslationResponse;
   getCurrentUser: UserResponse;
+  getExport: ExportResponse;
   getGroup: GroupResponse;
   getHealth: HealthResponse;
   getHelpCenterArticle: ArticleResponse;
@@ -3018,6 +3101,7 @@ export const OPERATIONS = {
   countViewTickets: { method: 'GET', path: '/views/{id}/count', base: 'api', csrf: false },
   createAllowBlockRule: { method: 'POST', path: '/allow_block_rules', base: 'api', csrf: true },
   createAutomation: { method: 'POST', path: '/automations', base: 'api', csrf: true },
+  createExport: { method: 'POST', path: '/exports', base: 'api', csrf: true },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
   createHelpCenterArticle: {
@@ -3093,6 +3177,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: false,
   },
+  downloadExport: { method: 'GET', path: '/exports/{id}/download', base: 'api', csrf: false },
   endChatSession: { method: 'POST', path: '/chat/sessions/{id}/end', base: 'api', csrf: true },
   eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true },
   exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
@@ -3103,6 +3188,7 @@ export const OPERATIONS = {
     csrf: false,
   },
   getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
+  getExport: { method: 'GET', path: '/exports/{id}', base: 'api', csrf: false },
   getGroup: { method: 'GET', path: '/groups/{id}', base: 'api', csrf: false },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
   getHelpCenterArticle: {

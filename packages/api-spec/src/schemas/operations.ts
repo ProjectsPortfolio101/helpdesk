@@ -9,6 +9,7 @@ import { auditEventOperations } from './audit-events.schema.ts';
 import { authOperations } from './auth.schema.ts';
 import { chatOperations } from './chat.schema.ts';
 import { commentOperations } from './comments.schema.ts';
+import { exportOperations } from './exports.schema.ts';
 import { groupOperations } from './groups.schema.ts';
 import { healthOperations } from './health.schema.ts';
 import { helpCenterArticleOperations } from './help-center-articles.schema.ts';
@@ -58,6 +59,7 @@ export const operations = [
   ...auditEventOperations,
   ...allowBlockRuleOperations,
   ...tenantOperations,
+  ...exportOperations,
 ] as const;
 
 /** Any one operation of the contract. */
