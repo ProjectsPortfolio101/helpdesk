@@ -8,6 +8,7 @@ import { healthOperations } from './health.schema.ts';
 import { searchOperations } from './search.schema.ts';
 import { ticketEventOperations } from './ticket-events.schema.ts';
 import { ticketOperations } from './tickets.schema.ts';
+import { userOperations } from './users.schema.ts';
 
 /** Every operation, grouped by resource. Order does not matter: the output is sorted. */
 export const operations = [
@@ -18,6 +19,7 @@ export const operations = [
   ...commentOperations,
   ...attachmentOperations,
   ...searchOperations,
+  ...userOperations,
 ] as const;
 
 /** Any one operation of the contract. */

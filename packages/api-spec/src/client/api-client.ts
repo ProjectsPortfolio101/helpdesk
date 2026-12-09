@@ -117,6 +117,15 @@ export type CreateUploadRequest = {
   size: number;
 };
 
+export type CreateUserRequest = {
+  name: string;
+  email: string;
+  locale?: string;
+  timezone?: string;
+  organization_id?: string;
+  tags?: Array<string>;
+};
+
 export type CreateWorkspaceRequest = {
   workspace_name: string;
   /** 3 to 63 characters; reserved and taken names are a 422 */
@@ -126,6 +135,10 @@ export type CreateWorkspaceRequest = {
   owner_name: string;
   owner_email: string;
   owner_password: string;
+};
+
+export type EraseUserRequest = {
+  confirm_email: string;
 };
 
 export type HealthResponse = {
@@ -356,6 +369,17 @@ export type UpdateTicketRequest = {
   comment?: CommentInput;
 };
 
+export type UpdateUserRequest = {
+  name?: string;
+  locale?: string | null;
+  timezone?: string | null;
+  organization_id?: string | null;
+  tags?: Array<string>;
+  role?: 'end_user' | 'agent' | 'admin' | 'owner';
+  ticket_scope?: 'all' | 'my_groups' | 'assigned_to_me';
+  chat_capacity?: number;
+};
+
 export type Upload = {
   /** The upload token: send it in attachment_ids of a comment */
   attachment_id: string;
@@ -367,6 +391,41 @@ export type Upload = {
 
 export type UploadResponse = {
   upload: Upload;
+};
+
+export type User = {
+  id: string;
+  role: 'end_user' | 'agent' | 'admin' | 'owner';
+  /** Lower case; null once the user is erased */
+  email: string | null;
+  name: string;
+  locale: string | null;
+  timezone: string | null;
+  /** Agents only (IAM-06) */
+  ticket_scope: ('all' | 'my_groups' | 'assigned_to_me') | null;
+  /** Agents only (CHT-04) */
+  chat_capacity: number | null;
+  /** Agents only (WS-05) */
+  presence: ('online' | 'away' | 'offline') | null;
+  organization_id: string | null;
+  tags: Array<string>;
+  is_verified: boolean;
+  /** Set when erasure ran (PRV-02) */
+  erased_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserListResponse = {
+  users: Array<User>;
+  meta: PageMeta;
+  links: PageLinks;
+  organizations?: Array<SideloadedOrganization>;
+};
+
+export type UserResponse = {
+  user: User;
+  organizations?: Array<SideloadedOrganization>;
 };
 
 export type UserSearchResult = {
@@ -392,15 +451,22 @@ export type OperationId =
   | 'createTicket'
   | 'createTicketComment'
   | 'createUpload'
+  | 'createUser'
   | 'createWorkspace'
+  | 'deactivateUser'
   | 'downloadAttachment'
+  | 'eraseUser'
+  | 'exportUser'
+  | 'getCurrentUser'
   | 'getHealth'
   | 'getReadiness'
   | 'getSession'
   | 'getTicket'
+  | 'getUser'
   | 'listTicketComments'
   | 'listTicketEvents'
   | 'listTickets'
+  | 'listUsers'
   | 'markTicketDuplicate'
   | 'requestPasswordReset'
   | 'search'
@@ -408,6 +474,7 @@ export type OperationId =
   | 'signOut'
   | 'signUp'
   | 'updateTicket'
+  | 'updateUser'
   | 'verifySignInTwoFactor';
 
 /** What each operation takes: path params, query, headers and body. */
@@ -464,6 +531,14 @@ export interface OperationInputs {
     };
     body: CreateUploadRequest;
   };
+  /** Create a customer */
+  createUser: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateUserRequest;
+  };
   /** Create a workspace and its owner */
   createWorkspace: {
     headers?: {
@@ -472,10 +547,48 @@ export interface OperationInputs {
     };
     body: CreateWorkspaceRequest;
   };
+  /** Deactivate a user */
+  deactivateUser: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Get a download link for an attachment */
   downloadAttachment: {
     params: {
       id: string | number;
+    };
+  };
+  /** Erase a person */
+  eraseUser: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: EraseUserRequest;
+  };
+  /** Export a person's data */
+  exportUser: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Get the signed-in user */
+  getCurrentUser: {
+    query?: {
+      /** Comma-separated side-loads: organizations */
+      include?: string;
     };
   };
   /** Liveness */
@@ -492,6 +605,16 @@ export interface OperationInputs {
     };
     query?: {
       /** Comma-separated side-loads: users, groups, organizations */
+      include?: string;
+    };
+  };
+  /** Get a user */
+  getUser: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      /** Comma-separated side-loads: organizations */
       include?: string;
     };
   };
@@ -537,6 +660,21 @@ export interface OperationInputs {
       /** Search operators, for example status:open */
       query?: string;
       sort?: 'created_at' | '-created_at' | 'updated_at' | '-updated_at';
+    };
+  };
+  /** List users */
+  listUsers: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      /** Comma-separated side-loads: organizations */
+      include?: string;
+      role?: 'end_user' | 'agent' | 'admin' | 'owner';
+      organization_id?: string;
+      /** Search words, for example a name or email */
+      query?: string;
     };
   };
   /** Mark a ticket as a duplicate */
@@ -609,6 +747,17 @@ export interface OperationInputs {
     };
     body: UpdateTicketRequest;
   };
+  /** Update a user */
+  updateUser: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateUserRequest;
+  };
   /** Finish sign-in with a TOTP code */
   verifySignInTwoFactor: {
     headers?: {
@@ -627,15 +776,22 @@ export interface OperationOutputs {
   createTicket: TicketResponse;
   createTicketComment: CommentResponse;
   createUpload: UploadResponse;
+  createUser: UserResponse;
   createWorkspace: WorkspaceResponse;
+  deactivateUser: undefined;
   downloadAttachment: AttachmentDownloadResponse;
+  eraseUser: undefined;
+  exportUser: undefined;
+  getCurrentUser: UserResponse;
   getHealth: HealthResponse;
   getReadiness: HealthResponse;
   getSession: SessionResponse;
   getTicket: TicketResponse;
+  getUser: UserResponse;
   listTicketComments: CommentListResponse;
   listTicketEvents: TicketEventListResponse;
   listTickets: TicketListResponse;
+  listUsers: UserListResponse;
   markTicketDuplicate: TicketResponse;
   requestPasswordReset: undefined;
   search: SearchResponse;
@@ -643,6 +799,7 @@ export interface OperationOutputs {
   signOut: undefined;
   signUp: undefined;
   updateTicket: TicketResponse;
+  updateUser: UserResponse;
   verifySignInTwoFactor: SessionResponse;
 }
 
@@ -659,20 +816,27 @@ export const OPERATIONS = {
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
   createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
   createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
+  createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
+  deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
   downloadAttachment: {
     method: 'GET',
     path: '/attachments/{id}/download',
     base: 'api',
     csrf: false,
   },
+  eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true },
+  exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
+  getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
   getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
+  getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false },
   listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
   listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
   listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false },
+  listUsers: { method: 'GET', path: '/users', base: 'api', csrf: false },
   markTicketDuplicate: {
     method: 'POST',
     path: '/tickets/{id}/duplicate_of',
@@ -685,6 +849,7 @@ export const OPERATIONS = {
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
+  updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
   verifySignInTwoFactor: {
     method: 'POST',
     path: '/auth/sign_in/two_factor',

@@ -1,0 +1,234 @@
+// Users: customers, agents, admins and owners (PRD section 15, IAM-07, WS-08, PRV-01, PRV-02).
+// ARCH-02a, ADR 0008. Fields follow the `user` table in packages/db/src/schema/identity.ts.
+// Credentials, TOTP secrets and password hashes never appear here (ADR 0005). Agents are invited
+// (IAM-07), so `POST /users` creates end users only.
+import { z } from 'zod';
+import {
+  includeParam,
+  listQuery,
+  listResponse,
+  Timestamp,
+  unsafeHeaders,
+  Uuid,
+} from './conventions.ts';
+import { defineOperation } from './operation.ts';
+import { named } from './registry.ts';
+import { SideloadedOrganization, UserRole } from './sideloads.schema.ts';
+import { Tag } from './tickets.schema.ts';
+
+/** Which tickets an agent sees (IAM-06): all, those in their groups or assigned to them, or only their own. */
+export const TicketScope = z.enum(['all', 'my_groups', 'assigned_to_me']);
+/** An agent's chat availability (WS-05). */
+export const Presence = z.enum(['online', 'away', 'offline']);
+
+/** A user in a path. */
+export const userParams = z.object({ id: Uuid });
+
+/** A user as the API returns it to staff. Agent-only fields are null for end users. */
+export const User = named(
+  'User',
+  z.object({
+    id: Uuid,
+    role: UserRole,
+    email: z.string().nullable().describe('Lower case; null once the user is erased'),
+    name: z.string(),
+    locale: z.string().nullable(),
+    timezone: z.string().nullable(),
+    ticket_scope: TicketScope.nullable().describe('Agents only (IAM-06)'),
+    chat_capacity: z.number().int().min(0).nullable().describe('Agents only (CHT-04)'),
+    presence: Presence.nullable().describe('Agents only (WS-05)'),
+    organization_id: Uuid.nullable(),
+    tags: z.array(z.string()),
+    is_verified: z.boolean(),
+    erased_at: Timestamp.nullable().describe('Set when erasure ran (PRV-02)'),
+    created_at: Timestamp,
+    updated_at: Timestamp,
+  }),
+  'A person in the workspace.',
+);
+
+/** `POST /users`: a customer. The email is matched lower-case within the workspace. */
+export const CreateUserRequest = named(
+  'CreateUserRequest',
+  z.strictObject({
+    name: z.string().trim().min(1).max(200),
+    email: z.email().max(254),
+    locale: z.string().max(35).optional(),
+    timezone: z.string().max(64).optional(),
+    organization_id: Uuid.optional(),
+    tags: z.array(Tag).max(50).optional(),
+  }),
+  'Creates an end user (a customer).',
+);
+
+/**
+ * `PATCH /users/{id}`. Profile fields need `user.create_end_user`; `role`, `ticket_scope` and
+ * `chat_capacity` also need `user.manage_agents`, checked by the use case (IAM-06, IAM-07). The
+ * email cannot be changed in the MVP (WS-08).
+ */
+export const UpdateUserRequest = named(
+  'UpdateUserRequest',
+  z
+    .strictObject({
+      name: z.string().trim().min(1).max(200).optional(),
+      locale: z.string().max(35).nullable().optional(),
+      timezone: z.string().max(64).nullable().optional(),
+      organization_id: Uuid.nullable().optional(),
+      tags: z.array(Tag).max(50).optional(),
+      role: UserRole.optional(),
+      ticket_scope: TicketScope.optional(),
+      chat_capacity: z.number().int().min(0).max(100).optional(),
+    })
+    .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' }),
+  'Changes a user.',
+);
+
+/** `POST /users/{id}/erase` (PRV-02a): the admin types the person's email to confirm. */
+export const EraseUserRequest = named(
+  'EraseUserRequest',
+  z.strictObject({ confirm_email: z.email().max(254) }),
+  'Confirms the erasure of one person.',
+);
+
+/** One user, with the side-loads asked for in `include`. */
+export const UserResponse = named(
+  'UserResponse',
+  z.object({ user: User, organizations: z.array(SideloadedOrganization).optional() }),
+  'One user and their organisation.',
+);
+
+/** A page of users. */
+export const UserListResponse = named(
+  'UserListResponse',
+  listResponse('users', User, { organizations: SideloadedOrganization }),
+  'A page of users and their organisations.',
+);
+
+const userSideloads = ['organizations'] as const;
+
+export const listUsers = defineOperation({
+  operationId: 'listUsers',
+  method: 'GET',
+  path: '/users',
+  tag: 'Users',
+  summary: 'List users',
+  access: { kind: 'session', capability: 'user.read' },
+  query: listQuery(userSideloads, {
+    role: UserRole.optional(),
+    organization_id: Uuid.optional(),
+    query: z.string().max(500).optional().describe('Search words, for example a name or email'),
+  }),
+  responses: { 200: { description: 'A page of users', schema: UserListResponse } },
+});
+
+export const createUser = defineOperation({
+  operationId: 'createUser',
+  method: 'POST',
+  path: '/users',
+  tag: 'Users',
+  summary: 'Create a customer',
+  description: 'Agents join by invitation (IAM-07), not through this operation.',
+  access: { kind: 'session', capability: 'user.create_end_user' },
+  headers: unsafeHeaders,
+  body: CreateUserRequest,
+  responses: { 201: { description: 'The new user', schema: UserResponse } },
+  errors: [409, 422],
+});
+
+export const getCurrentUser = defineOperation({
+  operationId: 'getCurrentUser',
+  method: 'GET',
+  path: '/users/me',
+  tag: 'Users',
+  summary: 'Get the signed-in user',
+  access: { kind: 'session', capability: 'user.read' },
+  query: z.object({ include: includeParam(userSideloads) }),
+  responses: { 200: { description: 'The signed-in user', schema: UserResponse } },
+});
+
+export const getUser = defineOperation({
+  operationId: 'getUser',
+  method: 'GET',
+  path: '/users/{id}',
+  tag: 'Users',
+  summary: 'Get a user',
+  description: 'A user of another workspace is 404 (TEN-02).',
+  access: { kind: 'session', capability: 'user.read' },
+  params: userParams,
+  query: z.object({ include: includeParam(userSideloads) }),
+  responses: { 200: { description: 'The user', schema: UserResponse } },
+});
+
+export const updateUser = defineOperation({
+  operationId: 'updateUser',
+  method: 'PATCH',
+  path: '/users/{id}',
+  tag: 'Users',
+  summary: 'Update a user',
+  description:
+    'Changing `role`, `ticket_scope` or `chat_capacity` needs user.manage_agents. A demotion ends ' +
+    "the user's sessions (IAM-07). The owner's role cannot be changed here.",
+  access: { kind: 'session', capability: 'user.create_end_user' },
+  params: userParams,
+  headers: unsafeHeaders,
+  body: UpdateUserRequest,
+  responses: { 200: { description: 'The updated user', schema: UserResponse } },
+  errors: [409, 422],
+});
+
+export const deactivateUser = defineOperation({
+  operationId: 'deactivateUser',
+  method: 'DELETE',
+  path: '/users/{id}',
+  tag: 'Users',
+  summary: 'Deactivate a user',
+  description:
+    'Deactivates, never deletes: all sessions end at once and tickets keep the assignee (IAM-07). ' +
+    'The owner cannot be deactivated (403).',
+  access: { kind: 'session', capability: 'user.manage_agents' },
+  params: userParams,
+  headers: unsafeHeaders,
+  responses: { 204: { description: 'The user is deactivated' } },
+});
+
+export const exportUser = defineOperation({
+  operationId: 'exportUser',
+  method: 'POST',
+  path: '/users/{id}/export',
+  tag: 'Users',
+  summary: "Export a person's data",
+  description:
+    'Starts the export job and writes the audit log; the file is ready in minutes (PRV-01).',
+  access: { kind: 'session', capability: 'privacy.manage' },
+  params: userParams,
+  headers: unsafeHeaders,
+  responses: { 202: { description: 'The export has started' } },
+});
+
+export const eraseUser = defineOperation({
+  operationId: 'eraseUser',
+  method: 'POST',
+  path: '/users/{id}/erase',
+  tag: 'Users',
+  summary: 'Erase a person',
+  description:
+    'Starts the erasure job after `confirm_email` matches the person; a mismatch is 422 (PRV-02a).',
+  access: { kind: 'session', capability: 'privacy.manage' },
+  params: userParams,
+  headers: unsafeHeaders,
+  body: EraseUserRequest,
+  responses: { 202: { description: 'The erasure has started' } },
+  errors: [409, 422],
+});
+
+/** Every Users operation, in the order of PRD section 15. */
+export const userOperations = [
+  listUsers,
+  createUser,
+  getCurrentUser,
+  getUser,
+  updateUser,
+  deactivateUser,
+  exportUser,
+  eraseUser,
+] as const;
