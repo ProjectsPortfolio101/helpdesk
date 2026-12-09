@@ -87,6 +87,19 @@ ADR 0007, audit log:
   purge runs before the first real tenant" a G4 gate item (recommended), or build it earlier?
 - [ ] Differences from PRD section 14.
 
+### ARCH-01c: migrations under forced RLS (ADR 0002 amendment, PR #164)
+
+From the ADR 0002 section "Migrations under forced RLS" (numbered 6 to 9 in the ADR). Draft; final
+after review.
+
+1. A migration that changes existing data locks those tables (reads and writes wait) until it
+   commits. Accept? Very large changes would become worker jobs; online changes are out of scope.
+2. Keep "no role with BYPASSRLS" and lift FORCE per migration (the template), rather than give the
+   migrator BYPASSRLS?
+3. Should `migrate()` itself turn on the `row_security = off` guard for migrations from 0015, so it
+   does not depend on the author? Recommended yes, as a small backend-dev story.
+4. Is a 5-second lock timeout right, accepting a deploy can fail at a busy moment and need a retry?
+
 ### ARCH-02a: API contract
 
 _Pending._ Also check that the named public list matches the decision of 9 Dec 2026 (sign-in,
