@@ -147,3 +147,8 @@ _From the Grafana "Build spend" dashboard at signing time._ P0 budget $180, Fabl
 4. On managed Postgres (G4) migration 0001 stops if an app role holds a grant the migrator cannot
    revoke. Runbook note needed (docs-writer); never grant roles to `helpdesk_api` or
    `helpdesk_worker`.
+5. Found in the ARCH-01b fix round: with a migrator that owns the tables but is not a superuser (likely
+   on managed Postgres at G4), adding or validating a foreign key on a tenant table with FORCE RLS
+   sees no rows, so orphan rows pass and the key is marked valid. Harmless today (empty or demo
+   data). Needs an ADR 0002 amendment and a migration-template rule before G4; story to be agreed
+   with Mohsin.
