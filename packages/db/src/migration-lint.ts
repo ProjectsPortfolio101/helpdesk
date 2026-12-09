@@ -57,6 +57,8 @@ interface Statement {
   readonly clean: string;
   /** Only comments removed (and quotes/`public.` dropped, lower case): strings and bodies stay, so `set_config('row_security', ...)` is visible. */
   readonly raw: string;
+  /** Lower-case names that were written in double quotes; `"group"` is a table, a bare `group` is a keyword. */
+  readonly quoted: ReadonlySet<string>;
 }
 
 const tidy = (text: string): string =>
@@ -75,11 +77,13 @@ function parse(sql: string): Statement[] {
   const result: Statement[] = [];
   let clean = '';
   let raw = '';
+  let quoted = new Set<string>();
   const flush = (): void => {
     const c = tidy(clean);
-    if (c.length > 0) result.push({ clean: c, raw: tidy(raw) });
+    if (c.length > 0) result.push({ clean: c, raw: tidy(raw), quoted });
     clean = '';
     raw = '';
+    quoted = new Set<string>();
   };
   let i = 0;
   while (i < sql.length) {
@@ -116,6 +120,7 @@ function parse(sql: string): Statement[] {
       const name = sql.slice(i + 1, end === -1 ? sql.length : end);
       clean += name;
       raw += name;
+      quoted.add(name.toLowerCase());
       i = end === -1 ? sql.length : end + 1;
     } else if (ch === '$') {
       const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(rest)?.[0];
@@ -179,7 +184,7 @@ function isCopy(statement: string): boolean {
 }
 
 /** Names a statement reads or changes, by the rules of the template (section 2); callers filter to tenant tables. */
-function tablesNeeded(statement: string): string[] {
+function tablesNeeded(statement: string, quoted: ReadonlySet<string>): string[] {
   const found: string[] = [];
   if (statement.startsWith('alter table ')) {
     const target = ALTER_TABLE.exec(statement)?.[1];
@@ -193,7 +198,8 @@ function tablesNeeded(statement: string): string[] {
     return found;
   }
   const changes = /^(update|delete|merge|insert|with)\b/.test(statement);
-  const isSelect = /^(select|with)\b/.test(statement) || isCopy(statement);
+  const copy = isCopy(statement);
+  const isSelect = /^(select|with)\b/.test(statement) || copy;
   if (!changes && !isSelect) return found;
   for (const m of statement.matchAll(/\b(?:update|delete from|merge into)\s+(?:only\s+)?(\w+)/g)) {
     found.push(m[1] as string);
@@ -203,6 +209,8 @@ function tablesNeeded(statement: string): string[] {
     if (target !== undefined) found.push(target);
   }
   found.push(...readTables(statement));
+  // A copy must not depend on where the tenant table sits in FROM: take every one named anywhere.
+  if (copy) found.push(...tenantTablesNamed(statement, quoted));
   return found;
 }
 
@@ -229,23 +237,42 @@ function readTables(statement: string): string[] {
   return found;
 }
 
+/** Reserved words that are also tenant table names: a real table of that name is always written quoted. */
+const KEYWORD_TABLES: ReadonlySet<string> = new Set(['group', 'user']);
+
+/**
+ * Every tenant table named anywhere in one statement, found as whole words so a table after a subquery,
+ * a function call or inside a bracketed join cannot hide. `group` and `user` count only when the source
+ * quoted them or they directly follow from, join, using, into or update (otherwise they are the GROUP BY
+ * and USER keywords). Can over-report (a column with a tenant table's name); that is the safe side.
+ */
+function tenantTablesNamed(statement: string, quoted: ReadonlySet<string>): string[] {
+  const words = new Set(statement.match(/\w+/g) ?? []);
+  return [...TENANT_SET].filter((t) => {
+    if (!words.has(t)) return false;
+    if (!KEYWORD_TABLES.has(t) || quoted.has(t)) return true;
+    return new RegExp(String.raw`\b(?:from|join|using|into|update)\s+${t}\b`).test(statement);
+  });
+}
+
 /**
  * The general copy rule (security findings M1, L5): a statement of any first word that writes to a table
- * with no tenant policy (a GLOBAL_TABLES entry, or a table created earlier in this file) and names a
+ * with no tenant policy (a GLOBAL_TABLES entry, or a table made by any CREATE TABLE in this file, before
+ * or after the statement) and names a
  * tenant table anywhere in its text, CTE bodies included. A write is the target of INSERT INTO, UPDATE
- * or MERGE INTO. The whole text is searched for tenant-table names as whole words (strings and bodies
- * are already blanked, comments removed) instead of parsing FROM/USING: a table after a subquery, a
- * function call or inside a bracketed join cannot hide. This can over-report (a column with a tenant
- * table's name); over-reporting a statement that writes outside the tenant tables is the safe side.
+ * or MERGE INTO. The tenant tables come from tenantTablesNamed (same search as the copy statements).
  * Returns the tenant tables named; empty when the statement is not such a copy.
  */
-function copiedTenantTables(statement: string, created: ReadonlySet<string>): string[] {
+function copiedTenantTables(
+  statement: string,
+  created: ReadonlySet<string>,
+  quoted: ReadonlySet<string>,
+): string[] {
   const writesOut = [
     ...statement.matchAll(/\b(?:insert into|update|merge into)\s+(?:only\s+)?(\w+)/g),
   ].some((m) => GLOBAL_SET.has(m[1] as string) || created.has(m[1] as string));
   if (!writesOut) return [];
-  const words = new Set(statement.match(/\w+/g) ?? []);
-  return [...TENANT_SET].filter((t) => words.has(t));
+  return tenantTablesNamed(statement, quoted);
 }
 
 /**
@@ -294,7 +321,7 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
   const disabled = new Map<string, { enable: boolean; force: boolean }>();
   for (const t of TENANT_SET) if (!created.has(t)) forced.set(t, true);
 
-  statements.forEach(({ clean: s, raw }, index) => {
+  statements.forEach(({ clean: s, raw, quoted }, index) => {
     // Checked on the text with strings kept: set_config('row_security', ...) lifts the guard too.
     if (index > 0 && /\brow_security\b/.test(raw)) {
       problems.push(report('*', 'only the first statement may name row_security (the guard)'));
@@ -317,8 +344,8 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
       );
     }
     const copy = isCopy(s);
-    const general = new Set(copiedTenantTables(s, created));
-    for (const table of new Set([...tablesNeeded(s), ...general])) {
+    const general = new Set(copiedTenantTables(s, created, quoted));
+    for (const table of new Set([...tablesNeeded(s, quoted), ...general])) {
       if (!forced.has(table)) continue;
       if (copy || general.has(table)) {
         // Reported inside the template too: the copy is a table or view with no tenant policy.
