@@ -8,6 +8,7 @@
 // with no usable severity fails the step too, unless its ID is listed with a reason in
 // scripts/osv-allowlist.txt.
 import { existsSync, readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const OSV = 'https://api.osv.dev/v1';
 const HIGH_SCORE = 7.0;
@@ -52,10 +53,14 @@ function loadAllowlist() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * POST/GET JSON to OSV. Network errors and 5xx responses are retried up to 4 times with increasing
- * backoff (1s, 2s, 4s, 8s). 4xx responses mean our request is wrong, so they fail immediately.
+ * POST/GET JSON to OSV. Network errors, 5xx, 408 (timeout) and 429 (rate limit) responses are retried
+ * up to 4 times with increasing backoff (1s, 2s, 4s, 8s). Other 4xx responses mean our request is
+ * wrong, so they fail immediately.
+ * @param {string} path API path under the OSV base URL
+ * @param {object} [body] JSON body; when given the request is a POST
+ * @returns {Promise<any>} parsed JSON response
  */
-async function osv(path, body) {
+export async function osv(path, body) {
   const MAX_RETRIES = 4;
   for (let attempt = 0; ; attempt++) {
     let retryable = true;
@@ -67,7 +72,7 @@ async function osv(path, body) {
         signal: AbortSignal.timeout(30_000),
       });
       if (res.ok) return await res.json();
-      retryable = res.status >= 500;
+      retryable = res.status >= 500 || res.status === 408 || res.status === 429;
       throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       if (!retryable || attempt === MAX_RETRIES)
@@ -196,8 +201,10 @@ async function main() {
   process.exit(failures ? 1 : 0);
 }
 
-// Importable for the proofs in the PR; only runs the check when executed directly.
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Importable for the proofs in the PR; only runs the check when executed directly. Compare through
+// pathToFileURL: a raw `file://${argv[1]}` string never matches when the path contains a space or
+// another character that URLs encode, which would make this gate exit 0 having checked nothing.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await main().catch((err) => {
     console.error(`osv: ${err.message}`);
     process.exit(1);
