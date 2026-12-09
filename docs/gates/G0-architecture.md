@@ -34,8 +34,8 @@ Answered by Mohsin on 9 Dec 2026, ahead of signing:
 - [x] Storage: one private bucket, tenant-prefixed keys (ADR 0004).
 - [x] Unattached uploads are kept 24 hours, then removed by the retention worker.
 - [x] Role names `helpdesk_api` and `helpdesk_worker` are final.
-- [ ] Hand-written SQL migrations with a Drizzle columns-only mirror: Mohsin asked for the
-  condition (drift check and down-migration round trip in TEN-02, #14).
+- [x] Hand-written SQL migrations with a Drizzle columns-only mirror, on condition that TEN-02 (#14)
+  ships the mirror drift check and the down-migration round trip before P0 closes.
 - [x] Global `tenant` table readable without tenant context: replaced by a SECURITY DEFINER host
   lookup in TEN-01 (#13), per the ARCH-01a security review.
 - [x] Commit `7d35856` (partly written through shell commands) is kept; three reviews checked it.
@@ -75,9 +75,9 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | Story | Planned | Passed |
 | --- | --- | --- |
 | INFRA-01 | 6 | 6 |
-| INFRA-02a | 4 | |
-| ARCH-01a | 4 | |
-| ARCH-02c | 3 | |
+| INFRA-02a | 4 | 4 (PR #143) |
+| ARCH-01a | 4 | 4 (PR #151) |
+| ARCH-02c | 3 | 3 (PR #150) |
 | ARCH-01b | | |
 | ARCH-02a | | |
 | ARCH-02b | 0 (design only) | |
