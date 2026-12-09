@@ -1,0 +1,18 @@
+{
+  "budgets": [
+    {
+      "name": "widget (PERF-05)",
+      "workspace": "apps/widget",
+      "dir": "apps/widget/dist",
+      "extensions": [".js"],
+      "maxGzipBytes": 61440
+    },
+    {
+      "name": "agent app first load (PERF-04)",
+      "workspace": "apps/web",
+      "dir": "apps/web/.next/static/chunks",
+      "extensions": [".js"],
+      "maxGzipBytes": 307200
+    }
+  ]
+}

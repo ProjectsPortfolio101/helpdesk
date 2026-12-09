@@ -1,0 +1,4 @@
+# Advisories accepted by `pnpm osv` although OSV gives them no usable severity (INFRA-01, SEC-05).
+# One per line: `<advisory id or alias> <reason and review date>`. `#` starts a comment.
+# Empty on purpose: a record with no severity fails the build until someone reviews it and lists it
+# here with a reason. Records rated HIGH or CRITICAL are never accepted, listed or not.

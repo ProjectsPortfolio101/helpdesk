@@ -1,0 +1,10 @@
+# Pre-commit hooks (INFRA-01, SEC-04). Installed by `pnpm install` through the root "prepare" script.
+# gitleaks runs first so a secret is refused before anything else touches the commit. It needs the
+# `gitleaks` binary on PATH (brew install gitleaks); CI runs the same scan in secret-scan.yml.
+pre-commit:
+  parallel: false
+  jobs:
+    - name: gitleaks
+      run: gitleaks git --pre-commit --staged --redact --verbose --no-banner
+    - name: lint-staged
+      run: pnpm exec lint-staged

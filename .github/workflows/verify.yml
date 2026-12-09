@@ -1,0 +1,57 @@
+# The single required PR check, named `verify` (INFRA-01; SEC-04, SEC-05, QA-01, A11Y-05, PERF-04,
+# PERF-05). It runs `pnpm verify`, the same command developers run locally, so CI and laptop cannot
+# drift: format, lint, typecheck, unit, integration, affected e2e, axe, bundle size, pnpm audit, OSV.
+# Gitleaks is deliberately NOT repeated here: secret-scan.yml owns the CI scan and reports it.
+# The job id is the status name; keep exactly one job so there is exactly one `verify` status.
+name: verify
+
+on:
+  pull_request:
+  # Runs on main too so the pnpm and turbo caches are written from main: GitHub Actions caches
+  # saved on a PR branch are not readable by other PRs, only caches from the default branch are.
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  # Never cancel a main run: it exists to write the shared caches.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history so `turbo --affected` can diff against the PR base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # pnpm version comes from "packageManager" in package.json (Node 26 no longer ships corepack).
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # Turborepo local cache kept in the GitHub Actions cache (ADR 0001: no Vercel Remote Cache).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify
+        run: pnpm verify
