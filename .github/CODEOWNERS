@@ -8,6 +8,8 @@
 /.github/                           @mhussain101
 /scripts/merge-gate.sh              @mhussain101
 /docs/gates/                        @mhussain101
+/docs/prd/                          @mhussain101
+/docs/research/                     @mhussain101
 
 /packages/db/                       @mhussain101
 /apps/api/src/auth/                 @mhussain101
