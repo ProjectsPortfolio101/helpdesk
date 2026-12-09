@@ -11,3 +11,9 @@ minimumReleaseAge: 10080
 # "prepare" script instead of its own postinstall.
 allowBuilds:
   lefthook: false
+  # Transitive via @testcontainers/postgresql (packages/db, tests only). cpu-features and ssh2 are
+  # optional native speedups for Testcontainers' SSH support, which we do not use; protobufjs's
+  # postinstall only does a version-scheme check. Denied explicitly so frozen installs exit 0.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
