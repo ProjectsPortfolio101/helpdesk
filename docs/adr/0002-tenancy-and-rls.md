@@ -201,7 +201,11 @@ loudly. Tests did not see the gap because the container's superuser bypasses RLS
    a tenant table that the same file does not create: `SET LOCAL lock_timeout = '5s'`;
    `ALTER TABLE <t> NO FORCE ROW LEVEL SECURITY` on every tenant table the statement or its
    triggers read or change (both sides of a key, parents first); the statement;
-   `ALTER TABLE <t> FORCE ROW LEVEL SECURITY` on each; a comment saying why.
+   `ALTER TABLE <t> FORCE ROW LEVEL SECURITY` on each; a comment saying why. **Every `NO FORCE`
+   and `FORCE` line is a top-level statement of the file**, never inside a `DO` block, a function
+   body or a string run with `EXECUTE`: the lint and the reviewer follow the block by its
+   top-level lines, and a switch hidden in a body gets past the guard and `lintRls()`.
+   The lint refuses `NO FORCE` or `DISABLE ROW LEVEL SECURITY` in any of those places.
 3. **Tenants stay apart inside the block.** While the block is open the migrator reads and writes
    every tenant's rows in the listed tables, and only the text of the statement keeps tenants
    apart. So:
@@ -211,9 +215,12 @@ loudly. Tests did not see the gap because the container's superuser bypasses RLS
      includes `tenant_id`. A composite foreign key stops a row pointing at another tenant's row,
      not a value being copied from one.
    - **Tenant rows never leave RLS.** They are written only into a table in `TENANT_TABLES`, with
-     the `tenant_id` of the row they were read from. `CREATE TABLE ... AS`, `SELECT ... INTO`,
-     `CREATE MATERIALIZED VIEW` and `INSERT ... SELECT` into a non-tenant table are refused by the
-     lint when they read a tenant table, also inside the block.
+     the `tenant_id` of the row they were read from. The lint refuses, also inside the block and
+     when it finds an existing tenant table in the statement: `CREATE TABLE ... AS`,
+     `SELECT ... INTO`, `CREATE MATERIALIZED VIEW`, `INSERT ... SELECT` into a non-tenant table,
+     and any statement with an `INSERT`, `UPDATE` or `MERGE` (also inside a `WITH` query) whose
+     target is a `GLOBAL_TABLES` entry or a table created in the same file. What it misses is
+     under "Known limits of the lint".
 
    Wrong, although it passes the lint and the guard (every tenant's tickets take one tenant's
    default locale):
@@ -290,21 +297,48 @@ option 2 later only deletes lines.
   fails on any later migration that reads a tenant table outside a block, on an empty database.
 - `lintMigrations()` (`pnpm --filter @helpdesk/db lint:migrations`, in `pnpm verify` and CI) reads
   every migration file, up and down, except the 14 that exist today (a fixed list of names that
-  never grows, not a number test), with comments, string literals and dollar-quoted bodies
-  removed. It reports the file and the table for: a first statement that is not the guard, a
-  later statement that names `row_security` (also inside a string, as in `set_config`), or a
-  `BEGIN`, `COMMIT` or `ROLLBACK` (table `*`); a statement in the "Context" list that names an
-  existing tenant table while that table is not lifted at that point in the file; a copy of
-  tenant rows out of RLS (rule 3: the four statements named there), also inside the block; and a
-  table left with FORCE off or RLS disabled at the end of the file.
-- **Known limits of the lint.** It reads text, so it is an early warning. The template (its
-  section 5) lists each limit and what covers it:
-  - `DO` blocks, functions the migration calls, triggers, views: the guard raises `42501`.
-  - A copy the lint does not recognise (`WITH ... INSERT INTO <non-tenant table> SELECT ...`, an
-    `UPDATE` or `MERGE` on a non-tenant table that reads a tenant table, `COPY ... TO`): inside
-    the block the guard does not stop it either. Review only, until the lint follow-up below.
+  never grows, not a number test). It splits each file into top-level statements and applies its
+  rules to them with comments, string literals and dollar-quoted bodies removed; two searches
+  (`row_security`, and row security switched off) also read the strings and bodies. It reports
+  the file and the table for:
+  - a first statement that is not the guard (table `*`; nothing else is then reported for that
+    file); a later statement that names `row_security`, also inside a string or a body, as in
+    `set_config` (table `*`); a top-level `BEGIN`, `COMMIT` or `ROLLBACK` (table `*`);
+  - a top-level statement of a kind in "Context" (or a `MERGE`) that names an existing tenant
+    table while that table is not lifted at that point in the file;
+  - a copy of tenant rows out of RLS, also inside the block: `CREATE TABLE ... AS`,
+    `SELECT ... INTO`, `CREATE MATERIALIZED VIEW` and `INSERT ... SELECT` into a non-tenant table
+    that name an existing tenant table straight after `FROM`, `JOIN` or `USING`; and (the general
+    copy rule, security findings M1 and L5) any statement with an `INSERT`, `UPDATE` or `MERGE`
+    whose target is a `GLOBAL_TABLES` entry or a table created in the same file, for every
+    existing tenant table named anywhere in that statement;
+  - `NO FORCE` or `DISABLE ROW LEVEL SECURITY` written inside a `DO` block, any other
+    dollar-quoted body or a string (finding L6; the table, or `*` when the name cannot be read);
+  - a table left with FORCE off or RLS disabled at the end of the file (after a `DISABLE`, both
+    `ENABLE` and `FORCE` must follow).
+- **Known limits of the lint** (checked against `migration-lint.ts` at `627c0a1`). It reads text,
+  so it is an early warning. The template (its section 5) lists each limit and what covers it:
+  - Statements inside `DO` blocks, functions the migration calls, triggers and views are not
+    read (row security switched off is the one exception, above): the guard raises `42501`.
+  - A tenant table is found only straight after `FROM`, `JOIN` or `USING` (each name of a comma
+    list; inside subqueries and `WITH` queries too), except by the general copy rule, which
+    searches the whole statement. A table after a subquery or a function in a `FROM` list, or
+    inside a bracketed join, is missed. If it is not lifted, the guard raises `42501`. If it is
+    lifted, a `CREATE TABLE ... AS`, `SELECT ... INTO` or `CREATE MATERIALIZED VIEW` written
+    that way copies tenant rows and passes the lint and the guard: review only, until the lint
+    follow-up below.
+  - Other copies the lint misses, review only: `COPY ... TO`, a copy inside a `DO` block or a
+    function, and a copy from a tenant table created in the same file.
+  - Row security switched off in a body through SQL joined from pieces
+    (`EXECUTE 'NO ' || 'FORCE ...'`): review only. That takes intent, not a slip.
+  - False reports, no risk. The general copy rule matches whole words, so in a statement that
+    writes to a global table or to a table created in the file it reports a column or keyword
+    spelled like a tenant table (`comment`, `user`, the `GROUP` of `GROUP BY`). It also refuses
+    filling a new tenant table from an existing one in the file that creates it (the template
+    says: create it in one migration, fill it in the next). The two text searches fire on their
+    words in a message, or in a comment inside a body. A `FROM` inside an expression
+    (`extract(year FROM x)`) is read as a table.
   - The `lock_timeout` line: review only.
-  - A `FROM` inside an expression (`extract(year FROM x)`): at worst a false report.
   - A down file run by hand outside a transaction: template rule 9, until TEN-02 (#14).
 - **No fitness check: the `tenant_id` match of rule 3.** No test, lint or constraint fails when a
   join inside a block leaves out `tenant_id`. It is checked by review alone (the template's
@@ -329,6 +363,12 @@ option 2 later only deletes lines.
   and it counts per statement; `transaction_timeout` ended the session (`25P04`); and after
   `ALTER ROLE ... BYPASSRLS` the guard raised nothing and one `UPDATE` with no block changed both
   tenants' tickets.
+- **Checked by running the lint, fix round 2** (`627c0a1`, 76 scratch migrations outside the
+  repo, removed afterwards): each "reports" and "misses" statement above, and each row of the
+  template's section 5 that is about the lint, was run. Inside a block with `ticket` lifted,
+  `CREATE TABLE x AS SELECT t.* FROM (SELECT 1) s, ticket t` linted clean, as did the same shape
+  written as `SELECT ... INTO` and as `CREATE MATERIALIZED VIEW`; `UPDATE tenant ... FROM
+  (SELECT 1) s, ticket t` was refused.
 
 **Revisit when** a migration must change a table too large to lock for a few seconds, Postgres
 changes how owners and FORCE interact (the controls fail), we move to a host that forbids
@@ -342,11 +382,16 @@ again).
 - TEN-02's down runner runs each down file as one transaction, stops at the first error, runs
   `lintRls()` afterwards and handles `Reversible: no`. Until it exists a down is run by hand as in
   the template. TEN-02 (#14) should carry this as an acceptance criterion, not as a note.
-- Migration lint, two additions (backend-dev, tests first): treat as a copy any statement that
-  writes to a non-tenant table and reads a tenant table (`WITH ... INSERT`, `UPDATE`, `MERGE`);
-  and report a statement inside a block that names two tenant tables, or one twice, and has no
-  `tenant_id` in it. The second is a rough check: it would catch the "wrong" example of rule 3,
-  not every missing match.
+- Migration lint. **Done in this story** (`6c42ee0`, `627c0a1`): the general copy rule (any
+  statement that writes to a `GLOBAL_TABLES` entry or a table created in the same file and names
+  a tenant table), and the refusal of row security switched off inside a body or a string.
+  **Still open** (backend-dev, tests first, before the first real migration `0015`):
+  (a) give `CREATE TABLE ... AS`, `SELECT ... INTO` and `CREATE MATERIALIZED VIEW` the same
+  whole-statement search for tenant tables, which closes the copy limit above; (b) stop the
+  false reports of the general copy rule on `GROUP BY` and `user`, and decide whether filling a
+  table created in the same file passes when that table is in `TENANT_TABLES`; (c) report a
+  statement inside a block that names two tenant tables, or one twice, and has no `tenant_id` in
+  it. (c) is a rough check: it would catch the "wrong" example of rule 3, not every missing match.
 - `statement_timeout` in the block: decide the number and add a test (`57014`, not recorded,
   `lintRls()` empty) before the first migration that runs on real tenant data (G4).
 - `migrate()` should refuse a login that is a superuser or has `BYPASSRLS` (an option, off for
@@ -357,7 +402,8 @@ again).
   the database; never the host's built-in admin login, which on some hosts (Neon, for example)
   carries `BYPASSRLS`. Take a backup before any down labelled `destructive`.
 - `migrate(url, dir?)` would let tests apply fixtures without mocking `node:fs/promises`.
-- ADR 0006 section 4 still says "follow-up for ADR 0002"; it needs a pointer to this section.
+- Done (fix round 2): ADR 0006 section 4 said "follow-up for ADR 0002"; it now points to this
+  section.
 
 ### Questions Mohsin checks at G0 (ARCH-01c)
 
