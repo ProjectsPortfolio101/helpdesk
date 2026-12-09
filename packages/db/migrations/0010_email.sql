@@ -60,9 +60,11 @@ CREATE TABLE suspended_email (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, raw_storage_key),
-  -- ADR 0004: an object key always starts with its own tenant's prefix.
-  CONSTRAINT suspended_email_storage_key_tenant_prefix
-    CHECK (starts_with(raw_storage_key, 'tenants/' || tenant_id::text || '/'))
+  -- ADR 0004: the key is exactly tenants/<this row's tenant_id>/inbound-email/<lower-case uuid>,
+  -- so a row can never point at another tenant's object. Anchored and case-sensitive (~).
+  CONSTRAINT suspended_email_storage_key_format
+    CHECK (raw_storage_key ~ ('^tenants/' || tenant_id::text
+      || '/inbound-email/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
 );
 COMMENT ON TABLE suspended_email IS 'Quarantined inbound email; sender and subject are personal data. Tenant-owned (ADR 0002, 0004).';
 CREATE INDEX suspended_email_created_idx ON suspended_email (tenant_id, created_at);

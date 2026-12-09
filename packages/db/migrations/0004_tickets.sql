@@ -137,10 +137,13 @@ CREATE TABLE attachment (
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, storage_key),
   CHECK (num_nonnulls(comment_id, article_id) <= 1),
-  -- ADR 0004: an object key always starts with its own tenant's prefix, so a row can never point
-  -- at another tenant's file.
-  CONSTRAINT attachment_storage_key_tenant_prefix
-    CHECK (starts_with(storage_key, 'tenants/' || tenant_id::text || '/')),
+  -- ADR 0004: the key is exactly tenants/<this row's tenant_id>/attachments/<lower-case uuid>, so a
+  -- row can never point at another tenant's file (no "..", no empty or extra segments, no other
+  -- kind). Anchored and case-sensitive (~). The tenant part is the row's own tenant_id; uuid::text
+  -- is always lower case, so it is safe inside the pattern.
+  CONSTRAINT attachment_storage_key_format
+    CHECK (storage_key ~ ('^tenants/' || tenant_id::text
+      || '/attachments/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
   -- No ON DELETE action on purpose: deleting a comment must not silently drop the only pointer to
   -- a stored file. The cleanup job deletes the object, then this row, then the comment (ADR 0004).
   FOREIGN KEY (tenant_id, comment_id) REFERENCES comment (tenant_id, id),

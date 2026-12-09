@@ -35,8 +35,11 @@ Rules INFRA-02b and later stories follow literally:
 3. **One builder.** Keys are built by one function, `storageKey(tenantId, kind, rowId)`, in
    `packages/services/src/storage/storage-key.ts`. No other code concatenates a key.
 4. **The row is the only way to a file.** `attachment.storage_key` and
-   `suspended_email.raw_storage_key` each have a `CHECK` that the key starts with
-   `tenants/<that row's tenant_id>/`, and are unique per tenant. Both tables are under RLS.
+   `suspended_email.raw_storage_key` each have an anchored, case-sensitive regex `CHECK` that the
+   key is exactly `tenants/<that row's tenant_id>/<kind>/<lower-case uuid>`, with the kind fixed
+   per table (`attachments`, `inbound-email`), and are unique per tenant. Both tables are under
+   RLS. The database does not require the key's row id to equal the row's `id`; INFRA-02b's
+   `storageKey` builder enforces that.
 5. **Upload.** Inside `withTenant`, the api inserts the `attachment` row (`scan_status =
    'pending'`, not yet attached), then returns a presigned upload URL for that exact key. The
    declared size and type are checked before signing; the scan job checks the real size and
@@ -64,9 +67,11 @@ Rules INFRA-02b and later stories follow literally:
 
 - The two `CHECK` constraints and the unique keys are in migrations `0004_tickets.sql` and
   `0010_email.sql`; `tenant-isolation.integration.test.ts` proves tenant B cannot read tenant A's
-  `attachment` or `suspended_email` rows, so it cannot learn a key.
-- **To be added by INFRA-02b (#141):** an integration test that a row whose key carries another
-  tenant's prefix is rejected by the database; that tenant B asking for tenant A's attachment ID
+  `attachment` or `suspended_email` rows, so it cannot learn a key, and ("Storage keys follow the
+  ADR 0004 format") that the database rejects traversal, empty or extra segments, an unknown kind,
+  and a non-UUID or upper-case row id.
+- **To be added by INFRA-02b (#141):** a unit test that `storageKey` puts the row's own `id` in
+  the key; an integration test that tenant B asking for tenant A's attachment ID
   gets 404; and that a link stops working after its expiry. A lint rule (devops-engineer) that
   only `storage-key.ts` may contain the literal `tenants/`.
 

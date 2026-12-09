@@ -13,6 +13,8 @@
 DO $$
 DECLARE
   app_role text;
+  granted_role text;
+  grantor_role text;
 BEGIN
   FOREACH app_role IN ARRAY ARRAY['helpdesk_api', 'helpdesk_worker'] LOOP
     BEGIN
@@ -31,6 +33,27 @@ BEGIN
       EXECUTE format(
         'ALTER ROLE %I NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT',
         app_role);
+    END IF;
+    -- A role that already existed may also be a member of other roles (roles are cluster-wide, so
+    -- someone may have granted one). Membership lets the role SET ROLE to whatever it was granted,
+    -- for example a BYPASSRLS role or the table owner, so every membership is revoked. Each grant
+    -- is revoked as its recorded grantor (PostgreSQL 16+ keys grants by grantor). Idempotent: a
+    -- second run finds no rows. connectDatabase() refuses any membership as a second line.
+    FOR granted_role, grantor_role IN
+      SELECT g.rolname, gr.rolname
+        FROM pg_auth_members m
+        JOIN pg_roles g ON g.oid = m.roleid
+        JOIN pg_roles gr ON gr.oid = m.grantor
+        JOIN pg_roles r ON r.oid = m.member
+       WHERE r.rolname = app_role
+    LOOP
+      EXECUTE format('REVOKE %I FROM %I GRANTED BY %I CASCADE', granted_role, app_role, grantor_role);
+    END LOOP;
+    -- Fail the migration, rather than leave an unsafe role behind, if any grant could not be removed.
+    IF EXISTS (
+      SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = app_role
+    ) THEN
+      RAISE EXCEPTION 'Role % is still a member of another role; revoke it by hand (ADR 0002).', app_role;
     END IF;
   END LOOP;
 END $$;

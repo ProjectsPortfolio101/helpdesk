@@ -60,7 +60,8 @@ Rules every later story follows literally:
    `tenantId` is not a UUID and an `Error` if nested: pass `tx` down instead. `tenantId` comes from
    the session or the job payload, never from a request body. Repositories take `tx` as their first
    argument. `connectDatabase()` (`@helpdesk/db/client`) refuses to start on a role that is a
-   superuser, has `BYPASSRLS` or owns a table.
+   superuser, has `BYPASSRLS`, owns a table or is a member of any role. Migration `0001` revokes
+   every membership a pre-existing app role carries, and fails if one cannot be revoked.
 5. **Migrations are hand-written SQL** in `packages/db/migrations/NNNN_<slug>.sql`, each with a
    `.down.sql`, applied by `migrate()` (advisory lock, one transaction each, checksum so a merged
    file is never edited). The Drizzle files in `src/schema/<area>.ts` are a typed mirror with
@@ -115,7 +116,9 @@ All in `packages/db/src`, run by `pnpm verify` against Postgres 18 in Testcontai
   `tenant_id`. Also `pnpm --filter @helpdesk/db lint:rls`.
 - `tenant-isolation.integration.test.ts`: tenant B reads, updates and deletes no tenant A row in
   any of the 38 tables; no context and empty context return zero rows.
-- `roles.integration.test.ts`: neither role is a superuser, has `BYPASSRLS` or owns a table.
+- `roles.integration.test.ts`: neither role is a superuser, has `BYPASSRLS`, owns a table or is a
+  member of any role; `migrate()` strips a pre-existing membership; `connectDatabase()` refuses a
+  role that is a member of a superuser or `BYPASSRLS` role.
 - `tables.integration.test.ts`: the two lists equal the catalog, each table exactly once.
 - **Not covered here:** `withTenant` and `connectDatabase` have no committed test. TEN-02 (#14)
   must add them (nesting, bad ID, setting gone after commit, guard refuses the owner).

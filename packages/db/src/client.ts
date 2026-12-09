@@ -21,8 +21,9 @@ let database: Database | undefined;
 /**
  * Opens the pool and proves the connection cannot bypass row-level security.
  * Call once at process start, before the first `withTenant`.
- * @throws if called twice, or if the role is a superuser, has BYPASSRLS, or owns (or is a member
- * of a role that owns) a table. An app that could skip RLS must not start (CLAUDE.md rule 4).
+ * @throws if called twice, or if the role is a superuser, has BYPASSRLS, owns (or is a member
+ * of a role that owns) a table, or is a member of any role at all. An app that could skip RLS
+ * must not start (CLAUDE.md rule 4).
  */
 export async function connectDatabase(config: DatabaseConfig): Promise<void> {
   if (pool) throw new Error('connectDatabase was already called; one pool per process.');
@@ -36,19 +37,25 @@ export async function connectDatabase(config: DatabaseConfig): Promise<void> {
       rolsuper: boolean;
       rolbypassrls: boolean;
       owns_table: boolean;
+      has_membership: boolean;
     }>(`
       SELECT r.rolname AS role, r.rolsuper, r.rolbypassrls,
              EXISTS (
                SELECT 1 FROM pg_tables t
                WHERE t.schemaname = 'public' AND pg_has_role(current_user, t.tableowner, 'MEMBER')
-             ) AS owns_table
+             ) AS owns_table,
+             EXISTS (
+               SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid
+             ) AS has_membership
       FROM pg_roles r
       WHERE r.rolname = current_user`);
     const role = rows[0];
-    if (!role || role.rolsuper || role.rolbypassrls || role.owns_table) {
+    // Any membership is refused, not only a privileged one: SET ROLE to a granted role reaches
+    // whatever that role can do (superuser, BYPASSRLS, table owner), now or after a later GRANT.
+    if (!role || role.rolsuper || role.rolbypassrls || role.owns_table || role.has_membership) {
       throw new Error(
         `Refusing to connect as ${role?.role ?? 'an unknown role'}: it can bypass row-level security ` +
-          '(superuser, BYPASSRLS or table owner). Connect as an app role (ADR 0002).',
+          '(superuser, BYPASSRLS, table owner or member of another role). Connect as an app role (ADR 0002).',
       );
     }
   } catch (error) {

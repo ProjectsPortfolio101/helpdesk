@@ -83,7 +83,7 @@ export const attachments = pgTable('attachment', {
   contentType: text('content_type').notNull(),
   /** Bytes. */
   size: bigint('size', { mode: 'number' }).notNull(),
-  /** Must start with `tenants/<tenant_id>/`; a CHECK constraint enforces it (ADR 0004). */
+  /** Exactly `tenants/<tenant_id>/attachments/<uuid>`; a CHECK constraint enforces it (ADR 0004). */
   storageKey: text('storage_key').notNull(),
   /** `pending`, `clean` or `infected`; downloadable only when `clean`. */
   scanStatus: text('scan_status').notNull().default('pending'),

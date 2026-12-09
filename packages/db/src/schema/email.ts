@@ -32,7 +32,7 @@ export const suspendedEmails = pgTable('suspended_email', {
   fromAddress: text('from_address').notNull(),
   subject: text('subject'),
   reason: text('reason').notNull(),
-  /** Must start with `tenants/<tenant_id>/`; a CHECK constraint enforces it (ADR 0004). */
+  /** Exactly `tenants/<tenant_id>/inbound-email/<uuid>`; a CHECK constraint enforces it (ADR 0004). */
   rawStorageKey: text('raw_storage_key').notNull(),
   createdAt: createdAt(),
 });
