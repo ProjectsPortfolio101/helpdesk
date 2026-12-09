@@ -8,6 +8,16 @@ export type AcceptInvitationRequest = {
   password: string;
 };
 
+export type AttachmentDownload = {
+  /** Presigned download URL */
+  url: string;
+  expires_at: string;
+};
+
+export type AttachmentDownloadResponse = {
+  download: AttachmentDownload;
+};
+
 export type BulkUpdateTicketsRequest = {
   ids: Array<string>;
   changes: {
@@ -97,6 +107,14 @@ export type CreateTicketRequest = {
   tags?: Array<string>;
   due_at?: string;
   custom_fields?: Array<TicketCustomFieldInput>;
+};
+
+export type CreateUploadRequest = {
+  filename: string;
+  /** Declared MIME type, checked by magic bytes later */
+  content_type: string;
+  /** Declared size in bytes; the use case enforces the 20 MB limit */
+  size: number;
 };
 
 export type CreateWorkspaceRequest = {
@@ -316,6 +334,19 @@ export type UpdateTicketRequest = {
   comment?: CommentInput;
 };
 
+export type Upload = {
+  /** The upload token: send it in attachment_ids of a comment */
+  attachment_id: string;
+  /** Presigned URL for this exact object; PUT the file to it */
+  upload_url: string;
+  /** When the upload URL stops working */
+  expires_at: string;
+};
+
+export type UploadResponse = {
+  upload: Upload;
+};
+
 export type WorkspaceResponse = {
   workspace: {
     id: string;
@@ -331,7 +362,9 @@ export type OperationId =
   | 'confirmPasswordReset'
   | 'createTicket'
   | 'createTicketComment'
+  | 'createUpload'
   | 'createWorkspace'
+  | 'downloadAttachment'
   | 'getHealth'
   | 'getReadiness'
   | 'getSession'
@@ -393,6 +426,14 @@ export interface OperationInputs {
     };
     body: CommentInput;
   };
+  /** Start a file upload */
+  createUpload: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateUploadRequest;
+  };
   /** Create a workspace and its owner */
   createWorkspace: {
     headers?: {
@@ -400,6 +441,12 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: CreateWorkspaceRequest;
+  };
+  /** Get a download link for an attachment */
+  downloadAttachment: {
+    params: {
+      id: string | number;
+    };
   };
   /** Liveness */
   getHealth: Record<never, never>;
@@ -536,7 +583,9 @@ export interface OperationOutputs {
   confirmPasswordReset: undefined;
   createTicket: TicketResponse;
   createTicketComment: CommentResponse;
+  createUpload: UploadResponse;
   createWorkspace: WorkspaceResponse;
+  downloadAttachment: AttachmentDownloadResponse;
   getHealth: HealthResponse;
   getReadiness: HealthResponse;
   getSession: SessionResponse;
@@ -565,7 +614,14 @@ export const OPERATIONS = {
   },
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
   createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
+  createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
+  downloadAttachment: {
+    method: 'GET',
+    path: '/attachments/{id}/download',
+    base: 'api',
+    csrf: false,
+  },
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
   getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },

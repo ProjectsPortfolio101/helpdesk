@@ -13,6 +13,7 @@
     }
   ],
   "tags": [
+    { "name": "Attachments" },
     { "name": "Auth" },
     { "name": "Comments" },
     { "name": "Health" },
@@ -20,6 +21,86 @@
     { "name": "Tickets" }
   ],
   "paths": {
+    "/attachments/{id}/download": {
+      "get": {
+        "operationId": "downloadAttachment",
+        "summary": "Get a download link for an attachment",
+        "description": "Only for a file whose scan is clean and whose ticket the caller may read; any other attachment is 404 (IAM-06, TKT-04). A file that is still scanning is refused with 409.",
+        "tags": ["Attachments"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A link valid for 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AttachmentDownloadResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
+      }
+    },
     "/auth/password_reset": {
       "post": {
         "operationId": "requestPasswordReset",
@@ -1482,6 +1563,99 @@
         "x-capability": "ticket.comment.internal"
       }
     },
+    "/uploads": {
+      "post": {
+        "operationId": "createUpload",
+        "summary": "Start a file upload",
+        "description": "Records the file as pending and returns a presigned upload URL. 413 when the declared size is over 20 MB, 415 when the type is not allowed (TKT-04). The scan job checks the real content.",
+        "tags": ["Attachments"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateUploadRequest" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload slot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/UploadResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "413": {
+            "description": "The request body is too large",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "415": {
+            "description": "The body is not application/json",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.comment.public"
+      }
+    },
     "/workspaces": {
       "post": {
         "operationId": "createWorkspace",
@@ -1571,6 +1745,25 @@
           "password": { "type": "string", "minLength": 12, "maxLength": 128 }
         },
         "required": ["token", "name", "password"],
+        "additionalProperties": false
+      },
+      "AttachmentDownload": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "maxLength": 4096, "description": "Presigned download URL" },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["url", "expires_at"],
+        "additionalProperties": false
+      },
+      "AttachmentDownloadResponse": {
+        "type": "object",
+        "properties": { "download": { "$ref": "#/components/schemas/AttachmentDownload" } },
+        "required": ["download"],
         "additionalProperties": false
       },
       "BulkUpdateTicketsRequest": {
@@ -1887,6 +2080,26 @@
           }
         },
         "required": ["subject", "comment"],
+        "additionalProperties": false
+      },
+      "CreateUploadRequest": {
+        "type": "object",
+        "properties": {
+          "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "content_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Declared MIME type, checked by magic bytes later"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Declared size in bytes; the use case enforces the 20 MB limit"
+          }
+        },
+        "required": ["filename", "content_type", "size"],
         "additionalProperties": false
       },
       "CreateWorkspaceRequest": {
@@ -2591,6 +2804,36 @@
           },
           "comment": { "$ref": "#/components/schemas/CommentInput" }
         },
+        "additionalProperties": false
+      },
+      "Upload": {
+        "type": "object",
+        "properties": {
+          "attachment_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The upload token: send it in attachment_ids of a comment"
+          },
+          "upload_url": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Presigned URL for this exact object; PUT the file to it"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "When the upload URL stops working"
+          }
+        },
+        "required": ["attachment_id", "upload_url", "expires_at"],
+        "additionalProperties": false
+      },
+      "UploadResponse": {
+        "type": "object",
+        "properties": { "upload": { "$ref": "#/components/schemas/Upload" } },
+        "required": ["upload"],
         "additionalProperties": false
       },
       "WorkspaceResponse": {
