@@ -45,3 +45,20 @@ export const CAPABILITIES = [
 
 /** One capability name from PRD section 17. */
 export type Capability = (typeof CAPABILITIES)[number];
+
+/**
+ * The capabilities the section 17 matrix gives end users (customers), each limited to their own
+ * records ("Own", "Self", "Public and signed-in sections"). An operation with
+ * `audience: 'all'` must name one of these; every other session operation is staff only.
+ * `privacy.manage` is not here: the matrix says end users ask support, they do not call the API.
+ */
+export const END_USER_CAPABILITIES = [
+  'ticket.create',
+  'ticket.read',
+  'ticket.comment.public',
+  'user.read',
+  'user.create_end_user',
+  'identity.link',
+  'session.revoke',
+  'kb.read',
+] as const satisfies readonly Capability[];

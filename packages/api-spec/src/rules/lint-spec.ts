@@ -16,6 +16,7 @@ export type LintRule =
   | 'idempotency-key'
   | 'if-match'
   | 'snake-case'
+  | 'event-stream'
   | 'public-operation';
 
 /** One broken convention, naming the operation by `<METHOD> <path>` and by operationId. */
@@ -40,6 +41,10 @@ const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch'
 const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete']);
 const PROBLEM_REF = '#/components/schemas/Problem';
 const PROBLEM_MEDIA_TYPE = 'application/problem+json';
+const EVENT_STREAM_MEDIA_TYPE = 'text/event-stream';
+/** Where a Server-Sent Events response names the schema of its events (ADR 0008 section 12). */
+const EVENT_SCHEMA_KEY = 'x-event-schema';
+const COMPONENT_PREFIX = '#/components/schemas/';
 const MAX_PAGE_SIZE = 100;
 /** Property names (PRD section 15). */
 const SNAKE_CASE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -89,11 +94,16 @@ function mediaSchema(document: Json, holder: unknown, mediaType: string): Json |
   return resolve(document, rawMediaSchema(document, holder, mediaType));
 }
 
-/** Every schema under a request body or response, for every media type. */
+/**
+ * Every schema under a request body or response, for every media type. A Server-Sent Events
+ * response also counts its event schema, so event properties are checked like any other.
+ */
 function contentSchemas(document: Json, holder: unknown): unknown[] {
   const content = resolve(document, holder)?.['content'];
   if (!isObject(content)) return [];
-  return Object.values(content).map((media) => (isObject(media) ? media['schema'] : undefined));
+  return Object.values(content).flatMap((media) =>
+    isObject(media) ? [media['schema'], media[EVENT_SCHEMA_KEY]] : [],
+  );
 }
 
 /**
@@ -161,9 +171,17 @@ function collectPropertyNames(
   }
 }
 
-/** True when an effective security requirement list asks for the `session` scheme. */
+/**
+ * True when the operation cannot be called without a session: its security list is not empty and
+ * EVERY alternative asks for the `session` scheme. `[{}, { session: [] }]` (a session is read when
+ * sent, but not needed) therefore needs no session and must be on the named public list.
+ */
 function requiresSession(security: unknown): boolean {
-  return Array.isArray(security) && security.some((req) => isObject(req) && 'session' in req);
+  return (
+    Array.isArray(security) &&
+    security.length > 0 &&
+    security.every((requirement) => isObject(requirement) && 'session' in requirement)
+  );
 }
 
 /**
@@ -297,6 +315,24 @@ export function lintSpec(document: object, options: LintSpecOptions = {}): LintP
       }
       for (const name of [...names].sort()) {
         if (!SNAKE_CASE.test(name)) report('snake-case', `property "${name}" is not snake_case`);
+      }
+
+      // A Server-Sent Events response names the schema of its events.
+      for (const [status, response] of Object.entries(responses)) {
+        const content = resolve(doc, response)?.['content'];
+        const media = isObject(content) ? content[EVENT_STREAM_MEDIA_TYPE] : undefined;
+        if (!isObject(media)) continue;
+        const eventSchema = media[EVENT_SCHEMA_KEY];
+        const ref = isObject(eventSchema) ? eventSchema['$ref'] : undefined;
+        if (typeof ref !== 'string' || !ref.startsWith(COMPONENT_PREFIX)) {
+          report(
+            'event-stream',
+            `response ${status} is ${EVENT_STREAM_MEDIA_TYPE} and must name its events with ` +
+              `${EVENT_SCHEMA_KEY}: { $ref: ${COMPONENT_PREFIX}<Name> }`,
+          );
+        } else if (resolve(doc, eventSchema) === undefined) {
+          report('event-stream', `response ${status}: ${EVENT_SCHEMA_KEY} ${ref} does not exist`);
+        }
       }
 
       // Unauthenticated access is explicit: on the named list, with a known protection.

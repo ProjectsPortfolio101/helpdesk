@@ -28,6 +28,8 @@ interface ClientOperation {
   path: string;
   base: 'api' | 'root' | 'apex';
   csrf: boolean;
+  /** True when the 200 answer is Server-Sent Events (ADR 0008 section 12). */
+  stream: boolean;
   summary: string;
   input: string;
   output: string;
@@ -85,10 +87,18 @@ function describeOperation(
   }
 
   const outputs: string[] = [];
+  let stream = false;
   const responses = isObject(operation['responses']) ? operation['responses'] : {};
   for (const [status, response] of Object.entries(responses)) {
     if (!/^2\d\d$/.test(status) || !isObject(response)) continue;
     const content = isObject(response['content']) ? response['content'] : undefined;
+    const events = content?.['text/event-stream'];
+    if (isObject(events)) {
+      // A stream: the method resolves to an async iterator of the events in `x-event-schema`.
+      stream = true;
+      outputs.push(`ApiEventStream<${schemaToTs(events['x-event-schema'], refName)}>`);
+      continue;
+    }
     const media = content?.['application/json'];
     outputs.push(isObject(media) ? schemaToTs(media['schema'], refName) : 'undefined');
   }
@@ -99,6 +109,7 @@ function describeOperation(
     path,
     base: baseOf(operation),
     csrf: security.some((requirement) => isObject(requirement) && 'csrf' in requirement),
+    stream,
     summary: typeof operation['summary'] === 'string' ? operation['summary'] : id,
     input: fields.length === 0 ? 'Record<never, never>' : `{\n${fields.join('\n')}\n}`,
     output: outputs.length === 0 ? 'undefined' : [...new Set(outputs)].join(' | '),
@@ -107,11 +118,19 @@ function describeOperation(
 
 /** The runtime part of the client. Static text: it is the same for every contract. */
 const RUNTIME = `
+/** The subset of a WHATWG stream reader the client uses for stream operations. */
+export interface StreamReaderLike {
+  read(): Promise<{ done: boolean; value?: Uint8Array | undefined }>;
+  cancel(): Promise<void>;
+}
+
 /** The subset of the WHATWG Response the client reads. \`globalThis.fetch\` satisfies it. */
 export interface FetchResponseLike {
   readonly status: number;
   readonly headers: { get(name: string): string | null };
   text(): Promise<string>;
+  /** The byte stream. Read only by stream operations (Server-Sent Events). */
+  readonly body?: { getReader(): StreamReaderLike } | null;
 }
 
 /** The request options the client passes to fetch. */
@@ -139,6 +158,12 @@ export interface ApiClientOptions {
   /** The CSRF token sent on unsafe requests that use the session cookie. */
   csrfToken?: () => string | undefined;
 }
+
+/**
+ * The events of a stream operation, in order. Use \`for await (const event of result.data)\`;
+ * leaving the loop early closes the connection. The stream ends after the last event.
+ */
+export type ApiEventStream<T> = AsyncGenerator<T, void, undefined>;
 
 /** A successful response. */
 export interface ApiResult<T> {
@@ -189,6 +214,47 @@ function serverFor(options: ApiClientOptions, base: 'api' | 'root' | 'apex'): st
   return options.apexUrl;
 }
 
+interface TextDecoderLike {
+  decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+}
+
+/**
+ * Reads a Server-Sent Events body and yields the JSON object of each event's \`data:\` line.
+ * Blocks without data (keep-alive comments) are skipped. An error after the stream started
+ * arrives as an event, not as an exception (ADR 0008 section 12).
+ */
+async function* readEvents(response: FetchResponseLike): AsyncGenerator<unknown, void, undefined> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    throw new Error('This operation streams: pass a fetch whose response has a readable body');
+  }
+  // TextDecoder exists in every browser and in Node; it is reached through globalThis so this
+  // file needs neither DOM nor Node type definitions.
+  const decoder = new (globalThis as unknown as { TextDecoder: new () => TextDecoderLike }).TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+      let end = buffer.indexOf('\\n\\n');
+      while (end !== -1) {
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const data = block
+          .split('\\n')
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trimStart())
+          .join('\\n');
+        if (data !== '') yield JSON.parse(data) as unknown;
+        end = buffer.indexOf('\\n\\n');
+      }
+      if (chunk.done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
 async function send(options: ApiClientOptions, id: OperationId, input: RawInput): Promise<ApiResult<unknown>> {
   const operation = OPERATIONS[id];
   const path = operation.path.replace(/\\{([a-z_]+)\\}/g, (_match: string, name: string) =>
@@ -200,7 +266,9 @@ async function send(options: ApiClientOptions, id: OperationId, input: RawInput)
     .join('&');
   const url = \`\${serverFor(options, operation.base)}\${path}\${query === '' ? '' : \`?\${query}\`}\`;
   const headers: Record<string, string> = {
-    accept: 'application/json, application/problem+json',
+    accept: operation.stream
+      ? 'text/event-stream, application/problem+json'
+      : 'application/json, application/problem+json',
     ...options.headers?.(),
   };
   for (const [name, value] of Object.entries(input.headers ?? {})) {
@@ -216,6 +284,9 @@ async function send(options: ApiClientOptions, id: OperationId, input: RawInput)
     init.body = JSON.stringify(input.body);
   }
   const response = await options.fetch(url, init);
+  if (operation.stream && response.status < 400) {
+    return { status: response.status, data: readEvents(response), etag: null };
+  }
   const text = await response.text();
   const data: unknown = text === '' ? undefined : JSON.parse(text);
   if (response.status >= 400) throw new ApiProblemError(response.status, data as Problem | undefined);
@@ -275,15 +346,15 @@ export function buildClientSource(document: Record<string, unknown>): string {
   out.push('export interface OperationOutputs {');
   for (const op of operations) out.push(`${op.id}: ${op.output};`);
   out.push('}', '');
-  out.push('/** Method, path, server and CSRF need of each operation. */');
+  out.push('/** Method, path, server, CSRF need and stream flag of each operation. */');
   out.push('export const OPERATIONS = {');
   for (const op of operations) {
     out.push(
-      `${op.id}: { method: ${JSON.stringify(op.method)}, path: ${JSON.stringify(op.path)}, base: ${JSON.stringify(op.base)}, csrf: ${op.csrf} },`,
+      `${op.id}: { method: ${JSON.stringify(op.method)}, path: ${JSON.stringify(op.path)}, base: ${JSON.stringify(op.base)}, csrf: ${op.csrf}, stream: ${op.stream} },`,
     );
   }
   out.push(
-    "} as const satisfies Record<OperationId, { method: string; path: string; base: 'api' | 'root' | 'apex'; csrf: boolean }>;",
+    "} as const satisfies Record<OperationId, { method: string; path: string; base: 'api' | 'root' | 'apex'; csrf: boolean; stream: boolean }>;",
   );
   out.push(RUNTIME);
   return out.join('\n');

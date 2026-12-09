@@ -146,6 +146,10 @@ export const CommentInput = named(
         .max(10)
         .default([])
         .describe('IDs returned by POST /uploads (ADR 0004)'),
+      ai_draft_id: Uuid.optional().describe(
+        'The draft_id of the AI draft this reply started from (POST /tickets/{id}/ai/draft). ' +
+          'Sets ai_assisted and lets the server measure how much the agent changed (AI-02b)',
+      ),
     })
     .superRefine((comment, ctx) => {
       if (comment.body_md.trim() === '' && comment.attachment_ids.length === 0) {
@@ -212,8 +216,17 @@ export const CreateTicketRequest = named(
 export const UpdateTicketRequest = named(
   'UpdateTicketRequest',
   z
-    .strictObject({ ...ticketChangeShape, comment: CommentInput.optional() })
-    .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' }),
+    .strictObject({
+      ...ticketChangeShape,
+      comment: CommentInput.optional(),
+      macro_id: Uuid.optional().describe(
+        'The macro whose preview these changes came from; the history entry then has the ' +
+          'source macro:<id> (RUL-02). The caller must be allowed to use that macro',
+      ),
+    })
+    .refine((body) => Object.keys(body).filter((key) => key !== 'macro_id').length > 0, {
+      message: 'Change at least one field',
+    }),
   'Changes a ticket and optionally adds a comment, in one history entry (TKT-01b).',
 );
 

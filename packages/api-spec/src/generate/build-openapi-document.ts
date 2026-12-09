@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { PROBLEM_MEDIA_TYPE, Problem } from '../problems/problem.ts';
 import { publicOperations } from '../public-operations/public-operations.ts';
+import { END_USER_CAPABILITIES } from '../schemas/capabilities.ts';
 import type { OperationDefinition, SuccessStatus } from '../schemas/operation.ts';
 import { operations } from '../schemas/operations.ts';
 import { contractRegistry } from '../schemas/registry.ts';
@@ -18,6 +19,10 @@ export const OPENAPI_VERSION = '3.1.0';
 const COMPONENT_PREFIX = '#/components/schemas/';
 const METHOD_ORDER = ['get', 'post', 'put', 'patch', 'delete'] as const;
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** The media type of a Server-Sent Events response (ADR 0008 section 12). */
+export const EVENT_STREAM_MEDIA_TYPE = 'text/event-stream';
+/** Every `visitor_token` operation lives under this path: the token is bound to one chat. */
+const VISITOR_PATH_PREFIX = '/chat/sessions';
 
 /** Descriptions of the error statuses, in the document. */
 const ERROR_DESCRIPTIONS: Record<number, string> = {
@@ -26,9 +31,10 @@ const ERROR_DESCRIPTIONS: Record<number, string> = {
   403: 'The caller lacks the capability',
   404: "Not found, or outside the caller's workspace or scope",
   409: 'The record is in a state that does not allow this change, or this Idempotency-Key is still running',
+  410: 'The record existed and was removed on purpose',
   412: 'If-Match does not match the current ETag',
-  413: 'The request body is too large',
-  415: 'The body is not application/json',
+  413: 'The request body itself is too large (a declared file size is a 422)',
+  415: 'The request body is not application/json (a declared file type is a 422)',
   422: 'The request breaks a business rule, or this Idempotency-Key was used with another body',
   428: 'If-Match is required',
   429: 'Rate limit exceeded; retry after Retry-After seconds',
@@ -109,8 +115,20 @@ function securityFor(operation: OperationDefinition): Json[] {
     case 'visitor_token':
       return [{ visitor_token: [] }];
     case 'public':
-      return [];
+      // `[{}, { session }]` is OpenAPI for "works without a credential, and also reads the session
+      // when one is sent". The spec lint treats it as needing no session (it must be on the list).
+      if (operation.access.session !== 'optional') return [];
+      return UNSAFE_METHODS.has(operation.method)
+        ? [{}, { session: [], csrf: [] }]
+        : [{}, { session: [] }];
   }
+}
+
+/** True when the operation answers with Server-Sent Events instead of one JSON body. */
+function isEventStream(operation: OperationDefinition): boolean {
+  return Object.values(operation.responses).some(
+    (response) => response.mediaType === EVENT_STREAM_MEDIA_TYPE,
+  );
 }
 
 /** Error statuses: the standard set for this operation plus its extras, ascending. */
@@ -122,11 +140,13 @@ function errorStatuses(operation: OperationDefinition): number[] {
   }
   if (operation.path.includes('{')) statuses.add(404);
   // Idempotency-Key answers: 409 while the first request still runs, 422 for a reused key.
-  // Public and Better Auth operations never store a response (ADR 0008 section 3), so not there.
+  // Public and Better Auth operations never store a response (ADR 0008 section 3), and a stream
+  // cannot be replayed (section 12), so not there.
   if (
     UNSAFE_METHODS.has(operation.method) &&
     operation.access.kind !== 'public' &&
-    operation.servedBy === undefined
+    operation.servedBy === undefined &&
+    !isEventStream(operation)
   ) {
     statuses.add(409);
     statuses.add(422);
@@ -158,6 +178,42 @@ function assertContractShape(): void {
     }
     ids.add(operation.operationId);
     routes.add(route);
+
+    // One credential per operation, and each kind has its own place (ADR 0008 section 5).
+    if (
+      operation.access.kind === 'visitor_token' &&
+      operation.path !== VISITOR_PATH_PREFIX &&
+      !operation.path.startsWith(`${VISITOR_PATH_PREFIX}/`)
+    ) {
+      throw new Error(
+        `${route} (${operation.operationId}): a visitor_token operation must live under ` +
+          `${VISITOR_PATH_PREFIX} (the token is bound to one chat).`,
+      );
+    }
+    if (
+      operation.access.kind === 'session' &&
+      operation.access.audience === 'all' &&
+      !(END_USER_CAPABILITIES as readonly string[]).includes(operation.access.capability)
+    ) {
+      throw new Error(
+        `${route} (${operation.operationId}): audience 'all' needs a capability end users hold ` +
+          `(END_USER_CAPABILITIES); "${operation.access.capability}" is staff only.`,
+      );
+    }
+    // A stream is the 200 answer, the only success answer, and has a named event schema.
+    const successes = Object.entries(operation.responses);
+    const streams = successes.filter(
+      ([, response]) => response.mediaType === EVENT_STREAM_MEDIA_TYPE,
+    );
+    if (
+      streams.length > 0 &&
+      (successes.length !== 1 || streams[0]?.[0] !== '200' || streams[0][1].schema === undefined)
+    ) {
+      throw new Error(
+        `${route} (${operation.operationId}): a ${EVENT_STREAM_MEDIA_TYPE} response must be the ` +
+          'only success response, with status 200 and a named event schema (ADR 0008 section 12).',
+      );
+    }
 
     const placeholders = [...operation.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
     const declared = Object.keys(operation.params?.shape ?? {});
@@ -357,7 +413,23 @@ function operationObject(
     if (response.schema !== undefined) {
       const ref = componentRef(response.schema, `${where} response ${status}`);
       responseRoots.add(ref.id);
-      entry['content'] = { 'application/json': { schema: { $ref: ref.$ref } } };
+      entry['content'] =
+        response.mediaType === EVENT_STREAM_MEDIA_TYPE
+          ? {
+              // OpenAPI 3.1 cannot describe the items of a stream, so the body is a string and
+              // the events are named in `x-event-schema` (the spec lint requires it).
+              [EVENT_STREAM_MEDIA_TYPE]: {
+                schema: {
+                  type: 'string',
+                  description:
+                    'Server-Sent Events, UTF-8, lines end with \\n. Each event is `event: <type>` ' +
+                    'and one `data:` line holding one JSON object that fits x-event-schema, ' +
+                    'then a blank line. Lines starting with `:` are keep-alive comments.',
+                },
+                'x-event-schema': { $ref: ref.$ref },
+              },
+            }
+          : { 'application/json': { schema: { $ref: ref.$ref } } };
     }
     responses[String(status)] = entry;
   }
@@ -385,6 +457,9 @@ function operationObject(
   result['responses'] = responses;
 
   if (operation.access.kind !== 'public') result['x-capability'] = operation.access.capability;
+  if (operation.access.kind === 'session') {
+    result['x-audience'] = operation.access.audience ?? 'staff';
+  }
   if (operation.servedBy !== undefined) result['x-served-by'] = operation.servedBy;
   const listed = publicOperations.find(
     (entry) => entry.method === operation.method && entry.path === operation.path,
@@ -465,7 +540,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           type: 'http',
           scheme: 'bearer',
           bearerFormat: 'JWT',
-          description: 'The chat widget visitor token (15 minutes, refreshed)',
+          description:
+            'The chat widget visitor JWT: `credentials.visitor_jwt` from POST /widget/sessions ' +
+            'or POST /chat/sessions, valid until `visitor_jwt_expires_at`',
         },
       },
     },

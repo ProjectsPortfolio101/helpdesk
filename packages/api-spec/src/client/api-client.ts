@@ -25,6 +25,36 @@ export type Action = {
   body?: string;
 };
 
+export type AiDraftEvent =
+  | {
+      type: 'started';
+      /** Send it back as comment.ai_draft_id when the reply is sent */
+      draft_id: string;
+      /** Empty when no article scored high enough */
+      sources: Array<AiDraftSource>;
+    }
+  | {
+      type: 'delta';
+      /** Real values already restored (AI-01b); a placeholder is never split across events */
+      text: string;
+    }
+  | {
+      type: 'done';
+      draft_id: string;
+    }
+  | {
+      type: 'error';
+      /** The same problem a JSON error answer would carry, for example 503 */
+      problem: Problem;
+    };
+
+export type AiDraftSource = {
+  article_id: string;
+  locale: string;
+  /** The article title, shown as the source link */
+  title: string;
+};
+
 export type AiSuggestions = {
   ticket_id: string;
   /** One of the workspace's intents, for example refund_request */
@@ -329,6 +359,8 @@ export type CommentInput = {
   public?: boolean;
   /** IDs returned by POST /uploads (ADR 0004) */
   attachment_ids?: Array<string>;
+  /** The draft_id of the AI draft this reply started from (POST /tickets/{id}/ai/draft). Sets ai_assisted and lets the server measure how much the agent changed (AI-02b) */
+  ai_draft_id?: string;
 };
 
 export type CommentListResponse = {
@@ -1314,6 +1346,8 @@ export type UpdateTicketRequest = {
   due_at?: string | null;
   custom_fields?: Array<TicketCustomFieldInput>;
   comment?: CommentInput;
+  /** The macro whose preview these changes came from; the history entry then has the source macro:<id> (RUL-02). The caller must be allowed to use that macro */
+  macro_id?: string;
 };
 
 export type UpdateTriggerRequest = {
@@ -1688,6 +1722,7 @@ export type OperationId =
   | 'signOut'
   | 'signUp'
   | 'startChatSession'
+  | 'streamTicketAiDraft'
   | 'summarizeTicket'
   | 'testWebhook'
   | 'transferChatSession'
@@ -2756,6 +2791,17 @@ export interface OperationInputs {
     };
     body: StartChatRequest;
   };
+  /** Stream an AI draft of the next reply */
+  streamTicketAiDraft: {
+    params: {
+      /** The ticket UUID or its number, for example 101 */
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Summarise a ticket with AI */
   summarizeTicket: {
     params: {
@@ -3076,6 +3122,7 @@ export interface OperationOutputs {
   signOut: undefined;
   signUp: undefined;
   startChatSession: StartChatResponse;
+  streamTicketAiDraft: ApiEventStream<AiDraftEvent>;
   summarizeTicket: AiSummaryResponse;
   testWebhook: undefined;
   transferChatSession: ChatSessionResponse;
@@ -3097,334 +3144,668 @@ export interface OperationOutputs {
   verifySignInTwoFactor: SessionResponse;
 }
 
-/** Method, path, server and CSRF need of each operation. */
+/** Method, path, server, CSRF need and stream flag of each operation. */
 export const OPERATIONS = {
-  acceptInvitation: { method: 'POST', path: '/invitations/accept', base: 'api', csrf: false },
+  acceptInvitation: {
+    method: 'POST',
+    path: '/invitations/accept',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
   applyMacro: {
     method: 'GET',
     path: '/tickets/{id}/macros/{macro_id}/apply',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  archiveTicketField: { method: 'DELETE', path: '/ticket_fields/{id}', base: 'api', csrf: true },
-  bulkUpdateTickets: { method: 'POST', path: '/tickets/bulk_update', base: 'api', csrf: true },
+  archiveTicketField: {
+    method: 'DELETE',
+    path: '/ticket_fields/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  bulkUpdateTickets: {
+    method: 'POST',
+    path: '/tickets/bulk_update',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   confirmPasswordReset: {
     method: 'POST',
     path: '/auth/password_reset/confirm',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  countViewTickets: { method: 'GET', path: '/views/{id}/count', base: 'api', csrf: false },
-  createAllowBlockRule: { method: 'POST', path: '/allow_block_rules', base: 'api', csrf: true },
-  createAutomation: { method: 'POST', path: '/automations', base: 'api', csrf: true },
-  createExport: { method: 'POST', path: '/exports', base: 'api', csrf: true },
-  createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
-  createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
+  countViewTickets: {
+    method: 'GET',
+    path: '/views/{id}/count',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  createAllowBlockRule: {
+    method: 'POST',
+    path: '/allow_block_rules',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  createAutomation: {
+    method: 'POST',
+    path: '/automations',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  createExport: { method: 'POST', path: '/exports', base: 'api', csrf: true, stream: false },
+  createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true, stream: false },
+  createGroupMembership: {
+    method: 'POST',
+    path: '/group_memberships',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   createHelpCenterArticle: {
     method: 'POST',
     path: '/help_center/articles',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   createHelpCenterCategory: {
     method: 'POST',
     path: '/help_center/categories',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   createHelpCenterSection: {
     method: 'POST',
     path: '/help_center/sections',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  createMacro: { method: 'POST', path: '/macros', base: 'api', csrf: true },
-  createOrganization: { method: 'POST', path: '/organizations', base: 'api', csrf: true },
-  createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
-  createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
-  createTicketField: { method: 'POST', path: '/ticket_fields', base: 'api', csrf: true },
-  createTrigger: { method: 'POST', path: '/triggers', base: 'api', csrf: true },
-  createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
-  createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
-  createView: { method: 'POST', path: '/views', base: 'api', csrf: true },
-  createWebhook: { method: 'POST', path: '/webhooks', base: 'api', csrf: true },
-  createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
-  deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
+  createMacro: { method: 'POST', path: '/macros', base: 'api', csrf: true, stream: false },
+  createOrganization: {
+    method: 'POST',
+    path: '/organizations',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true, stream: false },
+  createTicketComment: {
+    method: 'POST',
+    path: '/tickets/{id}/comments',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  createTicketField: {
+    method: 'POST',
+    path: '/ticket_fields',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  createTrigger: { method: 'POST', path: '/triggers', base: 'api', csrf: true, stream: false },
+  createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true, stream: false },
+  createUser: { method: 'POST', path: '/users', base: 'api', csrf: true, stream: false },
+  createView: { method: 'POST', path: '/views', base: 'api', csrf: true, stream: false },
+  createWebhook: { method: 'POST', path: '/webhooks', base: 'api', csrf: true, stream: false },
+  createWorkspace: {
+    method: 'POST',
+    path: '/workspaces',
+    base: 'apex',
+    csrf: false,
+    stream: false,
+  },
+  deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true, stream: false },
   deleteAllowBlockRule: {
     method: 'DELETE',
     path: '/allow_block_rules/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  deleteAutomation: { method: 'DELETE', path: '/automations/{id}', base: 'api', csrf: true },
-  deleteGroup: { method: 'DELETE', path: '/groups/{id}', base: 'api', csrf: true },
+  deleteAutomation: {
+    method: 'DELETE',
+    path: '/automations/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  deleteGroup: { method: 'DELETE', path: '/groups/{id}', base: 'api', csrf: true, stream: false },
   deleteGroupMembership: {
     method: 'DELETE',
     path: '/group_memberships/{group_id}/{user_id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   deleteHelpCenterCategory: {
     method: 'DELETE',
     path: '/help_center/categories/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   deleteHelpCenterSection: {
     method: 'DELETE',
     path: '/help_center/sections/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  deleteMacro: { method: 'DELETE', path: '/macros/{id}', base: 'api', csrf: true },
-  deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
+  deleteMacro: { method: 'DELETE', path: '/macros/{id}', base: 'api', csrf: true, stream: false },
+  deleteOrganization: {
+    method: 'DELETE',
+    path: '/organizations/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   deleteSuspendedEmail: {
     method: 'DELETE',
     path: '/suspended_emails/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  deleteTrigger: { method: 'DELETE', path: '/triggers/{id}', base: 'api', csrf: true },
-  deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true },
-  deleteWebhook: { method: 'DELETE', path: '/webhooks/{id}', base: 'api', csrf: true },
+  deleteTrigger: {
+    method: 'DELETE',
+    path: '/triggers/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true, stream: false },
+  deleteWebhook: {
+    method: 'DELETE',
+    path: '/webhooks/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   downloadAttachment: {
     method: 'GET',
     path: '/attachments/{id}/download',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  downloadExport: { method: 'GET', path: '/exports/{id}/download', base: 'api', csrf: false },
-  endChatSession: { method: 'POST', path: '/chat/sessions/{id}/end', base: 'api', csrf: true },
-  eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true },
-  exportUser: { method: 'POST', path: '/users/{id}/export', base: 'api', csrf: true },
+  downloadExport: {
+    method: 'GET',
+    path: '/exports/{id}/download',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  endChatSession: {
+    method: 'POST',
+    path: '/chat/sessions/{id}/end',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  eraseUser: { method: 'POST', path: '/users/{id}/erase', base: 'api', csrf: true, stream: false },
+  exportUser: {
+    method: 'POST',
+    path: '/users/{id}/export',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   getArticleTranslation: {
     method: 'GET',
     path: '/help_center/articles/{id}/translations/{locale}',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false },
-  getExport: { method: 'GET', path: '/exports/{id}', base: 'api', csrf: false },
-  getGroup: { method: 'GET', path: '/groups/{id}', base: 'api', csrf: false },
-  getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
+  getCurrentUser: { method: 'GET', path: '/users/me', base: 'api', csrf: false, stream: false },
+  getExport: { method: 'GET', path: '/exports/{id}', base: 'api', csrf: false, stream: false },
+  getGroup: { method: 'GET', path: '/groups/{id}', base: 'api', csrf: false, stream: false },
+  getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false, stream: false },
   getHelpCenterArticle: {
     method: 'GET',
     path: '/help_center/articles/{id}',
     base: 'api',
     csrf: false,
+    stream: false,
   },
   getHelpCenterCategory: {
     method: 'GET',
     path: '/help_center/categories/{id}',
     base: 'api',
     csrf: false,
+    stream: false,
   },
   getHelpCenterSection: {
     method: 'GET',
     path: '/help_center/sections/{id}',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  getOrganization: { method: 'GET', path: '/organizations/{id}', base: 'api', csrf: false },
-  getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
-  getSchedule: { method: 'GET', path: '/schedule', base: 'api', csrf: false },
-  getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
-  getSlaPolicy: { method: 'GET', path: '/sla_policy', base: 'api', csrf: false },
-  getTenant: { method: 'GET', path: '/tenant', base: 'api', csrf: false },
-  getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
+  getOrganization: {
+    method: 'GET',
+    path: '/organizations/{id}',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false, stream: false },
+  getSchedule: { method: 'GET', path: '/schedule', base: 'api', csrf: false, stream: false },
+  getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false, stream: false },
+  getSlaPolicy: { method: 'GET', path: '/sla_policy', base: 'api', csrf: false, stream: false },
+  getTenant: { method: 'GET', path: '/tenant', base: 'api', csrf: false, stream: false },
+  getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false, stream: false },
   getTicketAiSuggestions: {
     method: 'GET',
     path: '/tickets/{id}/ai/suggestions',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  getTicketSla: { method: 'GET', path: '/tickets/{id}/sla', base: 'api', csrf: false },
-  getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false },
-  getView: { method: 'GET', path: '/views/{id}', base: 'api', csrf: false },
+  getTicketSla: {
+    method: 'GET',
+    path: '/tickets/{id}/sla',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false, stream: false },
+  getView: { method: 'GET', path: '/views/{id}', base: 'api', csrf: false, stream: false },
   linkIdentity: {
     method: 'POST',
     path: '/users/me/identities/{provider}/link',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  listAllowBlockRules: { method: 'GET', path: '/allow_block_rules', base: 'api', csrf: false },
+  listAllowBlockRules: {
+    method: 'GET',
+    path: '/allow_block_rules',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
   listArticleRevisions: {
     method: 'GET',
     path: '/help_center/articles/{id}/revisions',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  listAuditEvents: { method: 'GET', path: '/audit_events', base: 'api', csrf: false },
-  listAutomations: { method: 'GET', path: '/automations', base: 'api', csrf: false },
+  listAuditEvents: {
+    method: 'GET',
+    path: '/audit_events',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listAutomations: { method: 'GET', path: '/automations', base: 'api', csrf: false, stream: false },
   listChatMessages: {
     method: 'GET',
     path: '/chat/sessions/{id}/messages',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
-  listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
+  listGroupMemberships: {
+    method: 'GET',
+    path: '/group_memberships',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false, stream: false },
   listHelpCenterArticles: {
     method: 'GET',
     path: '/help_center/articles',
     base: 'api',
     csrf: false,
+    stream: false,
   },
   listHelpCenterCategories: {
     method: 'GET',
     path: '/help_center/categories',
     base: 'api',
     csrf: false,
+    stream: false,
   },
   listHelpCenterSections: {
     method: 'GET',
     path: '/help_center/sections',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
-  listMacros: { method: 'GET', path: '/macros', base: 'api', csrf: false },
-  listOrganizations: { method: 'GET', path: '/organizations', base: 'api', csrf: false },
-  listSessions: { method: 'GET', path: '/users/me/sessions', base: 'api', csrf: false },
-  listSuspendedEmails: { method: 'GET', path: '/suspended_emails', base: 'api', csrf: false },
-  listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
-  listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
-  listTicketFields: { method: 'GET', path: '/ticket_fields', base: 'api', csrf: false },
-  listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false },
-  listTriggers: { method: 'GET', path: '/triggers', base: 'api', csrf: false },
-  listUsers: { method: 'GET', path: '/users', base: 'api', csrf: false },
-  listViewTickets: { method: 'GET', path: '/views/{id}/tickets', base: 'api', csrf: false },
-  listViews: { method: 'GET', path: '/views', base: 'api', csrf: false },
+  listIdentities: {
+    method: 'GET',
+    path: '/users/me/identities',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listMacros: { method: 'GET', path: '/macros', base: 'api', csrf: false, stream: false },
+  listOrganizations: {
+    method: 'GET',
+    path: '/organizations',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listSessions: {
+    method: 'GET',
+    path: '/users/me/sessions',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listSuspendedEmails: {
+    method: 'GET',
+    path: '/suspended_emails',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listTicketComments: {
+    method: 'GET',
+    path: '/tickets/{id}/comments',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listTicketEvents: {
+    method: 'GET',
+    path: '/tickets/{id}/events',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listTicketFields: {
+    method: 'GET',
+    path: '/ticket_fields',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false, stream: false },
+  listTriggers: { method: 'GET', path: '/triggers', base: 'api', csrf: false, stream: false },
+  listUsers: { method: 'GET', path: '/users', base: 'api', csrf: false, stream: false },
+  listViewTickets: {
+    method: 'GET',
+    path: '/views/{id}/tickets',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  listViews: { method: 'GET', path: '/views', base: 'api', csrf: false, stream: false },
   listWebhookDeliveries: {
     method: 'GET',
     path: '/webhooks/{id}/deliveries',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  listWebhooks: { method: 'GET', path: '/webhooks', base: 'api', csrf: false },
+  listWebhooks: { method: 'GET', path: '/webhooks', base: 'api', csrf: false, stream: false },
   markTicketDuplicate: {
     method: 'POST',
     path: '/tickets/{id}/duplicate_of',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  previewAutomation: { method: 'POST', path: '/automations/preview', base: 'api', csrf: true },
-  previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
+  previewAutomation: {
+    method: 'POST',
+    path: '/automations/preview',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true, stream: false },
   receiveInboundEmail: {
     method: 'POST',
     path: '/inbound/email/{provider}',
     base: 'apex',
     csrf: false,
+    stream: false,
   },
   recoverSuspendedEmail: {
     method: 'POST',
     path: '/suspended_emails/{id}/recover',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   redeliverWebhookDelivery: {
     method: 'POST',
     path: '/webhooks/{id}/deliveries/{delivery_id}/redeliver',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  reorderAutomations: { method: 'PUT', path: '/automations/reorder', base: 'api', csrf: true },
-  reorderTriggers: { method: 'PUT', path: '/triggers/reorder', base: 'api', csrf: true },
-  replaceSchedule: { method: 'PUT', path: '/schedule', base: 'api', csrf: true },
-  replaceSlaPolicy: { method: 'PUT', path: '/sla_policy', base: 'api', csrf: true },
-  requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
+  reorderAutomations: {
+    method: 'PUT',
+    path: '/automations/reorder',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  reorderTriggers: {
+    method: 'PUT',
+    path: '/triggers/reorder',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  replaceSchedule: { method: 'PUT', path: '/schedule', base: 'api', csrf: true, stream: false },
+  replaceSlaPolicy: { method: 'PUT', path: '/sla_policy', base: 'api', csrf: true, stream: false },
+  requestPasswordReset: {
+    method: 'POST',
+    path: '/auth/password_reset',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
   restoreArticleRevision: {
     method: 'POST',
     path: '/help_center/articles/{id}/revisions/{revision_id}/restore',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   restoreTicketField: {
     method: 'POST',
     path: '/ticket_fields/{id}/restore',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  revokeSession: { method: 'DELETE', path: '/users/me/sessions/{id}', base: 'api', csrf: true },
+  revokeSession: {
+    method: 'DELETE',
+    path: '/users/me/sessions/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   saveArticleTranslation: {
     method: 'PUT',
     path: '/help_center/articles/{id}/translations/{locale}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  search: { method: 'GET', path: '/search', base: 'api', csrf: false },
-  searchHelpCenter: { method: 'GET', path: '/help_center/search', base: 'api', csrf: false },
+  search: { method: 'GET', path: '/search', base: 'api', csrf: false, stream: false },
+  searchHelpCenter: {
+    method: 'GET',
+    path: '/help_center/search',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
   sendArticleFeedback: {
     method: 'POST',
     path: '/help_center/articles/{id}/feedback',
     base: 'api',
     csrf: false,
+    stream: false,
   },
   sendChatMessage: {
     method: 'POST',
     path: '/chat/sessions/{id}/messages',
     base: 'api',
     csrf: false,
+    stream: false,
   },
-  setAgentPresence: { method: 'PUT', path: '/agents/me/presence', base: 'api', csrf: true },
-  signIn: { method: 'POST', path: '/auth/sign_in', base: 'api', csrf: false },
-  signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
-  signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
-  startChatSession: { method: 'POST', path: '/chat/sessions', base: 'api', csrf: false },
-  summarizeTicket: { method: 'POST', path: '/tickets/{id}/ai/summary', base: 'api', csrf: true },
-  testWebhook: { method: 'POST', path: '/webhooks/{id}/test', base: 'api', csrf: true },
+  setAgentPresence: {
+    method: 'PUT',
+    path: '/agents/me/presence',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  signIn: { method: 'POST', path: '/auth/sign_in', base: 'api', csrf: false, stream: false },
+  signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true, stream: false },
+  signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false, stream: false },
+  startChatSession: {
+    method: 'POST',
+    path: '/chat/sessions',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  streamTicketAiDraft: {
+    method: 'POST',
+    path: '/tickets/{id}/ai/draft',
+    base: 'api',
+    csrf: true,
+    stream: true,
+  },
+  summarizeTicket: {
+    method: 'POST',
+    path: '/tickets/{id}/ai/summary',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  testWebhook: {
+    method: 'POST',
+    path: '/webhooks/{id}/test',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   transferChatSession: {
     method: 'POST',
     path: '/chat/sessions/{id}/transfer',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
-  updateAutomation: { method: 'PATCH', path: '/automations/{id}', base: 'api', csrf: true },
-  updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },
+  unlinkIdentity: {
+    method: 'DELETE',
+    path: '/users/me/identities/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  updateAutomation: {
+    method: 'PATCH',
+    path: '/automations/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true, stream: false },
   updateHelpCenterArticle: {
     method: 'PATCH',
     path: '/help_center/articles/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   updateHelpCenterCategory: {
     method: 'PATCH',
     path: '/help_center/categories/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
   updateHelpCenterSection: {
     method: 'PATCH',
     path: '/help_center/sections/{id}',
     base: 'api',
     csrf: true,
+    stream: false,
   },
-  updateMacro: { method: 'PATCH', path: '/macros/{id}', base: 'api', csrf: true },
-  updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
-  updateTenant: { method: 'PATCH', path: '/tenant', base: 'api', csrf: true },
-  updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
-  updateTicketField: { method: 'PATCH', path: '/ticket_fields/{id}', base: 'api', csrf: true },
-  updateTrigger: { method: 'PATCH', path: '/triggers/{id}', base: 'api', csrf: true },
-  updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
-  updateView: { method: 'PATCH', path: '/views/{id}', base: 'api', csrf: true },
-  updateWebhook: { method: 'PATCH', path: '/webhooks/{id}', base: 'api', csrf: true },
+  updateMacro: { method: 'PATCH', path: '/macros/{id}', base: 'api', csrf: true, stream: false },
+  updateOrganization: {
+    method: 'PATCH',
+    path: '/organizations/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  updateTenant: { method: 'PATCH', path: '/tenant', base: 'api', csrf: true, stream: false },
+  updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true, stream: false },
+  updateTicketField: {
+    method: 'PATCH',
+    path: '/ticket_fields/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  updateTrigger: {
+    method: 'PATCH',
+    path: '/triggers/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
+  updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true, stream: false },
+  updateView: { method: 'PATCH', path: '/views/{id}', base: 'api', csrf: true, stream: false },
+  updateWebhook: {
+    method: 'PATCH',
+    path: '/webhooks/{id}',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   verifySignInTwoFactor: {
     method: 'POST',
     path: '/auth/sign_in/two_factor',
     base: 'api',
     csrf: false,
+    stream: false,
   },
 } as const satisfies Record<
   OperationId,
-  { method: string; path: string; base: 'api' | 'root' | 'apex'; csrf: boolean }
+  { method: string; path: string; base: 'api' | 'root' | 'apex'; csrf: boolean; stream: boolean }
 >;
+
+/** The subset of a WHATWG stream reader the client uses for stream operations. */
+export interface StreamReaderLike {
+  read(): Promise<{ done: boolean; value?: Uint8Array | undefined }>;
+  cancel(): Promise<void>;
+}
 
 /** The subset of the WHATWG Response the client reads. `globalThis.fetch` satisfies it. */
 export interface FetchResponseLike {
   readonly status: number;
   readonly headers: { get(name: string): string | null };
   text(): Promise<string>;
+  /** The byte stream. Read only by stream operations (Server-Sent Events). */
+  readonly body?: { getReader(): StreamReaderLike } | null;
 }
 
 /** The request options the client passes to fetch. */
@@ -3452,6 +3833,12 @@ export interface ApiClientOptions {
   /** The CSRF token sent on unsafe requests that use the session cookie. */
   csrfToken?: () => string | undefined;
 }
+
+/**
+ * The events of a stream operation, in order. Use `for await (const event of result.data)`;
+ * leaving the loop early closes the connection. The stream ends after the last event.
+ */
+export type ApiEventStream<T> = AsyncGenerator<T, void, undefined>;
 
 /** A successful response. */
 export interface ApiResult<T> {
@@ -3503,6 +3890,49 @@ function serverFor(options: ApiClientOptions, base: 'api' | 'root' | 'apex'): st
   return options.apexUrl;
 }
 
+interface TextDecoderLike {
+  decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+}
+
+/**
+ * Reads a Server-Sent Events body and yields the JSON object of each event's `data:` line.
+ * Blocks without data (keep-alive comments) are skipped. An error after the stream started
+ * arrives as an event, not as an exception (ADR 0008 section 12).
+ */
+async function* readEvents(response: FetchResponseLike): AsyncGenerator<unknown, void, undefined> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    throw new Error('This operation streams: pass a fetch whose response has a readable body');
+  }
+  // TextDecoder exists in every browser and in Node; it is reached through globalThis so this
+  // file needs neither DOM nor Node type definitions.
+  const decoder = new (
+    globalThis as unknown as { TextDecoder: new () => TextDecoderLike }
+  ).TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+      let end = buffer.indexOf('\n\n');
+      while (end !== -1) {
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const data = block
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trimStart())
+          .join('\n');
+        if (data !== '') yield JSON.parse(data) as unknown;
+        end = buffer.indexOf('\n\n');
+      }
+      if (chunk.done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
 async function send(
   options: ApiClientOptions,
   id: OperationId,
@@ -3518,7 +3948,9 @@ async function send(
     .join('&');
   const url = `${serverFor(options, operation.base)}${path}${query === '' ? '' : `?${query}`}`;
   const headers: Record<string, string> = {
-    accept: 'application/json, application/problem+json',
+    accept: operation.stream
+      ? 'text/event-stream, application/problem+json'
+      : 'application/json, application/problem+json',
     ...options.headers?.(),
   };
   for (const [name, value] of Object.entries(input.headers ?? {})) {
@@ -3534,6 +3966,9 @@ async function send(
     init.body = JSON.stringify(input.body);
   }
   const response = await options.fetch(url, init);
+  if (operation.stream && response.status < 400) {
+    return { status: response.status, data: readEvents(response), etag: null };
+  }
   const text = await response.text();
   const data: unknown = text === '' ? undefined : JSON.parse(text);
   if (response.status >= 400)

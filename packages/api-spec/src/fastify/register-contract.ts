@@ -42,13 +42,21 @@ export type ContractRequest<Id extends OperationId> = FastifyRequest<{
   Body: Part<OperationById<Id>, 'body'>;
 }>;
 
-/** The bodies an operation may return on success (what the response schema accepts). */
+/**
+ * The bodies an operation may return on success (what the response schema accepts). A stream
+ * operation (`text/event-stream`) returns no body: its handler writes events to `reply.raw` with
+ * `formatServerSentEvent` and returns `reply` (see `./event-stream.ts`).
+ */
 export type ContractResponse<Id extends OperationId> = {
   [Status in keyof OperationById<Id>['responses']]: OperationById<Id>['responses'][Status] extends {
-    readonly schema: infer Schema extends z.ZodType;
+    readonly mediaType: 'text/event-stream';
   }
-    ? z.input<Schema>
-    : undefined;
+    ? never
+    : OperationById<Id>['responses'][Status] extends {
+          readonly schema: infer Schema extends z.ZodType;
+        }
+      ? z.input<Schema>
+      : undefined;
 }[keyof OperationById<Id>['responses']];
 
 /**
@@ -89,6 +97,8 @@ export function toFastifyPath(path: string): string {
 function routeSchema(operation: OperationDefinition): Record<string, unknown> {
   const response: Record<string, z.ZodType> = {};
   for (const [status, success] of Object.entries(operation.responses)) {
+    // A stream has no single body to serialise; each event is checked by formatServerSentEvent.
+    if (success.mediaType === 'text/event-stream') continue;
     if (success.schema !== undefined) response[status] = success.schema;
   }
   return {

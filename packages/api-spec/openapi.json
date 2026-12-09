@@ -121,7 +121,8 @@
             }
           }
         },
-        "x-capability": "chat.accept"
+        "x-capability": "chat.accept",
+        "x-audience": "staff"
       }
     },
     "/allow_block_rules": {
@@ -198,7 +199,8 @@
             }
           }
         },
-        "x-capability": "tenant.settings"
+        "x-capability": "tenant.settings",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createAllowBlockRule",
@@ -281,7 +283,8 @@
             }
           }
         },
-        "x-capability": "tenant.settings"
+        "x-capability": "tenant.settings",
+        "x-audience": "staff"
       }
     },
     "/allow_block_rules/{id}": {
@@ -366,7 +369,8 @@
             }
           }
         },
-        "x-capability": "tenant.settings"
+        "x-capability": "tenant.settings",
+        "x-audience": "staff"
       }
     },
     "/attachments/{id}/download": {
@@ -446,7 +450,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       }
     },
     "/audit_events": {
@@ -608,7 +613,8 @@
             }
           }
         },
-        "x-capability": "audit.view"
+        "x-capability": "audit.view",
+        "x-audience": "staff"
       }
     },
     "/auth/password_reset": {
@@ -778,6 +784,7 @@
           }
         },
         "x-capability": "user.read",
+        "x-audience": "staff",
         "x-served-by": "better-auth"
       }
     },
@@ -967,6 +974,7 @@
           }
         },
         "x-capability": "session.revoke",
+        "x-audience": "staff",
         "x-served-by": "better-auth"
       }
     },
@@ -1097,7 +1105,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createAutomation",
@@ -1180,7 +1189,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/automations/preview": {
@@ -1265,7 +1275,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/automations/reorder": {
@@ -1343,7 +1354,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/automations/{id}": {
@@ -1444,7 +1456,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteAutomation",
@@ -1527,7 +1540,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/chat/sessions": {
@@ -1708,7 +1722,8 @@
             }
           }
         },
-        "x-capability": "chat.accept"
+        "x-capability": "chat.accept",
+        "x-audience": "staff"
       }
     },
     "/chat/sessions/{id}/messages": {
@@ -2011,7 +2026,8 @@
             }
           }
         },
-        "x-capability": "chat.transfer"
+        "x-capability": "chat.transfer",
+        "x-audience": "staff"
       }
     },
     "/exports": {
@@ -2092,7 +2108,8 @@
             }
           }
         },
-        "x-capability": "ticket.export_csv"
+        "x-capability": "ticket.export_csv",
+        "x-audience": "staff"
       }
     },
     "/exports/{id}": {
@@ -2164,7 +2181,8 @@
             }
           }
         },
-        "x-capability": "ticket.export_csv"
+        "x-capability": "ticket.export_csv",
+        "x-audience": "staff"
       }
     },
     "/exports/{id}/download": {
@@ -2244,7 +2262,8 @@
             }
           }
         },
-        "x-capability": "ticket.export_csv"
+        "x-capability": "ticket.export_csv",
+        "x-audience": "staff"
       }
     },
     "/group_memberships": {
@@ -2335,7 +2354,8 @@
             }
           }
         },
-        "x-capability": "user.read"
+        "x-capability": "user.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createGroupMembership",
@@ -2418,7 +2438,8 @@
             }
           }
         },
-        "x-capability": "user.manage_agents"
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
       }
     },
     "/group_memberships/{group_id}/{user_id}": {
@@ -2514,7 +2535,8 @@
             }
           }
         },
-        "x-capability": "user.manage_agents"
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
       }
     },
     "/groups": {
@@ -2583,7 +2605,8 @@
             }
           }
         },
-        "x-capability": "user.read"
+        "x-capability": "user.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createGroup",
@@ -2662,7 +2685,8 @@
             }
           }
         },
-        "x-capability": "user.manage_agents"
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
       }
     },
     "/groups/{id}": {
@@ -2733,7 +2757,8 @@
             }
           }
         },
-        "x-capability": "user.read"
+        "x-capability": "user.read",
+        "x-audience": "staff"
       },
       "patch": {
         "operationId": "updateGroup",
@@ -2827,7 +2852,8 @@
             }
           }
         },
-        "x-capability": "user.manage_agents"
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteGroup",
@@ -2922,7 +2948,8 @@
             }
           }
         },
-        "x-capability": "user.manage_agents"
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
       }
     },
     "/healthz": {
@@ -3142,7 +3169,8 @@
             }
           }
         },
-        "x-capability": "kb.edit"
+        "x-capability": "kb.edit",
+        "x-audience": "staff"
       }
     },
     "/help_center/articles/{id}": {
@@ -3308,7 +3336,8 @@
             }
           }
         },
-        "x-capability": "kb.edit"
+        "x-capability": "kb.edit",
+        "x-audience": "staff"
       }
     },
     "/help_center/articles/{id}/feedback": {
@@ -3475,7 +3504,8 @@
             }
           }
         },
-        "x-capability": "kb.edit"
+        "x-capability": "kb.edit",
+        "x-audience": "staff"
       }
     },
     "/help_center/articles/{id}/revisions/{revision_id}/restore": {
@@ -3578,7 +3608,8 @@
             }
           }
         },
-        "x-capability": "kb.edit"
+        "x-capability": "kb.edit",
+        "x-audience": "staff"
       }
     },
     "/help_center/articles/{id}/translations/{locale}": {
@@ -3661,7 +3692,8 @@
             }
           }
         },
-        "x-capability": "kb.edit"
+        "x-capability": "kb.edit",
+        "x-audience": "staff"
       },
       "put": {
         "operationId": "saveArticleTranslation",
@@ -3770,7 +3802,8 @@
             }
           }
         },
-        "x-capability": "kb.edit"
+        "x-capability": "kb.edit",
+        "x-audience": "staff"
       }
     },
     "/help_center/categories": {
@@ -3910,7 +3943,8 @@
             }
           }
         },
-        "x-capability": "kb.manage_structure"
+        "x-capability": "kb.manage_structure",
+        "x-audience": "staff"
       }
     },
     "/help_center/categories/{id}": {
@@ -4066,7 +4100,8 @@
             }
           }
         },
-        "x-capability": "kb.manage_structure"
+        "x-capability": "kb.manage_structure",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteHelpCenterCategory",
@@ -4150,7 +4185,8 @@
             }
           }
         },
-        "x-capability": "kb.manage_structure"
+        "x-capability": "kb.manage_structure",
+        "x-audience": "staff"
       }
     },
     "/help_center/search": {
@@ -4379,7 +4415,8 @@
             }
           }
         },
-        "x-capability": "kb.manage_structure"
+        "x-capability": "kb.manage_structure",
+        "x-audience": "staff"
       }
     },
     "/help_center/sections/{id}": {
@@ -4535,7 +4572,8 @@
             }
           }
         },
-        "x-capability": "kb.manage_structure"
+        "x-capability": "kb.manage_structure",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteHelpCenterSection",
@@ -4619,7 +4657,8 @@
             }
           }
         },
-        "x-capability": "kb.manage_structure"
+        "x-capability": "kb.manage_structure",
+        "x-audience": "staff"
       }
     },
     "/inbound/email/{provider}": {
@@ -4838,7 +4877,8 @@
             }
           }
         },
-        "x-capability": "macro.use"
+        "x-capability": "macro.use",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createMacro",
@@ -4917,7 +4957,8 @@
             }
           }
         },
-        "x-capability": "macro.manage_personal"
+        "x-capability": "macro.manage_personal",
+        "x-audience": "staff"
       }
     },
     "/macros/{id}": {
@@ -5014,7 +5055,8 @@
             }
           }
         },
-        "x-capability": "macro.manage_personal"
+        "x-capability": "macro.manage_personal",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteMacro",
@@ -5098,7 +5140,8 @@
             }
           }
         },
-        "x-capability": "macro.manage_personal"
+        "x-capability": "macro.manage_personal",
+        "x-audience": "staff"
       }
     },
     "/organizations": {
@@ -5176,7 +5219,8 @@
             }
           }
         },
-        "x-capability": "org.manage"
+        "x-capability": "org.manage",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createOrganization",
@@ -5259,7 +5303,8 @@
             }
           }
         },
-        "x-capability": "org.manage"
+        "x-capability": "org.manage",
+        "x-audience": "staff"
       }
     },
     "/organizations/{id}": {
@@ -5332,7 +5377,8 @@
             }
           }
         },
-        "x-capability": "org.manage"
+        "x-capability": "org.manage",
+        "x-audience": "staff"
       },
       "patch": {
         "operationId": "updateOrganization",
@@ -5431,7 +5477,8 @@
             }
           }
         },
-        "x-capability": "org.manage"
+        "x-capability": "org.manage",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteOrganization",
@@ -5514,7 +5561,8 @@
             }
           }
         },
-        "x-capability": "org.manage"
+        "x-capability": "org.manage",
+        "x-audience": "staff"
       }
     },
     "/readyz": {
@@ -5625,7 +5673,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "put": {
         "operationId": "replaceSchedule",
@@ -5706,7 +5755,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/search": {
@@ -5790,7 +5840,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       }
     },
     "/sla_policy": {
@@ -5843,7 +5894,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "put": {
         "operationId": "replaceSlaPolicy",
@@ -5924,7 +5976,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/suspended_emails": {
@@ -6013,7 +6066,8 @@
             }
           }
         },
-        "x-capability": "email.suspended.manage"
+        "x-capability": "email.suspended.manage",
+        "x-audience": "staff"
       }
     },
     "/suspended_emails/{id}": {
@@ -6098,7 +6152,8 @@
             }
           }
         },
-        "x-capability": "email.suspended.manage"
+        "x-capability": "email.suspended.manage",
+        "x-audience": "staff"
       }
     },
     "/suspended_emails/{id}/recover": {
@@ -6184,7 +6239,8 @@
             }
           }
         },
-        "x-capability": "email.suspended.manage"
+        "x-capability": "email.suspended.manage",
+        "x-audience": "staff"
       }
     },
     "/tenant": {
@@ -6237,7 +6293,8 @@
             }
           }
         },
-        "x-capability": "tenant.settings"
+        "x-capability": "tenant.settings",
+        "x-audience": "staff"
       },
       "patch": {
         "operationId": "updateTenant",
@@ -6316,7 +6373,8 @@
             }
           }
         },
-        "x-capability": "tenant.settings"
+        "x-capability": "tenant.settings",
+        "x-audience": "staff"
       }
     },
     "/ticket_fields": {
@@ -6395,7 +6453,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createTicketField",
@@ -6477,7 +6536,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/ticket_fields/{id}": {
@@ -6578,7 +6638,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "archiveTicketField",
@@ -6662,7 +6723,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/ticket_fields/{id}/restore": {
@@ -6754,7 +6816,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/tickets": {
@@ -6852,7 +6915,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createTicket",
@@ -6937,7 +7001,8 @@
             }
           }
         },
-        "x-capability": "ticket.create"
+        "x-capability": "ticket.create",
+        "x-audience": "staff"
       }
     },
     "/tickets/bulk_update": {
@@ -7022,7 +7087,8 @@
             }
           }
         },
-        "x-capability": "ticket.bulk_update"
+        "x-capability": "ticket.bulk_update",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}": {
@@ -7110,7 +7176,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       },
       "patch": {
         "operationId": "updateTicket",
@@ -7232,7 +7299,100 @@
             }
           }
         },
-        "x-capability": "ticket.update"
+        "x-capability": "ticket.update",
+        "x-audience": "staff"
+      }
+    },
+    "/tickets/{id}/ai/draft": {
+      "post": {
+        "operationId": "streamTicketAiDraft",
+        "summary": "Stream an AI draft of the next reply",
+        "description": "Answers 200 with Server-Sent Events: `started` (the draft ID and source articles), `delta` (text to append), then `done` or `error`. The prompt holds the last 20 public messages, the requester name and language and the top 5 articles; internal notes are never sent (AI-02a). Nothing is saved and the ticket is unchanged: the agent edits the text and sends it as a normal comment with `ai_draft_id`. A failure before the first byte is a JSON problem (403 AI is off, 404, 429 ai_limit_reached, 503 provider failed); a failure after it is the `error` event. Closing the connection cancels the provider call; tokens already used still count. Idempotency-Key is accepted and ignored: a stream is never stored or replayed.",
+        "tags": ["AI"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ticket UUID or its number, for example 101",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[1-9][0-9]{0,9})$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft, as a stream of events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events, UTF-8, lines end with \\n. Each event is `event: <type>` and one `data:` line holding one JSON object that fits x-event-schema, then a blank line. Lines starting with `:` are keep-alive comments."
+                },
+                "x-event-schema": { "$ref": "#/components/schemas/AiDraftEvent" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency is unavailable",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ai.use",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/ai/suggestions": {
@@ -7306,14 +7466,15 @@
             }
           }
         },
-        "x-capability": "ai.use"
+        "x-capability": "ai.use",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/ai/summary": {
       "post": {
         "operationId": "summarizeTicket",
         "summary": "Summarise a ticket with AI",
-        "description": "Needs at least 4 messages, otherwise 422 \"Needs at least 4 messages\" and no provider call is made. A ticket outside the caller scope is a 404 before any provider call (AI-03). When the provider fails the answer is 503; when the monthly budget is used up it is 429 (AI-01). Nothing is saved.",
+        "description": "Needs at least 4 messages, otherwise 422 \"Needs at least 4 messages\" and no provider call is made. A ticket outside the caller scope is a 404 before any provider call (AI-03). When the provider fails the answer is 503; when the monthly limit is used up it is 429 with type ai_limit_reached (AI-01). Nothing is saved.",
         "tags": ["AI"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -7403,7 +7564,8 @@
             }
           }
         },
-        "x-capability": "ai.use"
+        "x-capability": "ai.use",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/comments": {
@@ -7498,7 +7660,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createTicketComment",
@@ -7593,7 +7756,8 @@
             }
           }
         },
-        "x-capability": "ticket.comment.public"
+        "x-capability": "ticket.comment.public",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/duplicate_of": {
@@ -7698,7 +7862,8 @@
             }
           }
         },
-        "x-capability": "ticket.update"
+        "x-capability": "ticket.update",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/events": {
@@ -7793,7 +7958,8 @@
             }
           }
         },
-        "x-capability": "ticket.comment.internal"
+        "x-capability": "ticket.comment.internal",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/macros/{macro_id}/apply": {
@@ -7877,7 +8043,8 @@
             }
           }
         },
-        "x-capability": "macro.use"
+        "x-capability": "macro.use",
+        "x-audience": "staff"
       }
     },
     "/tickets/{id}/sla": {
@@ -7949,7 +8116,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       }
     },
     "/triggers": {
@@ -8021,7 +8189,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createTrigger",
@@ -8102,7 +8271,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/triggers/reorder": {
@@ -8180,7 +8350,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/triggers/{id}": {
@@ -8279,7 +8450,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteTrigger",
@@ -8363,7 +8535,8 @@
             }
           }
         },
-        "x-capability": "rules.manage"
+        "x-capability": "rules.manage",
+        "x-audience": "staff"
       }
     },
     "/uploads": {
@@ -8420,13 +8593,13 @@
             }
           },
           "413": {
-            "description": "The request body is too large",
+            "description": "The request body itself is too large (a declared file size is a 422)",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
           },
           "415": {
-            "description": "The body is not application/json",
+            "description": "The request body is not application/json (a declared file type is a 422)",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -8456,7 +8629,8 @@
             }
           }
         },
-        "x-capability": "ticket.comment.public"
+        "x-capability": "ticket.comment.public",
+        "x-audience": "staff"
       }
     },
     "/users": {
@@ -8555,7 +8729,8 @@
             }
           }
         },
-        "x-capability": "user.read"
+        "x-capability": "user.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createUser",
@@ -8634,7 +8809,8 @@
             }
           }
         },
-        "x-capability": "user.create_end_user"
+        "x-capability": "user.create_end_user",
+        "x-audience": "staff"
       }
     },
     "/users/me": {
@@ -8696,7 +8872,8 @@
             }
           }
         },
-        "x-capability": "user.read"
+        "x-capability": "user.read",
+        "x-audience": "staff"
       }
     },
     "/users/me/identities": {
@@ -8767,7 +8944,8 @@
             }
           }
         },
-        "x-capability": "identity.link"
+        "x-capability": "identity.link",
+        "x-audience": "staff"
       }
     },
     "/users/me/identities/{id}": {
@@ -8853,7 +9031,8 @@
             }
           }
         },
-        "x-capability": "identity.link"
+        "x-capability": "identity.link",
+        "x-audience": "staff"
       }
     },
     "/users/me/identities/{provider}/link": {
@@ -8948,7 +9127,8 @@
             }
           }
         },
-        "x-capability": "identity.link"
+        "x-capability": "identity.link",
+        "x-audience": "staff"
       }
     },
     "/users/me/sessions": {
@@ -9020,7 +9200,8 @@
             }
           }
         },
-        "x-capability": "session.revoke"
+        "x-capability": "session.revoke",
+        "x-audience": "staff"
       }
     },
     "/users/me/sessions/{id}": {
@@ -9106,7 +9287,8 @@
             }
           }
         },
-        "x-capability": "session.revoke"
+        "x-capability": "session.revoke",
+        "x-audience": "staff"
       }
     },
     "/users/{id}": {
@@ -9185,7 +9367,8 @@
             }
           }
         },
-        "x-capability": "user.read"
+        "x-capability": "user.read",
+        "x-audience": "staff"
       },
       "patch": {
         "operationId": "updateUser",
@@ -9280,7 +9463,8 @@
             }
           }
         },
-        "x-capability": "user.create_end_user"
+        "x-capability": "user.create_end_user",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deactivateUser",
@@ -9364,7 +9548,8 @@
             }
           }
         },
-        "x-capability": "user.manage_agents"
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
       }
     },
     "/users/{id}/erase": {
@@ -9456,7 +9641,8 @@
             }
           }
         },
-        "x-capability": "privacy.manage"
+        "x-capability": "privacy.manage",
+        "x-audience": "staff"
       }
     },
     "/users/{id}/export": {
@@ -9542,7 +9728,8 @@
             }
           }
         },
-        "x-capability": "privacy.manage"
+        "x-capability": "privacy.manage",
+        "x-audience": "staff"
       }
     },
     "/views": {
@@ -9612,7 +9799,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createView",
@@ -9691,7 +9879,8 @@
             }
           }
         },
-        "x-capability": "view.manage_personal"
+        "x-capability": "view.manage_personal",
+        "x-audience": "staff"
       }
     },
     "/views/preview": {
@@ -9774,7 +9963,8 @@
             }
           }
         },
-        "x-capability": "view.manage_personal"
+        "x-capability": "view.manage_personal",
+        "x-audience": "staff"
       }
     },
     "/views/{id}": {
@@ -9845,7 +10035,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       },
       "patch": {
         "operationId": "updateView",
@@ -9940,7 +10131,8 @@
             }
           }
         },
-        "x-capability": "view.manage_personal"
+        "x-capability": "view.manage_personal",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteView",
@@ -10024,7 +10216,8 @@
             }
           }
         },
-        "x-capability": "view.manage_personal"
+        "x-capability": "view.manage_personal",
+        "x-audience": "staff"
       }
     },
     "/views/{id}/count": {
@@ -10096,7 +10289,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       }
     },
     "/views/{id}/tickets": {
@@ -10194,7 +10388,8 @@
             }
           }
         },
-        "x-capability": "ticket.read"
+        "x-capability": "ticket.read",
+        "x-audience": "staff"
       }
     },
     "/webhooks": {
@@ -10265,7 +10460,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       },
       "post": {
         "operationId": "createWebhook",
@@ -10348,7 +10544,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       }
     },
     "/webhooks/{id}": {
@@ -10447,7 +10644,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deleteWebhook",
@@ -10531,7 +10729,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       }
     },
     "/webhooks/{id}/deliveries": {
@@ -10619,7 +10818,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       }
     },
     "/webhooks/{id}/deliveries/{delivery_id}/redeliver": {
@@ -10715,7 +10915,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       }
     },
     "/webhooks/{id}/test": {
@@ -10801,7 +11002,8 @@
             }
           }
         },
-        "x-capability": "integrations.manage"
+        "x-capability": "integrations.manage",
+        "x-audience": "staff"
       }
     },
     "/workspaces": {
@@ -10954,6 +11156,88 @@
           }
         },
         "required": ["type"],
+        "additionalProperties": false
+      },
+      "AiDraftEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string", "const": "started" },
+              "draft_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "Send it back as comment.ai_draft_id when the reply is sent"
+              },
+              "sources": {
+                "maxItems": 5,
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/AiDraftSource" },
+                "description": "Empty when no article scored high enough"
+              }
+            },
+            "required": ["type", "draft_id", "sources"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string", "const": "delta" },
+              "text": {
+                "type": "string",
+                "description": "Real values already restored (AI-01b); a placeholder is never split across events"
+              }
+            },
+            "required": ["type", "text"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string", "const": "done" },
+              "draft_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": ["type", "draft_id"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string", "const": "error" },
+              "problem": {
+                "description": "The same problem a JSON error answer would carry, for example 503",
+                "$ref": "#/components/schemas/Problem"
+              }
+            },
+            "required": ["type", "problem"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "AiDraftSource": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"
+          },
+          "title": {
+            "type": "string",
+            "description": "The article title, shown as the source link"
+          }
+        },
+        "required": ["article_id", "locale", "title"],
         "additionalProperties": false
       },
       "AiSuggestions": {
@@ -11892,6 +12176,12 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
+          },
+          "ai_draft_id": {
+            "description": "The draft_id of the AI draft this reply started from (POST /tickets/{id}/ai/draft). Sets ai_assisted and lets the server measure how much the agent changed (AI-02b)",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
         "additionalProperties": false
@@ -14621,7 +14911,13 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/TicketCustomFieldInput" }
           },
-          "comment": { "$ref": "#/components/schemas/CommentInput" }
+          "comment": { "$ref": "#/components/schemas/CommentInput" },
+          "macro_id": {
+            "description": "The macro whose preview these changes came from; the history entry then has the source macro:<id> (RUL-02). The caller must be allowed to use that macro",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
         },
         "additionalProperties": false
       },
@@ -15303,7 +15599,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "The chat widget visitor token (15 minutes, refreshed)"
+        "description": "The chat widget visitor JWT: `credentials.visitor_jwt` from POST /widget/sessions or POST /chat/sessions, valid until `visitor_jwt_expires_at`"
       }
     }
   }

@@ -22,6 +22,7 @@ export const PROBLEM_TYPES = {
     status: 409,
     title: 'A request with this Idempotency-Key is still being processed',
   },
+  gone: { status: 410, title: 'This is no longer available' },
   precondition_failed: {
     status: 412,
     title: 'This record changed. Review the latest and try again.',
@@ -35,6 +36,9 @@ export const PROBLEM_TYPES = {
   },
   precondition_required: { status: 428, title: 'Send If-Match with the ETag you last read' },
   rate_limited: { status: 429, title: 'Too many requests. Try again later.' },
+  // 429 like a rate limit (a quota is used up), but its own type: the wait is until next month,
+  // and the agent app shows a different message from "Too many requests" (AI-01c).
+  ai_limit_reached: { status: 429, title: 'AI limit reached for this month' },
   internal_error: { status: 500, title: 'Something went wrong on our side' },
   unavailable: { status: 503, title: 'The service is unavailable. Try again later.' },
 } as const satisfies Record<string, { status: number; title: string }>;
