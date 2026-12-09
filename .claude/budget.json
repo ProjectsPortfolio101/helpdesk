@@ -1,10 +1,10 @@
 {
   "_note": "Budget amounts in API-equivalent USD from Claude Code telemetry. Only Mohsin edits this file. Phase tracking is in docs/phase.json.",
-  "fable_cap_usd": 60,
+  "fable_cap_usd": 90,
   "phases": {
     "P0": {
       "name": "Foundations",
-      "budget_usd": 90
+      "budget_usd": 180
     },
     "P1": {
       "name": "Core ticketing",

@@ -1,9 +1,9 @@
 # Changelog
 
-All notable changes to this project are recorded here, grouped by build phase. The format follows
+All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## P0 Foundations (in progress)
+## [Unreleased]
 
 ### Added
 
@@ -11,7 +11,14 @@ All notable changes to this project are recorded here, grouped by build phase. T
   required `verify` check that covers lint, typecheck, unit, integration, end-to-end, accessibility,
   bundle size and vulnerable dependencies, secrets are blocked at commit and in CI, and Renovate
   opens dependency update pull requests.
+- INFRA-02a Start the shared infrastructure with one command. Developers run `pnpm stack:up` to start
+  Postgres, Valkey, object storage, email testing, Ollama and observability, and Postgres is backed up
+  every night as an encrypted file. (Issue #10, PR #143)
+- ARCH-01a Design the tenancy model and data model. The database schema for the MVP is in place, and
+  the database itself stops one workspace from reading another workspace's data. (Issue #11, PR #151)
 
-### Cut
+### Decided
 
-- None yet.
+- ARCH-02c Prove the sign-in approach before building accounts. Nothing changes for users yet: the
+  team has chosen Better Auth, with a separate account for each workspace (ADR 0005). (Issue #112,
+  PR #150)
