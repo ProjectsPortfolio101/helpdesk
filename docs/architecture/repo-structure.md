@@ -1,0 +1,447 @@
+# Repo Structure Blueprint: Helpdesk (pre-build gate)
+
+- Status: **Proposed**, awaiting Mohsin's approval (pre-build gate). Nothing is scaffolded until then.
+- Date: 9 December 2026 · Author: architect, with every agent role
+- Living copy: [Claude Doc](https://claude.ai/artifact/UVADnrxyA3TDpFCPYtvDj4)
+
+## Summary
+
+Every agent builds into one map: feature folders inside each app, a strict layering of shared packages, and tests that sit next to the code they prove, with Playwright specs grouped by PRD epic. This is the architect's proposal, made with input from all nine other agent roles. Nothing is scaffolded, moved or renamed until Mohsin approves it.
+
+The INFRA-01 skeleton on `main` already has the right top level (`apps/`, `packages/`, `infra/`, `docs/`, `scripts/`, `tests/`). This plan keeps every path that CLAUDE.md, the agent files and CODEOWNERS already name. It adds four things:
+
+1. **Feature folders inside apps**, with a fixed file pattern per layer (routes, handlers, use cases, repositories, jobs).
+2. **Two new workspaces:** `packages/services` holds the use cases and repositories that api and worker share, and `packages/testing` holds the shared Testcontainers and factory helpers.
+3. **`e2e/` and `evals/` become workspaces**, so each has its own `package.json` and `tsconfig.json` like every other workspace.
+4. **Import rules enforced by a lint check**, written as ESLint `no-restricted-imports` in the slim ESLint layer, with no new dependency.
+
+**How to read it.** Sections 3 and 4 are the map. Section 5 lists the templates in the draft PR. Sections 8 and 9 hold the proposed changes and the five decisions that need Mohsin's answer.
+
+**Timing.** INFRA-01 merged before this plan existed, so this gate now sits before INFRA-02b and the ARCH stories, which are the first to create folders inside the apps and packages.
+
+## Sources and how they shaped the plan
+
+The agreed stack wins over every article: `docs/adr/0001-tech-stack.md`, CLAUDE.md, BUILD-PLAN.md and PRD sections 14 to 18 and Appendix A. Section 7 lists each place where an article was not followed.
+
+| Source | What it recommends | What the plan takes from it |
+| --- | --- | --- |
+| [A Clean Frontend Folder Structure](https://dev.to/yasirawan4831/a-clean-frontend-folder-structure-every-developer-should-know-4j81) | `src/` split by type: api, assets, components, context, data, hooks, pages, redux, services, utils. One job per folder; UI kept apart from logic; API calls in one place. | Each folder keeps one job, pages stay apart from components, and all API calls go through one client. The type split moves inside each feature folder, because the agent app alone has 15 or more features. |
+| [Production-level directory setup for backend](https://www.geeksforgeeks.org/blogs/production-level-directory-setup-for-backend/) | `src/` with db, model, middleware, route, controller, util, plus server.js, index.js, constant.js and `.env`. | The layers route, controller (our handler), middleware (our Fastify plugin), model (our Drizzle schema), util, a separate start file and app builder, and secrets only in `.env`. Business logic moves out of controllers into use cases. |
+| [Playwright TypeScript project structure 2026](https://qatribe.in/playwright-typescript-project-structure-2026/) | config per environment, data with factories, fixtures merged in one `index.ts`, auth state saved once, pages, reports, tests by feature, tags in titles. | Almost all of it: one fixture entry point, page objects without assertions, a setup project that saves storage state, `E2E_ENV` config, reports kept out of git and uploaded by CI. |
+| [Playwright framework structure for scalability](https://medium.com/@divyakandpal93/playwright-test-framework-structure-best-practices-for-scalability-eddf6232593d) | tests, pages, utils, fixtures, data; storageState reuse; tags with `--grep`; parallel workers. | Page objects injected through fixtures, shared helpers in `utils/`, tag filtering. |
+| [Organizing Playwright tests effectively](https://dev.to/playwright/organizing-playwright-tests-effectively-2hi0) | Folders by feature and by login state; tags in test options; `test.step`; custom annotations linking to issues. | Specs grouped by epic, tags passed through the `tag` option, `test.step` for each Given, When and Then, and an `issue` annotation that links each spec to its GitHub issue. |
+| [Playwright best practices](https://playwright.dev/docs/best-practices) | Role and label locators, web-first assertions, isolated tests, setup-project auth, mock third parties, traces on first retry, `no-floating-promises`. | All of it is a rule in the test templates. `no-floating-promises` is already on in Oxlint. |
+
+Repo inputs read: CLAUDE.md, BUILD-PLAN.md, ADR 0001, the 11 agent files, CODEOWNERS, `scripts/verify.sh` and `scripts/e2e.sh`, `turbo.json`, the ESLint and Oxlint configs, DESIGN.md and `theme.css`, PRD sections 14 to 18 and Appendix A, open PRs #142 and #143, and issues #10 to #12 and #112 to #141.
+
+## Annotated folder tree
+
+The tree below goes down to folder level, with one line per folder. `<area>`, `<feature>` and `<aggregate>` stand for one folder per resource or feature, listed in section 6. Folders marked NEW do not exist in any agreed document yet.
+
+```text
+helpdesk/
+├── apps/                                   Runnable things only. An app never imports another app.
+│   ├── api/                                Fastify 5 REST API + Socket.IO server (one process)
+│   │   ├── Dockerfile                      Multi-arch image (devops)
+│   │   └── src/
+│   │       ├── server.ts                   Starts the process: listen, signals, graceful shutdown
+│   │       ├── app.ts                      buildApp(): registers plugins and routes; tests use app.inject()
+│   │       ├── config/                     env.ts (Zod-parsed env, fails fast), constants.ts
+│   │       ├── plugins/                    Fastify plugins = the article's middleware: tenant-context, db, errors (RFC 9457), rate-limit, idempotency, etag, csrf, security-headers
+│   │       ├── auth/                       Better Auth wiring, session and visitor-JWT preHandlers, requireCapability() guard (security lane, CODEOWNERS)
+│   │       ├── routes/                     One folder per API resource from PRD section 15
+│   │       │   └── <area>/                 <area>.routes.ts, <area>.handlers.ts, <area>.integration.test.ts
+│   │       ├── realtime/                   Socket.IO attach, auth middleware, gateways/<namespace>.gateway.ts (realtime lane)
+│   │       └── observability/              logger.ts (Fastify's pino, redaction paths), otel.ts, sentry.ts
+│   ├── worker/                             BullMQ 6 workers and Job Schedulers
+│   │   ├── Dockerfile
+│   │   └── src/
+│   │       ├── main.ts                     Starts every worker, graceful shutdown
+│   │       ├── config/                     env.ts
+│   │       ├── queues/                     <queue>.queue.ts: queue name, payload schema, Valkey connection
+│   │       ├── schedulers/                 Job Scheduler registrations: sla-tick, automations, retention
+│   │       ├── outbox/                     Relay that drains outbox_event and enqueues jobs
+│   │       ├── jobs/                       One folder per area, one file per job
+│   │       │   └── <area>/                 <name>.job.ts + <name>.job.integration.test.ts
+│   │       └── observability/              logger.ts, otel.ts, sentry.ts
+│   ├── web/                                Next.js 16.5: agent app, admin, portal, help centre, web form
+│   │   ├── Dockerfile                      Standalone output image
+│   │   ├── public/                         Static files served as-is: favicons, og images, robots.txt
+│   │   └── src/
+│   │       ├── app/                        Routes only (the article's pages): thin page.tsx and layout.tsx files
+│   │       │   ├── (auth)/                 sign-in, reset, 2FA
+│   │       │   ├── (agent)/agent/          Inbox, tickets/[number], chats, views (client components fed by Socket.IO)
+│   │       │   ├── (admin)/admin/          Settings: groups, fields, rules, SLA, KB, webhooks, privacy
+│   │       │   ├── (portal)/portal/        Customer requests, profile, security, linked accounts
+│   │       │   └── (help)/hc/[locale]/     Help centre (SSR, canonical + hreflang) and the web form
+│   │       ├── features/                   Feature slices; each owns its UI and data access
+│   │       │   └── <feature>/              components/, hooks/, api/ (TanStack Query over the generated client), forms/, <feature>.types.ts
+│   │       ├── components/                 App-wide composites: app shell, nav, page header. Primitives come from @helpdesk/ui
+│   │       ├── hooks/                      Cross-feature hooks: use-hotkeys, use-media-query
+│   │       ├── providers/                  Client providers (the article's context): Query, Intl, Socket, Theme
+│   │       ├── lib/                        api-client.ts, query-client.ts, env.ts, session.server.ts, i18n/
+│   │       │   └── socket/                 Agent-side Socket.IO client (realtime lane)
+│   │       ├── styles/                     globals.css: @import "@helpdesk/ui/theme.css" + app-level layers
+│   │       ├── assets/                     Images and SVGs imported by components
+│   │       └── utils/                      Pure helpers with no strings or business rules
+│   └── widget/                             Chat widget: Preact + Vite 8, under 60 KB gzipped, inside an iframe
+│       ├── index.html                      Dev harness host page
+│       ├── vite.config.ts
+│       └── src/
+│           ├── loader/                     loader.ts: the host-page snippet that creates the iframe (no framework)
+│           ├── frame/                      main.tsx: the iframe app entry and root component
+│           ├── features/                   launcher/, prechat/, conversation/, attachments/, offline-form/
+│           ├── components/                 Widget-only Preact primitives (never @helpdesk/ui React components)
+│           ├── hooks/
+│           ├── api/                        fetch calls typed from @helpdesk/api-spec (types only)
+│           ├── socket/                     Visitor Socket.IO client, replay by seq (realtime lane)
+│           ├── i18n/                       Loads widget messages from @helpdesk/i18n through the small formatter
+│           ├── styles/                     widget.css: imports the theme tokens
+│           └── utils/
+├── packages/                               Shared code and tooling. Imported by package name through "exports".
+│   ├── domain/                             Pure domain logic, no I/O: ticket lifecycle, statuses, permissions, events
+│   │   └── src/<aggregate>/                lifecycle.ts, <aggregate>.types.ts, <name>.test.ts beside each file
+│   ├── api-spec/                           The contract: Zod 4 schemas, generated OpenAPI 3.1 and client
+│   │   ├── openapi.json                    Generated and committed; CI fails on drift
+│   │   └── src/
+│   │       ├── schemas/                    <resource>.schema.ts, wire format (snake_case)
+│   │       ├── rules/                      Condition and action JSON schemas for views, triggers, automations, macros
+│   │       ├── events/                     Outbox and webhook event payloads (resource.action)
+│   │       ├── problems/                   RFC 9457 problem types and error codes
+│   │       ├── client/                     Generated typed client (do not edit)
+│   │       └── generate/                   Script that writes openapi.json and the client
+│   ├── rules/                              Pure condition and action engine
+│   │   └── src/                            conditions/, actions/, placeholders/, evaluate.ts, preview.ts
+│   ├── services/                           NEW. Use cases and repositories shared by api and worker
+│   │   └── src/<aggregate>/                <verb>-<noun>.ts use cases, <aggregate>.repository.ts, tests beside
+│   ├── db/                                 Drizzle schema, migrations, RLS, seeds (all security-reviewed)
+│   │   ├── drizzle.config.ts
+│   │   ├── migrations/                     NNNN_<slug>.sql, generated plus hand-written RLS SQL; never edited after merge
+│   │   ├── seeds/
+│   │   │   ├── demo/                       Synthetic demo tenant for pnpm db:seed:demo (TEN-04)
+│   │   │   └── test/                       Test seeds (test-engineer lane)
+│   │   └── src/
+│   │       ├── schema/                     <area>.ts tables: tenancy, identity, tickets, chat, rules, sla, kb, integrations, privacy, audit, ai, outbox
+│   │       ├── client.ts                   Pool and Drizzle instance as the app role (never BYPASSRLS)
+│   │       ├── tenant.ts                   withTenant(): transaction-local app.tenant_id
+│   │       └── rls.integration.test.ts     Fitness test: every tenant table has RLS enabled, forced and a policy
+│   ├── realtime/                           Chat protocol and server logic
+│   │   └── src/
+│   │       ├── protocol/                   Browser-safe: event names, payload types, room name builders
+│   │       ├── client/                     Browser-safe, framework-free: seq gap detection, replay, ack timeouts
+│   │       └── server/                     Room auth, sequencing, presence, routing (Lua script), recovery checks
+│   ├── email/                              Provider adapter: sendEmail, parseInbound, verifyWebhook
+│   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/
+│   ├── ai/                                 LLM gateway; the only package that imports a model SDK
+│   │   ├── prompts/                        <prompt-id>/v<N>.md, versioned, never edited after merge
+│   │   └── src/                            gateway/, providers/ (anthropic, ollama), redaction/, budget/, prompts/registry.ts, features/
+│   ├── ui/                                 shadcn/ui on Radix, owned by us (React only)
+│   │   └── src/
+│   │       ├── components/                 <name>.tsx primitives as shadcn writes them (button, dialog, ...)
+│   │       ├── patterns/                   Composites named in DESIGN.md (ticket row, conversation bubble, ...)
+│   │       ├── styles/theme.css            Copy of docs/design/theme.css; a check fails if they differ
+│   │       └── lib/cn.ts
+│   ├── i18n/                               ICU messages (English only), next-intl config, widget formatter
+│   │   ├── messages/en/                    <surface>.json: common, agent, admin, portal, help, widget, email
+│   │   └── src/                            format.ts (widget), keys.ts (typed keys)
+│   ├── testing/                            NEW. Shared test helpers (test-engineer lane, devDependency only)
+│   │   └── src/                            containers/ (Postgres 18, Valkey 9), factories/, tenancy/ (two-tenant leak helper), realtime/ (socket clients), clock.ts
+│   ├── typescript-config/                  base.json, node.json, plus web.json and preact.json when needed
+│   └── eslint-config/                      Oxlint config + slim ESLint layer: no-barrel, no-hard-coded-strings, boundaries
+├── e2e/                                    Playwright 1.65 + axe; becomes the @helpdesk/e2e workspace
+│   ├── playwright.config.ts                Projects: setup, chromium, firefox, webkit, mobile; reporters
+│   ├── config/                             env.ts: reads E2E_ENV (local, ci, demo); no secrets
+│   ├── setup/                              auth.setup.ts (saves storage state per role), seed.setup.ts (two tenants)
+│   ├── .auth/                              Saved storage state, gitignored
+│   ├── fixtures/                           test.ts (the only import for specs), pages, api, tenants, axe, chat fixtures
+│   ├── pages/                              Page objects by surface: agent/, admin/, portal/, help/, widget/, components/
+│   ├── data/                               e2e-only builders; shared factories come from @helpdesk/testing
+│   ├── specs/                              One folder per PRD epic; <ID>-<slug>.spec.ts
+│   │   ├── ten/ iam/ tkt/ ws/ eml/ web/ cht/ adm/ rul/ sla/ kb/ ai/ int/ prv/ rpt/
+│   │   ├── a11y/                           Cross-cutting axe sweep of every screen (A11Y-05)
+│   │   └── smoke/                          @smoke: the G1 demo-script checks on the Mac mini
+│   ├── utils/                              mailpit.ts (read sent mail), clock.ts, network mocks
+│   └── reports/                            HTML and JUnit output, gitignored, uploaded by CI
+├── evals/                                  AI evaluation set; becomes the @helpdesk/evals workspace
+│   ├── cases/<feature>/                    <case-id>.json: input, expected properties, tags (injection, language)
+│   ├── bars.json                           AI-05 pass bars per feature
+│   ├── runner/                             run.ts: runs cases through the gateway against Claude and Ollama
+│   └── reports/                            Run output, gitignored; summary pasted into the PR
+├── tests/                                  Tests that belong to no workspace
+│   ├── infra/                              Stack and CI checks (INFRA-01, INFRA-02a)
+│   └── perf/                               k6 scripts for @perf scenarios and the QA-04 load test (P6)
+├── infra/                                  Everything that runs around the apps (devops)
+│   ├── postgres/                           Init SQL: app role without BYPASSRLS, migrator role
+│   ├── otel-lgtm/                          Collector, dashboards and Prometheus config for grafana/otel-lgtm
+│   ├── grafana/dashboards/                 Build-spend and app dashboards (JSON)
+│   ├── observability/                      Budget-hook Prometheus scrape
+│   ├── backup/                             Nightly encrypted pg_dump and restore (SEC-09)
+│   ├── seaweedfs/                          S3 gateway config
+│   └── tunnel/                             cloudflared config; credentials mounted, never committed
+├── scripts/                                verify.sh, e2e.sh, merge-gate.sh, check-boundaries.mjs, check-tokens.mjs
+├── docs/
+│   ├── adr/                                NNNN-<slug>.md + TEMPLATE.md (architect)
+│   ├── architecture/                       C4 diagrams in Mermaid, repo-structure.md (this plan), templates/
+│   ├── prd/ research/                      Exported from Claude Docs (Mohsin)
+│   ├── design/                             DESIGN.md and theme.css, the token source
+│   ├── stories/                            <ID>.md story files + TEMPLATE.md
+│   ├── gates/  backlog/                    Gate checklists and phase planning (orchestrator)
+│   ├── guides/                             How-tos: tenant setup, admin, GitHub projects (docs-writer)
+│   └── ops/                                Runbooks: local stack, backup and restore, tunnel, incidents
+├── .github/                                workflows/, CODEOWNERS, pull_request_template.md, ISSUE_TEMPLATE/
+├── docker-compose.yml                      The whole local stack
+├── .env.example                            Placeholders only; real .env is gitignored
+└── CLAUDE.md  BUILD-PLAN.md  README.md  CHANGELOG.md  renovate.json  turbo.json  pnpm-workspace.yaml
+```
+
+## Each role's layer
+
+Each role below sets the rules for its own part of the tree. The architect reviewed every layer against the dependency rules in section 4.
+
+### Architect: the monorepo and its seams
+
+- **Workspaces.** `apps/*`, `packages/*`, `e2e` and `evals`. Every workspace is named `@helpdesk/<folder>`, extends `@helpdesk/typescript-config`, and exposes entry points through `exports` subpaths, with no barrel files. `tests/` and `infra/` are not workspaces.
+- **Imports across workspaces** use the package name and an `exports` subpath, for example `@helpdesk/domain/ticket/lifecycle`. Relative paths never cross a workspace.
+- **Imports inside a workspace** use relative paths up to one `../`. Anything further uses the Node subpath import `#src/*`, declared once in each `package.json` `imports` field. It works the same in Node, Vite, Next.js and `tsc`, without `tsconfig` paths. The architect checks this on Next.js 16.5 in INFRA-02b before agents rely on it (decision D5).
+- **Shared contracts** live in `@helpdesk/api-spec`, which holds the wire schemas, events, problem types, rule JSON and the generated client. **Shared domain types** live in `@helpdesk/domain`. **Realtime event types** live in `@helpdesk/realtime/protocol`.
+- **Naming.** Files and folders use kebab-case. A file's role is its suffix: `.routes.ts`, `.handlers.ts`, `.repository.ts`, `.job.ts`, `.queue.ts`, `.schema.ts`, `.gateway.ts`, `.page.ts`, `.fixture.ts`. Use cases are named `<verb>-<noun>.ts`. Components are `kebab-case.tsx` exporting a PascalCase component, which is shadcn's convention. Hooks are `use-<thing>.ts`. Tests are `.test.ts` (Vitest unit), `.integration.test.ts` (Testcontainers), `.realtime.test.ts` (two API processes) and `.spec.ts` (Playwright only).
+
+### Frontend-dev: web and widget
+
+- `app/` holds routes and nothing else. A `page.tsx` reads params, checks the session on the server and renders one feature component.
+- `features/<feature>/` holds everything one product area needs: `components/`, `hooks/`, `api/` (TanStack Query hooks over the generated client), and `forms/` (React Hook Form with schemas from `api-spec`). A feature may import `components/`, `hooks/`, `lib/` and `utils/`, but not another feature. Shared needs move up into `components/` or `hooks/`.
+- There is no `store/` or Redux. Server state lives in TanStack Query, and UI state in React state and the providers in `providers/`.
+- **Design tokens** flow in one direction: `docs/design/theme.css` is copied to `packages/ui/src/styles/theme.css`, `scripts/check-tokens.mjs` fails `pnpm verify` if the two differ, and web and widget `@import` the copy. Tailwind 4 reads them through `@theme` in CSS. Components never contain raw colour, spacing or radius values.
+- The widget is Preact. It may import `@helpdesk/i18n`, `@helpdesk/realtime/protocol` and `/client`, the theme CSS, and **types only** from `@helpdesk/api-spec`. It never imports `@helpdesk/ui` (React and Radix) or Zod at runtime, which keeps it under 60 KB. The loader is a separate tiny entry that does not run inside the iframe.
+
+### Backend-dev: API, worker and shared packages
+
+- A request passes through four layers: **route** (`<area>.routes.ts`: path, Zod schemas from `api-spec`, auth `preHandler`, `requireCapability`), **handler** (`<area>.handlers.ts`: maps the request to a use-case call and the result to a response, with no SQL and no rules), **use case** (`packages/services`: opens `withTenant`, calls `domain` and `rules`, writes `ticket_event` and outbox) and **repository** (`<aggregate>.repository.ts`: Drizzle queries only, never `select *`).
+- **Why `packages/services`.** Worker jobs need the same use cases as the API. Automations update tickets, inbound email creates them, and erasure redacts them. Apps cannot import each other, so the shared layer needs its own package (decision D1).
+- **Errors.** Domain and use cases throw typed `AppError`s, with codes defined in `api-spec/src/problems`. The `errors` plugin is the only place that turns them into RFC 9457 responses, and it logs unknown errors once with the request, tenant and user IDs.
+- **Logging.** Fastify's built-in pino logger with OpenTelemetry trace IDs. Redaction paths are set in `observability/logger.ts`, and message bodies, emails and tokens are never logged.
+- **Migrations** are numbered SQL files in `packages/db/migrations`, written expand-then-contract and never edited after merge. **Seeds** are split into `demo/` (TEN-04) and `test/`.
+- **Jobs:** one file per job in `apps/worker/src/jobs/<area>/`. Each job parses its payload with the queue's schema, runs one use case, and is idempotent by job ID.
+
+### Realtime-dev: chat, presence and sockets
+
+- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, sequencing, presence and routing.
+- `apps/api/src/realtime/` only attaches Socket.IO to Fastify and wires gateways to `@helpdesk/realtime/server` and to chat use cases in `packages/services/src/chat`. It never imports `routes/`, and routes never import it. Both meet only through services and the outbox, which keeps the gateway replaceable.
+- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane.
+
+### AI-engineer: prompts, gateway and evals
+
+- `packages/ai/src/gateway` is the only place that calls a model. Providers sit behind it in `providers/`, and redaction and budget checks run before every call.
+- **Prompt versioning.** A prompt is `packages/ai/prompts/<prompt-id>/v<N>.md`, with front matter for model, max tokens and output schema. A change is a new file `v<N+1>`, never an edit. `src/prompts/registry.ts` pins the active version per feature, `ai_call_log.template_version` records it, and switching the pin requires a passing `pnpm eval`.
+- **Evals** live in `evals/cases/<feature>/` as JSON cases with tags such as `injection` and `language`, scored against `evals/bars.json`, which holds the AI-05 bars.
+- AI routes are `apps/api/src/routes/ai/` and AI jobs are `apps/worker/src/jobs/ai/`. Both call `@helpdesk/ai` through use cases in services.
+
+### Test-engineer: Vitest and Playwright
+
+- **Vitest tests sit next to the code**, not in a mirrored tree. The lane rule already says so, Turborepo's `src/**` inputs then re-run the right tests, and an agent finds the test without a map. Integration tests use the `.integration.test.ts` suffix, which the existing scripts already split on.
+- **Testcontainers** start once per Vitest worker through `@helpdesk/testing/containers`: Postgres 18 with migrations applied as the app role (RLS on), plus Valkey 9. Data is truncated between tests. `@helpdesk/testing/tenancy` gives every leak test two tenants and a helper that asserts tenant B gets nothing.
+- **Playwright** has one config in `e2e/`. A `setup` project seeds two tenants and saves storage state per role and tenant into `e2e/.auth/`. Specs import `test` and `expect` only from `e2e/fixtures/test.ts`. Page objects hold locators and actions, never assertions. Chat specs use the `chat` fixture, which opens an agent context and a customer context.
+- **Tags.** Every test carries `@<ID>` and exactly one PRD level tag (`@unit`, `@api`, `@worker`, `@realtime`, `@ui`, `@eval`), plus `@a11y`, `@perf` or `@security` where they apply. `@smoke` marks the few specs in the G1 demo script. There is no `@regression` tag (decision D3).
+- **Environments.** `E2E_ENV` is `local` (compose on the Mac mini), `ci` or `demo` (Cloudflare Tunnel, read-only checks). Traces are kept on the first retry, and reports go to `e2e/reports/` as CI artifacts.
+- **Mapping.** Every PRD epic has a spec folder under `e2e/specs/`, and its Vitest tests sit in the folders listed in section 6.
+
+### DevOps-engineer: CI, Docker, infra and env
+
+- One `Dockerfile` per app inside the app folder, multi-arch, running as a non-root user. `docker-compose.yml` stays at the root, and everything it mounts lives in `infra/<service>/`, matching the layout in PR #143.
+- `.github/workflows/` keeps one required check, `verify`. New checks become steps of `pnpm verify`: `check-boundaries` and `check-tokens`.
+- **Env.** One root `.env.example` with placeholders, grouped by app. Each app parses its env once in `config/env.ts`, and nothing else reads `process.env`. Only `NEXT_PUBLIC_*` reaches the browser, and it never holds a secret.
+- Renovate is the only dependency updater. There is no `.github/dependabot.yml`, and Dependabot security alerts stay on in GitHub settings.
+- `pnpm-workspace.yaml` adds `e2e` and `evals`, and `scripts/e2e.sh` then sees e2e changes through `turbo --affected`.
+
+### Security-reviewer: secrets and boundaries
+
+- **Secrets never appear** in committed files, logs, Sentry events, `NEXT_PUBLIC_*` variables, the widget bundle, prompts, eval cases, fixtures, Playwright traces or `e2e/.auth/`. They come only from `.env` and CI secrets, read once in `config/env.ts`.
+- **Auth boundary.** Only `apps/api/src/auth/` talks to Better Auth. Routes get the session and capabilities from a `preHandler`. Capability checks call `domain/permissions` (pure), and RLS in `packages/db` is the backstop.
+- **CODEOWNERS** must cover everything rule 5 names. The current file misses `apps/api/src/routes/inbound/` (provider webhooks), `apps/api/src/plugins/` (tenant context, CSRF, rate limits), `apps/api/src/routes/ai/`, `apps/worker/src/jobs/ai/`, `apps/worker/src/jobs/email/`, `packages/services/src/privacy/`, `infra/tunnel/` and `.env.example`. The proposed list is in section 8.
+
+### Docs-writer: docs and READMEs
+
+- The `docs/` layout stays as it is (tree above), and `docs/architecture/` gains `repo-structure.md` and `templates/`.
+- Every app and package gets a short README with five headings: what it is, what may import it, how to run its tests, its owner lane, and links to its ADRs. Each package README is created by the first story that adds code to that package.
+
+## Dependency rules
+
+Imports run one way: apps depend on services, services depend on the pure packages, and pure packages depend on nothing with I/O. The table is the rule. Three checks enforce it, and none of them adds a dependency.
+
+| Workspace or entry point | May import (internal) | Must never import |
+| --- | --- | --- |
+| `domain` | nothing internal (Zod only) | any other workspace, any I/O library |
+| `api-spec` | `domain` | everything else |
+| `rules` | `domain`, `api-spec` | `db`, `services`, any app |
+| `i18n` | nothing internal | everything |
+| `ui` | `i18n` | `api-spec` runtime, `domain`, `db`, `services` |
+| `realtime/protocol` | `api-spec` (types only) | `realtime/server`, `socket.io` server |
+| `realtime/client` | `realtime/protocol` | `realtime/server`, `db`, any Node-only module |
+| `realtime/server` | `realtime/protocol`, `domain`, `db` | `services`, any app, `ui` |
+| `db` | `domain` (enum values only) | `services`, `rules`, any app |
+| `email` | `domain` (types only) | `db`, `services`, any app |
+| `ai` | `domain` (types only) | `db`, `services`, any app; only `ai` may import a model SDK |
+| `services` | `domain`, `rules`, `api-spec`, `db`, `email`, `ai`, `realtime/protocol` | `realtime/server`, any app, `ui` |
+| `testing` | any package | imported only by test files and `e2e` |
+| `apps/api` | all packages except `ui` and `testing` | other apps; `drizzle-orm` outside `services` and `db` |
+| `apps/worker` | all packages except `ui` and `testing` | other apps |
+| `apps/web` | `api-spec` (client, schemas), `ui`, `i18n`, `domain`, `realtime/protocol`, `realtime/client` | `db`, `services`, `email`, `ai`, `rules`, `realtime/server` |
+| `apps/widget` | `i18n`, `realtime/protocol`, `realtime/client`, `api-spec` (types only) | `ui`, `domain`, Zod at runtime, anything React-only |
+| `e2e` | `testing`, `api-spec` (client), `realtime/protocol` | any app's `src/` |
+| `evals` | `ai`, `testing` | `db`, `services`, any app |
+
+**Rules inside a workspace:**
+
+- In `apps/api`, `routes/` and `realtime/` never import each other, and handlers never import `drizzle-orm`.
+- In `apps/web`, a feature never imports another feature, and a `'use client'` file never imports a `*.server.ts` file.
+- Only `apps/api/src/auth/` imports `better-auth`, and only `apps/worker` imports `bullmq`.
+- Only `apps/api/src/realtime/` and `realtime/server` import `socket.io`, and only `realtime/client` imports `socket.io-client`.
+- Only `email/providers/*` imports a provider SDK.
+
+**How it is enforced:**
+
+1. **`scripts/check-boundaries.mjs`** (devops) reads each workspace's `package.json` dependencies and fails if one is not allowed by `packages/eslint-config/boundaries.json`, which is the table above as data. pnpm's strict `node_modules` then makes an undeclared import fail to resolve, so the package-level rule cannot be bypassed.
+2. **ESLint `no-restricted-imports`** (built into ESLint 10) in the slim layer covers the subpath and in-workspace rules. One override block per glob, generated from the same `boundaries.json`. The template is `docs/architecture/templates/lint-boundaries.md`.
+3. **Oxlint `import/no-cycle`** is already on.
+
+`eslint-plugin-boundaries`, which the prompt named, does the same job with richer error messages. It is a new dependency, though, so under ADR 0001 it needs an ADR. The plan recommends the built-in route (decision D2).
+
+## Templates
+
+The draft PR adds 12 templates under `docs/architecture/templates/`. They are written as Markdown, so Oxlint, ESLint and Prettier don't pick them up as `.ts` files before the packages they import exist. Each one names its target path, its test file and its rules, then gives code with the exact import style and the annotation rule: a file header, TSDoc on every export, and comments that say why.
+
+| Template | Target path | Shows |
+| --- | --- | --- |
+| Component | `apps/web/src/features/<feature>/components/<name>.tsx` | `@helpdesk/ui` primitive, `next-intl` string, accessible status; the TanStack Query hook beside it |
+| API route and handler | `apps/api/src/routes/<area>/<area>.routes.ts`, `.handlers.ts` | Schemas from `api-spec`, `requireCapability`, `If-Match`; the handler calls a use case and nothing else |
+| Use case | `packages/services/src/<aggregate>/<verb>-<noun>.ts` | `withTenant`, pure domain and rules calls, `ticket_event` with `source`, outbox |
+| Repository | `packages/services/src/<aggregate>/<aggregate>.repository.ts` | Drizzle with explicit columns, row lock, cursor pagination, tenant transaction only |
+| Queue and job | `apps/worker/src/queues/<queue>.queue.ts`, `jobs/<area>/<name>.job.ts` | BullMQ 6 queue with a Zod payload, idempotent job, Job Scheduler note |
+| Vitest unit and integration | `<file>.test.ts`, `<area>.integration.test.ts` | `@ID` describe, level tag per test, Scenario Outline as `it.each`, Testcontainers stack, cross-tenant 404 plus database check |
+| Playwright spec | `e2e/specs/<epic>/<ID>-<slug>.spec.ts` | `tag` and `issue` annotation, `test.step` per Given, When and Then, the chat fixture, an axe check |
+| Page object | `e2e/pages/<surface>/<name>.page.ts` | Role and label locators, user-action methods, no assertions |
+| Fixtures | `e2e/fixtures/test.ts`, `<name>.fixture.ts` | `mergeTests` single import, two-context chat fixture, axe fixture with WCAG 2.2 AA tags |
+| ADR | `docs/adr/NNNN-<slug>.md` | Context, two or more options, decision, consequences, fitness check, revisit signal |
+| Lint boundaries | `packages/eslint-config/boundaries.json` and the ESLint layer | The dependency table as data, plus the `no-restricted-imports` blocks |
+| Package README | `apps/<app>/README.md`, `packages/<pkg>/README.md` | Imports, tests, owner and ADR links in under 40 lines |
+
+Where an ARCH story hasn't yet made a library-level choice, such as the Fastify Zod type provider or the generated client's shape, the template marks it in a comment instead of guessing.
+
+## PRD epics mapped to folders and owners
+
+Every epic has a home in each layer it touches and a Playwright folder. Vitest tests sit next to the code in the folders listed. Paths are shortened: `routes/x` means `apps/api/src/routes/x`, `jobs/x` means `apps/worker/src/jobs/x`, `svc/x` means `packages/services/src/x`, and `web: x` means `apps/web/src/features/x`.
+
+| Epic | API and worker | Packages | Web and widget | e2e specs | Owners (first is the usual story owner) |
+| --- | --- | --- | --- | --- | --- |
+| TEN Tenancy | `routes/tenant`, `plugins/tenant-context` | `svc/tenancy`, `db` (schema tenancy, RLS), `db/seeds/demo` | web: `onboarding`, `admin-settings` | `specs/ten` | backend-dev, frontend-dev |
+| IAM Identity and access | `auth/`, `routes/users`, `routes/identities`, `routes/sessions` | `domain/permissions`, `svc/identity`, `db` (identity) | web: `auth`, `account-security`, `admin-agents`; widget: signed-in shopper (IAM-08) | `specs/iam` | backend-dev, frontend-dev, realtime-dev (IAM-08) |
+| TKT Tickets and event log | `routes/tickets`, `routes/comments`, `routes/uploads`, `routes/search` | `domain/ticket`, `svc/tickets`, `svc/events`, `svc/outbox`, `db` (tickets) | web: `tickets`, `search`, `attachments` | `specs/tkt` | backend-dev, frontend-dev |
+| WS Agent workspace | `routes/views`, `realtime/` (collision, presence) | `realtime/server` (presence), `svc/tickets` | web: `inbox`, `ticket-detail`, `composer`, `notifications`, `presence` | `specs/ws` | frontend-dev, realtime-dev (WS-04 to WS-06) |
+| EML Email | `routes/inbound`, `jobs/email` | `email`, `svc/email` (threading, loops), `db` (email domains, suspended) | web: `admin-email`, `suspended-emails` | `specs/eml` (Mailpit) | backend-dev |
+| WEB Web form and portal | `routes/tickets` (portal scope), `routes/users` | `svc/portal` | web: `web-form`, `portal-requests`, `portal-profile`; route groups `(portal)` and `(help)` | `specs/web` | frontend-dev, backend-dev |
+| CHT Live chat | `routes/chat`, `realtime/gateways`, `jobs/chat-routing` | `realtime` (protocol, client, server), `svc/chat`, `db` (chat) | widget: all `features/`; web: `chat` | `specs/cht` (two contexts) | realtime-dev, frontend-dev |
+| ADM Admin model | `routes/groups`, `routes/organizations`, `routes/ticket-fields`, `routes/schedule` | `domain/admin`, `svc/admin`, `db` (admin) | web: `admin-groups`, `admin-fields`, `admin-forms`, `admin-hours` | `specs/adm` | backend-dev, frontend-dev |
+| RUL Rule engine | `routes/views`, `routes/macros`, `routes/triggers`, `routes/automations`, `jobs/rules`, `jobs/automations` | `rules`, `api-spec/rules`, `svc/rules` | web: `rule-builder`, `macros`, `views` | `specs/rul` | backend-dev, frontend-dev |
+| SLA SLAs | `routes/sla`, `jobs/sla`, `schedulers/sla-tick` | `domain/sla` (business-hours maths), `svc/sla` | web: `sla` badges and admin | `specs/sla` (fake clock) | backend-dev, frontend-dev |
+| KB Knowledge base | `routes/help-center` | `domain/kb`, `svc/kb`, `db` (kb, full-text search) | web: `kb-editor`, `help-centre`; route group `(help)` | `specs/kb` | backend-dev, frontend-dev |
+| AI Agent assist | `routes/ai`, `jobs/ai` | `ai` (gateway, prompts, redaction), `svc/ai`, `evals/` | web: `ai-assist` | `specs/ai` plus `evals/cases` | ai-engineer, frontend-dev |
+| INT Integrations | `routes/webhooks`, `jobs/webhooks`, `jobs/notifications` (Slack) | `svc/webhooks`, `email` (adapter, INT-02) | web: `admin-webhooks`, `admin-slack` | `specs/int` | backend-dev, frontend-dev |
+| PRV Privacy | `routes/privacy`, `jobs/privacy`, `jobs/retention` | `svc/privacy`, `db` (erasure role) | web: `admin-privacy`; widget: no-cookie notice (PRV-05) | `specs/prv` | backend-dev, security-reviewer |
+| RPT Reporting | `routes/reports` | `svc/reports` (SQL views, PRD 19 metrics) | web: `reports` | `specs/rpt` | backend-dev, frontend-dev |
+| ARCH and INFRA | `app.ts`, `server.ts`, `plugins/`, Dockerfiles | `db`, `api-spec`, `typescript-config`, `eslint-config` | `styles/`, `packages/ui` scaffolding | `tests/infra` | architect, devops-engineer |
+| NFRs (A11Y, PERF, SEC) | all | `testing` | all screens | `specs/a11y`, `tests/perf` (k6) | test-engineer, devops-engineer, security-reviewer |
+
+## Departures from the source articles
+
+The plan departs from the articles in 15 places. In each case, either the agreed stack decides the point or the articles were written for a single app.
+
+| # | Article says | Plan does | Why |
+| --- | --- | --- | --- |
+| 1 | Frontend: one type-based `src/` (api, components, hooks, ...) | Feature folders, with the type split inside each feature | The agent app alone has 15 or more features. A type-only tree puts 200 files in `components/` and lets features import each other freely. |
+| 2 | Frontend: `redux/` for shared state | No Redux, no `store/` | Not in ADR 0001. TanStack Query holds server state and React holds UI state. |
+| 3 | Frontend: `context/` | `providers/` | Same idea. The folder is named for what it holds, Next.js client providers. |
+| 4 | Frontend: `pages/` | Next.js `app/` with route groups, kept to thin files | The App Router decides the folder name. Logic stays in `features/`. |
+| 5 | Frontend: `services/` for business logic | No business logic in the frontend | CLAUDE.md and frontend-dev: "No business rules in components; call the API." |
+| 6 | Frontend: `data/` for mock JSON | `__fixtures__/` beside tests and factories in `@helpdesk/testing` | Mocks in `src/` get shipped and drift. MSW is not in the stack. |
+| 7 | Backend: `controller/` holds core business logic | Thin handlers. Logic lives in `domain` and `rules` (pure) and `services` (use cases). | CLAUDE.md requires pure, unit-tested domain logic, and the worker needs the same use cases. |
+| 8 | Backend: `db/` connection and `model/` per app | `packages/db` (Drizzle schema, migrations, RLS) shared by api and worker | One schema and one RLS model. Migrations are security-reviewed in one place. |
+| 9 | Backend: `middleware/` | Fastify `plugins/` and `preHandler` hooks | Fastify's encapsulation model. Express-style middleware is not the Fastify way. |
+| 10 | Backend: `constant.js` and `.env` per app | `config/env.ts` parsed with Zod, plus one root `.env.example` | Fails fast on a missing variable. Compose loads one env file, and nothing else reads `process.env`. |
+| 11 | Backend: `public/temp` to stage uploads | Presigned uploads straight to SeaweedFS | INFRA-02b decides this. Files never touch the API's disk, which would block the G4 cloud move. |
+| 12 | Playwright: `tests/` folder and a root `playwright.config.ts` | `e2e/` workspace, with specs under `e2e/specs/<epic>/` | CLAUDE.md, the test-engineer lane and `scripts/e2e.sh` already use `e2e/`. Grouping by PRD epic maps straight to stories. |
+| 13 | Playwright: `data/factory` with faker, `.env` with real test credentials | Hand-written factories with synthetic `@example.com` people; credentials come from seeds | Faker is not in the stack, and CLAUDE.md rule 7 requires synthetic people. Seeded demo users need no secret. |
+| 14 | Playwright: `@regression` tag, Slack reporter, `production.ts` environment | No `@regression`, no custom reporter, no production environment before G4 | Every merged test is the regression suite. Slack reporting is an INT feature, not a test concern. Nothing reaches production before G4. |
+| 15 | Playwright and Medium article: PascalCase page files (`LoginPage.ts`) | `login.page.ts` holding class `LoginPage` | One file-naming rule for the whole repo. Role suffixes keep files searchable. |
+
+One further gap: none of the articles covers multi-tenancy. The plan adds the two-tenant leak helper, the RLS fitness test, and tenant-scoped storage state per role.
+
+## Proposed changes to rules, agents and stories
+
+These are proposals only, and none of them is in the draft PR. Mohsin edits CLAUDE.md, `.claude/**` and CODEOWNERS himself. Once the decisions in section 9 are answered, the architect will hand over each file whole, ready to paste.
+
+### CLAUDE.md
+
+- Lane table: add `packages/services` (backend-dev; `src/chat/**` realtime-dev; `src/privacy/**` security review) and `packages/testing` (test-engineer). Mark `e2e` and `evals` as workspaces.
+- Add a "Structure" paragraph linking to `docs/architecture/repo-structure.md`, covering the naming suffixes, `#src/*` imports and the rule that apps never import apps.
+- Rule 5 paths: add `apps/api/src/plugins/**`, `apps/api/src/routes/inbound/**` and `packages/services/src/privacy/**`.
+
+### Agent files (`.claude/agents/`)
+
+| Agent | Change |
+| --- | --- |
+| backend-dev | Lane adds `packages/services/**` except `src/chat/**`. "How you work" step 3 names the route, handler, use case and repository layering and points to the templates. |
+| realtime-dev | Lane adds `packages/services/src/chat/**` and `apps/worker/src/jobs/chat-routing/**`. States the protocol, client and server split. |
+| frontend-dev | Lane note: `features/<feature>/` layout, no cross-feature imports, tokens only through `@helpdesk/ui/theme.css`, and the widget never imports `@helpdesk/ui`. |
+| ai-engineer | Prompt path becomes `packages/ai/prompts/<prompt-id>/v<N>.md` with the registry pin. Lane adds `packages/services/src/ai/**`. |
+| test-engineer | Lane adds `packages/testing/**`. Mode 1 step 2 names the spec path `e2e/specs/<epic>/<ID>-<slug>.spec.ts`, the fixture import rule and the `tag` and `issue` annotation. |
+| devops-engineer | Must-exist list adds `scripts/check-boundaries.mjs`, `scripts/check-tokens.mjs`, the `e2e` and `evals` workspaces, and per-app Dockerfiles in app folders. |
+| architect | Lane adds `docs/architecture/templates/**`, and package skeletons now include `packages/services` and `packages/testing`. |
+| code-reviewer | Review step 2 adds structure: file in the right folder with the right suffix, no import the boundaries table forbids. |
+| security-reviewer | Path list matches the new CODEOWNERS. |
+| orchestrator | The Definition of Ready check names the target folders in each Work by lane row, taken from section 6 of this plan. |
+
+### CODEOWNERS additions
+
+```text
+/apps/api/src/plugins/              @mhussain101
+/apps/api/src/routes/inbound/       @mhussain101
+/apps/api/src/routes/ai/            @mhussain101
+/apps/worker/src/jobs/ai/           @mhussain101
+/apps/worker/src/jobs/email/        @mhussain101
+/packages/services/src/privacy/     @mhussain101
+/packages/services/src/chat/        @mhussain101
+/infra/tunnel/                      @mhussain101
+/.env.example                       @mhussain101
+/packages/eslint-config/boundaries.json  @mhussain101
+```
+
+### Stories (orchestrator edits the issues)
+
+| Story | Change |
+| --- | --- |
+| INFRA-02a (#10, PR #143) | No conflict. Add `infra/postgres/` init SQL for the app role without BYPASSRLS, if ARCH-01a doesn't own it. |
+| INFRA-02b (#141) | Interfaces name `apps/api/src/server.ts`, `app.ts`, `config/env.ts`, `routes/health/` and `routes/uploads/`, plus `apps/<app>/Dockerfile`. A new checkable rule verifies the `#src/*` import on Next.js 16.5. |
+| ARCH-01a (#11) | Schema files are `packages/db/src/schema/<area>.ts`. Adds `rls.integration.test.ts` as the RLS fitness check and `withTenant` in `packages/db/src/tenant.ts`. |
+| ARCH-01b (#113) | Outbox and `ticket_event` helpers in `packages/services/src/{events,outbox}/`. Event payload schemas in `packages/api-spec/src/events/`. |
+| ARCH-02a (#12) | `api-spec` layout: `src/schemas`, `src/rules`, `src/events`, `src/problems`, `src/client`, `src/generate`, with `openapi.json` at the package root. Picks the Fastify Zod type provider in its ADR. |
+| ARCH-02b (#114) | `packages/realtime` exports `protocol`, `client` and `server`. The gateway sits in `apps/api/src/realtime/gateways/`, and chat use cases in `packages/services/src/chat/`. |
+| ARCH-02c (#112) | Auth boundary is `apps/api/src/auth/` only. Capabilities are pure in `packages/domain/src/permissions/`. |
+| New: INFRA-03 | Scaffold `packages/services` and `packages/testing`, the `e2e` and `evals` workspaces, `check-boundaries` and `check-tokens`, and the ESLint boundary blocks. Owner devops-engineer; lanes architect and test-engineer. Runs after this plan is approved and before the first P1 story. |
+
+## Decisions for Mohsin
+
+Five choices change the plan. Each has a recommendation. Replying "approve as recommended" accepts all five and the plan.
+
+| # | Question | Options | Recommendation |
+| --- | --- | --- | --- |
+| D1 | Where do the use cases that api and worker share live? | (a) New `packages/services` workspace. (b) Put them in `packages/domain` and give up its "pure" rule. (c) Duplicate them in each app. | **(a).** It keeps `domain` pure and testable without a database, and it gives the worker the same ticket pipeline as the API. Option (c) lets two copies drift. |
+| D2 | How are import rules enforced? | (a) ESLint built-in `no-restricted-imports` plus `check-boundaries.mjs`. (b) Add `eslint-plugin-boundaries`, which needs an ADR. | **(a).** It needs no new dependency and covers every rule in section 4. Revisit (b) if the error messages prove too vague for agents. |
+| D3 | Which extra test tags? | (a) PRD level tags plus `@smoke` for the G1 demo script. (b) Also `@regression`. | **(a).** Every merged test already runs on every PR, so `@regression` would mean "everything". |
+| D4 | Accept the 10 CODEOWNERS additions in section 8? | (a) All. (b) Only the rule 5 gaps (inbound, plugins, AI, privacy). | **(a).** Each path handles provider webhooks, tenant context, AI or personal data. That adds about one extra approval per AI or email story. |
+| D5 | How do files inside a workspace import across folders? | (a) Node subpath imports `#src/*` in `package.json`. (b) `tsconfig` paths `@/*`, which Node can't resolve at runtime without a bundler. | **(a).** One mechanism for api, worker, web and widget, built into Node. INFRA-02b verifies it on Next.js 16.5, and the fallback is (b) for `apps/web` only. |
+
+Once approved, the next steps are:
+
+1. Mohsin merges the draft PR, which holds this plan and the templates.
+2. The orchestrator applies the story changes and adds INFRA-03.
+3. The architect hands over the whole replacement files for CLAUDE.md, the agent files and CODEOWNERS for Mohsin to paste.
