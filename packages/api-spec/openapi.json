@@ -22,6 +22,7 @@
     { "name": "Identities" },
     { "name": "Macros" },
     { "name": "Organizations" },
+    { "name": "SLA" },
     { "name": "Search" },
     { "name": "Sessions" },
     { "name": "Ticket events" },
@@ -2631,6 +2632,140 @@
         "x-protection": "returns_no_data"
       }
     },
+    "/schedule": {
+      "get": {
+        "operationId": "getSchedule",
+        "summary": "Get the business hours",
+        "tags": ["SLA"],
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": {
+            "description": "The schedule",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "rules.manage"
+      },
+      "put": {
+        "operationId": "replaceSchedule",
+        "summary": "Replace the business hours",
+        "description": "Overlapping or backwards intervals are refused and nothing is saved (ADM-05). Targets already running keep their due time (SLA-02).",
+        "tags": ["SLA"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ReplaceScheduleRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved schedule",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "rules.manage"
+      }
+    },
     "/search": {
       "get": {
         "operationId": "search",
@@ -2713,6 +2848,140 @@
           }
         },
         "x-capability": "ticket.read"
+      }
+    },
+    "/sla_policy": {
+      "get": {
+        "operationId": "getSlaPolicy",
+        "summary": "Get the SLA policy",
+        "tags": ["SLA"],
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": {
+            "description": "The SLA policy",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SlaPolicyResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "rules.manage"
+      },
+      "put": {
+        "operationId": "replaceSlaPolicy",
+        "summary": "Replace the SLA policy",
+        "description": "A target under 1 minute is refused and nothing changes (SLA-01a). Writes an audit event (sla_policy).",
+        "tags": ["SLA"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ReplaceSlaPolicyRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved policy",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SlaPolicyResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "rules.manage"
       }
     },
     "/ticket_fields": {
@@ -4103,6 +4372,78 @@
           }
         },
         "x-capability": "macro.use"
+      }
+    },
+    "/tickets/{id}/sla": {
+      "get": {
+        "operationId": "getTicketSla",
+        "summary": "Get the SLA clocks of a ticket",
+        "description": "Read-only for agents. A ticket outside the caller scope or in another workspace is a 404 (SLA-02).",
+        "tags": ["SLA"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ticket UUID or its number, for example 101",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[1-9][0-9]{0,9})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SLA timeline",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/TicketSlaResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
       }
     },
     "/triggers": {
@@ -7330,6 +7671,20 @@
         "required": ["status"],
         "additionalProperties": false
       },
+      "Holiday": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "description": "The calendar day, in the schedule timezone"
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "required": ["date", "name"],
+        "additionalProperties": false
+      },
       "Identity": {
         "type": "object",
         "properties": {
@@ -7715,6 +8070,63 @@
         "required": ["trigger_ids"],
         "additionalProperties": false
       },
+      "ReplaceScheduleRequest": {
+        "type": "object",
+        "properties": {
+          "timezone": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "weekly_intervals": {
+            "maxItems": 70,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WeeklyInterval" }
+          },
+          "holidays": {
+            "maxItems": 400,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Holiday" }
+          }
+        },
+        "required": ["timezone", "weekly_intervals", "holidays"],
+        "additionalProperties": false
+      },
+      "ReplaceSlaPolicyRequest": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "maxItems": 12,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SlaTarget" }
+          }
+        },
+        "required": ["targets"],
+        "additionalProperties": false
+      },
+      "Schedule": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "description": "An IANA timezone name, for example Europe/London"
+          },
+          "weekly_intervals": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WeeklyInterval" }
+          },
+          "holidays": { "type": "array", "items": { "$ref": "#/components/schemas/Holiday" } },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["timezone", "weekly_intervals", "holidays", "updated_at"],
+        "additionalProperties": false
+      },
+      "ScheduleResponse": {
+        "type": "object",
+        "properties": { "schedule": { "$ref": "#/components/schemas/Schedule" } },
+        "required": ["schedule"],
+        "additionalProperties": false
+      },
       "SearchResponse": {
         "type": "object",
         "properties": {
@@ -7836,6 +8248,141 @@
           "password": { "type": "string", "minLength": 12, "maxLength": 128 }
         },
         "required": ["name", "email", "password"],
+        "additionalProperties": false
+      },
+      "SlaPause": {
+        "type": "object",
+        "properties": {
+          "paused_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "resumed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ],
+            "description": "Null while still paused"
+          },
+          "paused_by_event_seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The ticket event that paused it (GET /tickets/{id}/events)"
+          },
+          "resumed_by_event_seq": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["paused_at", "resumed_at", "paused_by_event_seq", "resumed_by_event_seq"],
+        "additionalProperties": false
+      },
+      "SlaPolicy": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "maxItems": 12,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SlaTarget" }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["targets", "updated_at"],
+        "additionalProperties": false
+      },
+      "SlaPolicyResponse": {
+        "type": "object",
+        "properties": { "sla_policy": { "$ref": "#/components/schemas/SlaPolicy" } },
+        "required": ["sla_policy"],
+        "additionalProperties": false
+      },
+      "SlaTarget": {
+        "type": "object",
+        "properties": {
+          "priority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+          "metric": { "type": "string", "enum": ["first_reply", "next_reply", "resolution"] },
+          "target_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "At least 1 minute, at most one year (\"Targets must be at least 1 minute\")"
+          },
+          "business_hours": {
+            "type": "boolean",
+            "description": "True counts only business hours; false counts calendar hours"
+          }
+        },
+        "required": ["priority", "metric", "target_minutes", "business_hours"],
+        "additionalProperties": false
+      },
+      "SlaTimer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "metric": { "type": "string", "enum": ["first_reply", "next_reply", "resolution"] },
+          "state": { "type": "string", "enum": ["running", "paused", "fulfilled", "breached"] },
+          "target_minutes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "business_hours": { "type": "boolean" },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "fulfilled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "breached_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "pauses": { "type": "array", "items": { "$ref": "#/components/schemas/SlaPause" } }
+        },
+        "required": [
+          "id",
+          "metric",
+          "state",
+          "target_minutes",
+          "business_hours",
+          "started_at",
+          "due_at",
+          "fulfilled_at",
+          "breached_at",
+          "pauses"
+        ],
         "additionalProperties": false
       },
       "StaleTicketProblem": {
@@ -8361,6 +8908,29 @@
           }
         },
         "required": ["result_type", "id", "number", "subject", "status"],
+        "additionalProperties": false
+      },
+      "TicketSla": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "timers": {
+            "maxItems": 100,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SlaTimer" }
+          }
+        },
+        "required": ["ticket_id", "timers"],
+        "additionalProperties": false
+      },
+      "TicketSlaResponse": {
+        "type": "object",
+        "properties": { "sla": { "$ref": "#/components/schemas/TicketSla" } },
+        "required": ["sla"],
         "additionalProperties": false
       },
       "Trigger": {
@@ -8983,6 +9553,27 @@
           },
           "direction": { "type": "string", "enum": ["asc", "desc"] }
         },
+        "additionalProperties": false
+      },
+      "WeeklyInterval": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "HH:MM, 24-hour, in the schedule timezone"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$",
+            "description": "HH:MM after start; 24:00 means midnight"
+          }
+        },
+        "required": ["day", "start", "end"],
         "additionalProperties": false
       },
       "WorkspaceResponse": {

@@ -11,6 +11,7 @@ import { identityOperations } from './identities.schema.ts';
 import { macroOperations } from './macros.schema.ts';
 import { organizationOperations } from './organizations.schema.ts';
 import { searchOperations } from './search.schema.ts';
+import { slaOperations } from './sla.schema.ts';
 import { sessionOperations } from './sessions.schema.ts';
 import { ticketEventOperations } from './ticket-events.schema.ts';
 import { viewOperations } from './views.schema.ts';
@@ -38,6 +39,7 @@ export const operations = [
   ...macroOperations,
   ...triggerOperations,
   ...automationOperations,
+  ...slaOperations,
 ] as const;
 
 /** Any one operation of the contract. */

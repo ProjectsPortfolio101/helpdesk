@@ -297,6 +297,12 @@ export type HealthResponse = {
   status: 'ok';
 };
 
+export type Holiday = {
+  /** The calendar day, in the schedule timezone */
+  date: string;
+  name: string;
+};
+
 export type Identity = {
   id: string;
   provider: 'google' | 'apple';
@@ -459,6 +465,28 @@ export type ReorderTriggersRequest = {
   trigger_ids: Array<string>;
 };
 
+export type ReplaceScheduleRequest = {
+  timezone: string;
+  weekly_intervals: Array<WeeklyInterval>;
+  holidays: Array<Holiday>;
+};
+
+export type ReplaceSlaPolicyRequest = {
+  targets: Array<SlaTarget>;
+};
+
+export type Schedule = {
+  /** An IANA timezone name, for example Europe/London */
+  timezone: string;
+  weekly_intervals: Array<WeeklyInterval>;
+  holidays: Array<Holiday>;
+  updated_at: string;
+};
+
+export type ScheduleResponse = {
+  schedule: Schedule;
+};
+
 export type SearchResponse = {
   results: Array<SearchResult>;
   meta: PageMeta;
@@ -513,6 +541,46 @@ export type SignUpRequest = {
   name: string;
   email: string;
   password: string;
+};
+
+export type SlaPause = {
+  paused_at: string;
+  /** Null while still paused */
+  resumed_at: string | null;
+  /** The ticket event that paused it (GET /tickets/{id}/events) */
+  paused_by_event_seq: number;
+  resumed_by_event_seq: number | null;
+};
+
+export type SlaPolicy = {
+  targets: Array<SlaTarget>;
+  updated_at: string;
+};
+
+export type SlaPolicyResponse = {
+  sla_policy: SlaPolicy;
+};
+
+export type SlaTarget = {
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  metric: 'first_reply' | 'next_reply' | 'resolution';
+  /** At least 1 minute, at most one year ("Targets must be at least 1 minute") */
+  target_minutes: number;
+  /** True counts only business hours; false counts calendar hours */
+  business_hours: boolean;
+};
+
+export type SlaTimer = {
+  id: string;
+  metric: 'first_reply' | 'next_reply' | 'resolution';
+  state: 'running' | 'paused' | 'fulfilled' | 'breached';
+  target_minutes: number;
+  business_hours: boolean;
+  started_at: string;
+  due_at: string;
+  fulfilled_at: string | null;
+  breached_at: string | null;
+  pauses: Array<SlaPause>;
 };
 
 export type StaleTicketProblem = Problem & {
@@ -657,6 +725,15 @@ export type TicketSearchResult = {
   number: number;
   subject: string;
   status: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
+};
+
+export type TicketSla = {
+  ticket_id: string;
+  timers: Array<SlaTimer>;
+};
+
+export type TicketSlaResponse = {
+  sla: TicketSla;
 };
 
 export type Trigger = {
@@ -873,6 +950,14 @@ export type ViewSort = {
   direction?: 'asc' | 'desc';
 };
 
+export type WeeklyInterval = {
+  day: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+  /** HH:MM, 24-hour, in the schedule timezone */
+  start: string;
+  /** HH:MM after start; 24:00 means midnight */
+  end: string;
+};
+
 export type WorkspaceResponse = {
   workspace: {
     id: string;
@@ -918,8 +1003,11 @@ export type OperationId =
   | 'getHealth'
   | 'getOrganization'
   | 'getReadiness'
+  | 'getSchedule'
   | 'getSession'
+  | 'getSlaPolicy'
   | 'getTicket'
+  | 'getTicketSla'
   | 'getUser'
   | 'getView'
   | 'linkIdentity'
@@ -943,6 +1031,8 @@ export type OperationId =
   | 'previewView'
   | 'reorderAutomations'
   | 'reorderTriggers'
+  | 'replaceSchedule'
+  | 'replaceSlaPolicy'
   | 'requestPasswordReset'
   | 'restoreTicketField'
   | 'revokeSession'
@@ -1255,8 +1345,12 @@ export interface OperationInputs {
   };
   /** Readiness */
   getReadiness: Record<never, never>;
+  /** Get the business hours */
+  getSchedule: Record<never, never>;
   /** Get the signed-in user */
   getSession: Record<never, never>;
+  /** Get the SLA policy */
+  getSlaPolicy: Record<never, never>;
   /** Get a ticket */
   getTicket: {
     params: {
@@ -1266,6 +1360,13 @@ export interface OperationInputs {
     query?: {
       /** Comma-separated side-loads: users, groups, organizations */
       include?: string;
+    };
+  };
+  /** Get the SLA clocks of a ticket */
+  getTicketSla: {
+    params: {
+      /** The ticket UUID or its number, for example 101 */
+      id: string | number;
     };
   };
   /** Get a user */
@@ -1508,6 +1609,22 @@ export interface OperationInputs {
     };
     body: ReorderTriggersRequest;
   };
+  /** Replace the business hours */
+  replaceSchedule: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: ReplaceScheduleRequest;
+  };
+  /** Replace the SLA policy */
+  replaceSlaPolicy: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: ReplaceSlaPolicyRequest;
+  };
   /** Ask for a password reset email */
   requestPasswordReset: {
     headers?: {
@@ -1731,8 +1848,11 @@ export interface OperationOutputs {
   getHealth: HealthResponse;
   getOrganization: OrganizationResponse;
   getReadiness: HealthResponse;
+  getSchedule: ScheduleResponse;
   getSession: SessionResponse;
+  getSlaPolicy: SlaPolicyResponse;
   getTicket: TicketResponse;
+  getTicketSla: TicketSlaResponse;
   getUser: UserResponse;
   getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
@@ -1756,6 +1876,8 @@ export interface OperationOutputs {
   previewView: PreviewViewResponse;
   reorderAutomations: undefined;
   reorderTriggers: undefined;
+  replaceSchedule: ScheduleResponse;
+  replaceSlaPolicy: SlaPolicyResponse;
   requestPasswordReset: undefined;
   restoreTicketField: TicketFieldResponse;
   revokeSession: undefined;
@@ -1833,8 +1955,11 @@ export const OPERATIONS = {
   getHealth: { method: 'GET', path: '/healthz', base: 'root', csrf: false },
   getOrganization: { method: 'GET', path: '/organizations/{id}', base: 'api', csrf: false },
   getReadiness: { method: 'GET', path: '/readyz', base: 'root', csrf: false },
+  getSchedule: { method: 'GET', path: '/schedule', base: 'api', csrf: false },
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
+  getSlaPolicy: { method: 'GET', path: '/sla_policy', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
+  getTicketSla: { method: 'GET', path: '/tickets/{id}/sla', base: 'api', csrf: false },
   getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false },
   getView: { method: 'GET', path: '/views/{id}', base: 'api', csrf: false },
   linkIdentity: {
@@ -1868,6 +1993,8 @@ export const OPERATIONS = {
   previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
   reorderAutomations: { method: 'PUT', path: '/automations/reorder', base: 'api', csrf: true },
   reorderTriggers: { method: 'PUT', path: '/triggers/reorder', base: 'api', csrf: true },
+  replaceSchedule: { method: 'PUT', path: '/schedule', base: 'api', csrf: true },
+  replaceSlaPolicy: { method: 'PUT', path: '/sla_policy', base: 'api', csrf: true },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
   restoreTicketField: {
     method: 'POST',
