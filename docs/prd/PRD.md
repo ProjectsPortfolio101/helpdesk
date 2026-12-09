@@ -5807,7 +5807,7 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 
 ## 15. API design
 
-One REST API serves the agent app, portal, widget and (from V1) public API keys. It is specified OpenAPI-first in `packages/api-spec/openapi.yaml`; server validation and the TypeScript client are generated from it. Resource names follow Zendesk's API so the importer and anyone who knows Zendesk can map them.
+One REST API serves the agent app, portal, widget and (from V1) public API keys. It is specified contract-first: Zod 4 schemas in `packages/api-spec` are the source, and from them come the committed OpenAPI 3.1 document `packages/api-spec/openapi.json`, the server validation and the TypeScript client (ADR 0001). Resource names follow Zendesk's API so the importer and anyone who knows Zendesk can map them.
 
 ### Conventions
 
