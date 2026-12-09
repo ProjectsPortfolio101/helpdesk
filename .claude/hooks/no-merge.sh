@@ -5,7 +5,14 @@
 # running it is not.
 set -euo pipefail
 cmd=$(jq -r '.tool_input.command // empty')
-if printf '%s' "$cmd" | grep -Eq 'merge-gate\.sh|gh[[:space:]]+pr[[:space:]]+(merge|ready|close)|pulls/[0-9]+/merge|gh[[:space:]]+pr[[:space:]]+review[^|;&]*--approve'; then
+# Merge, ready, close and approve commands only match in command position (start of a line, or
+# after ; & | ( or $( ), optionally after VAR=value assignments and a launcher), so text that only
+# mentions them inside a comment, PR body or commit message does not trip the guard.
+cmdpos='(^|[;&|(]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|bash|sh|zsh|env|exec|time|source|command|nohup|xargs|\.)[[:space:]]+)*'
+if printf '%s' "$cmd" | grep -Eq "${cmdpos}[^[:space:];&|()]*merge-gate\.sh" \
+  || printf '%s' "$cmd" | grep -Eq "${cmdpos}gh[[:space:]]+pr[[:space:]]+(merge|ready|close)([[:space:]]|$)" \
+  || printf '%s' "$cmd" | grep -Eq "${cmdpos}gh[[:space:]]+pr[[:space:]]+review[^|;&]*--approve" \
+  || printf '%s' "$cmd" | grep -Eq "${cmdpos}gh[[:space:]]+api[^|;&]*pulls/[0-9]+/merge"; then
   echo "BLOCKED: only the orchestrator merges or marks PRs ready. Report back instead." >&2
   exit 2
 fi
