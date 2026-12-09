@@ -87,6 +87,7 @@ mini M4 (arm64) and on Linux amd64.
   `macro:<id>`, `ai`, `api`, `system`). Side effects go through the outbox, never inline.
 - Domain logic lives in `packages/domain` and `packages/rules` as pure functions with unit tests.
 - UI strings go through `packages/i18n`; no hard-coded English in components.
+- UI follows `docs/design/DESIGN.md` (tokens in `docs/design/theme.css`): use its colour, spacing, radius, type and component tokens and never invent new values. If a screen needs something DESIGN.md does not cover, stop and ask the orchestrator.
 - WCAG 2.2 AA; axe checks in Playwright.
 - Logs are structured JSON with request, tenant and user IDs, and never contain message bodies or personal data.
 
