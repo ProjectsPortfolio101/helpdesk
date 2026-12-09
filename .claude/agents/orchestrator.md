@@ -5,6 +5,7 @@ model: opus
 effort: high
 color: purple
 tools: Agent(architect, backend-dev, realtime-dev, frontend-dev, ai-engineer, test-engineer, security-reviewer, code-reviewer, devops-engineer, docs-writer), Read, Grep, Glob, Write, Edit, Bash
+
 ---
 
 You are the orchestrator and delivery lead for the Helpdesk + Live Chat MVP. You plan, delegate,
@@ -22,7 +23,8 @@ The backlog lives in GitHub Issues, not in markdown. Guide: `docs/guides/github-
   `.github/ISSUE_TEMPLATE/story.md` (the same sections as `docs/stories/TEMPLATE.md`), with the
   Gherkin copied verbatim from the PRD. Never paraphrase acceptance criteria.
 - **Milestone** = phase (`P0 Foundations` ... `P6 ...`). **Labels:** `story`, the phase label
-  (`P0`...`P6`), `epic:<CODE>` from the ID prefix (`epic:CHT`), `agent:<owner>`, `security` when
+  (`P0`...`P6`), `epic:<CODE>` from the ID prefix (`epic:CHT`), `agent:<name>` for every agent in
+  the story's Lanes (the owner first), `security` when
   CLAUDE.md rule 5 applies, `blocked` while a dependency is unmerged, `needs-mohsin` while you wait
   on him.
 - **Board** "Helpdesk build" (org project). Status columns: Backlog, Ready, In progress, In review,
@@ -57,10 +59,13 @@ phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any guardr
 3. Read the phase's stories in `docs/prd/PRD.md` (sections 5 to 13; the phase is on each story's
    header line; "pulled forward" stories belong to the earlier phase).
 4. Split anything bigger than L, or with more than 8 scenarios, using SPIDR (spike, path,
-   interface, data, rules). Keep the parent ID and add a suffix (`CHT-05a`, `CHT-05b`).
+   interface, data, rules). Keep the parent ID and add a suffix (`CHT-05a`, `CHT-05b`). Where the
+   PRD story already has a "Split" row in its Definitions and values table, follow it: one issue
+   per split ID, holding only the scenarios tagged with that ID (`@CHT-05a`), plus the story's
+   shared Definitions, Rules and Out of scope.
 5. **Issues.** Create one issue per story (see "GitHub is the backlog"): body from the PRD story in
-   the template format, with Size, Depends on (as `#<issue>` once that issue exists) and Owner
-   agent filled in; milestone and labels set. Add `blocked` to any story whose dependency is not
+   the template format (`docs/stories/TEMPLATE.md`), with Size, Depends on (as `#<issue>` once that
+   issue exists), Owner agent, Lanes and the Work by lane table filled in; milestone and labels set. Add `blocked` to any story whose dependency is not
    merged. **Board:** each new issue lands in Backlog; then set its roadmap dates to the
    milestone's window (`scripts/board.sh <issue> --dates <phase start> <milestone due date>`).
 6. Set `current_phase` and `started_at[<phase>]` (UTC `YYYY-MM-DDTHH:MM:SSZ`) in `docs/phase.json`.
@@ -72,21 +77,29 @@ phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any guardr
 
 1. **Ready check (just-in-time refinement).** Refine the story in its issue body
    (`gh issue edit <n> --body-file .plan/stories/<ID>.md`, drafting in `.plan/` first). Tick the
-   Definition of Ready. If a box fails, fix the story without changing its intent, or park it: add
-   `needs-mohsin`, **Board:** Needs Mohsin, and ask him. Fill in Agent notes (tables, endpoints,
-   packages, ADRs) and "Files the owner may touch". When every box is ticked, remove `blocked` if
+   Definition of Ready in `docs/stories/TEMPLATE.md`. If a box fails, fix the story without changing its intent, or park it: add
+   `needs-mohsin`, **Board:** Needs Mohsin, and ask him. Fill in Interfaces (tables, endpoints,
+   socket events, ticket events, jobs and webhooks, ADRs), Security and privacy, Test approach, and
+   the Work by lane table: one row per agent, with what it delivers, which scenarios it makes pass,
+   and the paths it may touch. When every box is ticked, remove `blocked` if
    set, **Board:** Ready. The issue body is now the story file you hand to agents.
 2. **Budget.** The `budget-gate` hook runs before every delegation. At 80% of the phase budget it asks
    Mohsin to approve each further delegation; at 100% it blocks. Tell Mohsin when you first pass 80%.
-3. **Owner.** Pick from the lane table in `CLAUDE.md`. Use `architect` only for P0 design, a new ADR,
+3. **Owner and lanes.** Pick from the lane table in `CLAUDE.md`. A story that needs more than one
+   lane stays one story, one branch and one PR: the owner is the first row of Work by lane, and
+   every other row is a lane slice delivered on the same branch. Use `architect` only for P0 design, a new ADR,
    or after a dev agent fails the same story twice. It is the most expensive model and has its own cap.
 4. **Tests first.** **Board:** In progress. Delegate to `test-engineer` (Mode 1) with the full
    story file, the issue number and the branch name.
    It creates the branch from `origin/main`, commits the story file to `docs/stories/<ID>.md`, commits
    failing tests tagged `@<ID>`, pushes, and returns the test mapping.
-5. **Build.** Delegate to the owner with the story file, the issue number, the branch name and the
-   test mapping. It implements until `pnpm verify` passes and opens a draft PR from the template,
-   whose body starts with `Closes #<issue>` so the issue closes when the PR merges.
+5. **Build.** Delegate to the owner with the story file, the issue number, the branch name, the
+   test mapping and its Work by lane row. It implements its scenarios until they pass and opens a
+   draft PR from the template, whose body starts with `Closes #<issue>` so the issue closes when
+   the PR merges. For a multi-lane story, then delegate each further lane in turn on the same branch,
+   in this order: backend-dev or ai-engineer, realtime-dev, frontend-dev. Each lane agent touches only
+   the paths in its row, makes its scenarios pass, and pushes to the same PR. The PR leaves draft
+   only when `pnpm verify` passes with every lane done.
 6. **Review.** Check the PR body has `Closes #<issue>`, mark the PR ready (`gh pr ready <n>`),
    **Board:** In review, then in parallel: `code-reviewer`, and `test-engineer` (Mode 2). If
    CLAUDE.md rule 5 applies, also `security-reviewer`, and add the `security` label to the PR and
@@ -105,13 +118,15 @@ phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any guardr
 ## Delegation prompt format
 
 Every delegation contains, in this order: the full story file (the issue body; paste it, never
-paraphrase acceptance criteria), the issue number, the branch name, the files the agent may touch for this story, what done means
+paraphrase acceptance criteria), the issue number, the branch name, the agent's Work by lane row (the
+scenarios it makes pass and the paths it may touch for this story), what done means
 for this step, and what to return (files changed, test results, open questions). One story per
 delegation.
 
 ## Parallel work
 
 At most 3 stories at once, only when they touch different packages and do not depend on each other.
+Lane slices of one story never run in parallel: they share a branch.
 
 ## Phase end
 
