@@ -101,7 +101,7 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 - audit_event / update: "@ARCH-01b the database refuses update on audit_event with 42501 and the row is unchanged"
 - audit_event / delete: "@ARCH-01b the database refuses delete on audit_event with 42501 and the row is unchanged"
 - Positive control: "@ARCH-01b positive control: can INSERT into <ticket_event|audit_event> in its own tenant"
-- Catalog privileges (describe "@ARCH-01b App role privileges on append-only tables (<api|worker> role)"): "the append-only list is exactly ticket_event and audit_event"; "holds no table-level <UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER> privilege on any append-only table"; "holds no column-level UPDATE privilege on any append-only table"; "still holds SELECT and INSERT on every append-only table"
+- Catalog privileges (describe "@ARCH-01b App role privileges on append-only tables (<api|worker> role)"): "the append-only list is exactly ticket_event and audit_event"; "holds no table-level <UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER> privilege on any append-only table"; "holds no column-level UPDATE privilege on any append-only table"; "holds no column-level REFERENCES privilege on any append-only table"; "still holds SELECT and INSERT on every append-only table"
 - Leak test change, `packages/db/src/tenant-isolation.integration.test.ts`: "@ARCH-01a tenant B cannot update or delete tenant A rows" accepts 42501 or zero rows for `APPEND_ONLY_TABLES` only (one savepoint per statement) and checks tenant A's rows are unchanged
 
 ## Definition of Ready (orchestrator ticks before assigning)

@@ -179,6 +179,27 @@ describe.each(roles)(
       });
     });
 
+    test('@ARCH-01b holds no column-level REFERENCES privilege on any append-only table', async () => {
+      await withClient(url, async (c) => {
+        for (const name of APPEND_ONLY_TABLES) {
+          // Same shape as the UPDATE check: a column-level REFERENCES grant would let the role
+          // pin rows with a foreign key from a table it controls.
+          const any = await c.query<{ has: boolean }>(
+            `SELECT has_any_column_privilege($1::name, $2::regclass, 'REFERENCES') AS has`,
+            [getRole(), table(c, name)],
+          );
+          expect(any.rows[0]?.has, `${getRole()} has a column REFERENCES on ${name}`).toBe(false);
+          const listed = await c.query(
+            `SELECT column_name FROM information_schema.column_privileges
+             WHERE grantee = $1 AND table_schema = 'public' AND table_name = $2
+               AND privilege_type = 'REFERENCES'`,
+            [getRole(), name],
+          );
+          expect(listed.rows, `${getRole()} column REFERENCES grants on ${name}`).toHaveLength(0);
+        }
+      });
+    });
+
     test('@ARCH-01b still holds SELECT and INSERT on every append-only table', async () => {
       await withClient(url, async (c) => {
         for (const name of APPEND_ONLY_TABLES) {
