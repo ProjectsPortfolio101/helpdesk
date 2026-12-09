@@ -319,3 +319,52 @@ describe('@ARCH-01c The migration lint follows the spec: copies hidden behind an
     expect(match, `no copy problem for ticket: ${JSON.stringify(problems)}`).toBeDefined();
   });
 });
+
+describe('@ARCH-01c The migration lint reads the whole FROM list and every DO block (security re-review L5, L6)', () => {
+  // L5: the copy rule must see a tenant table after a subquery, a function or inside a bracketed join.
+  test.each([
+    ['a subquery before it', 'copy-from-after-subquery', '0015_from-after-subquery.sql', 'ticket'],
+    ['a function before it', 'copy-from-after-function', '0015_from-after-function.sql', 'ticket'],
+    [
+      'a bracketed join around it',
+      'copy-from-bracketed-join',
+      '0015_from-bracketed-join.sql',
+      'ticket',
+    ],
+  ] as const)(
+    '@ARCH-01c reports ticket as a copy when FROM has %s',
+    (_what, directory, file, table) => {
+      const problems = lintMigrations(lintDir(directory));
+      const match = problems.find(
+        (p: Problem) =>
+          p.file.endsWith(file) && p.table === table && /copy|unprotected/i.test(p.problem),
+      );
+      expect(match, `no copy problem for ${table}: ${JSON.stringify(problems)}`).toBeDefined();
+    },
+  );
+
+  // L6: row security switched off inside a DO block (or any string or function body) is still refused.
+  test.each([
+    ['NO FORCE with EXECUTE', 'force-inside-do', '0015_force-inside-do.sql'],
+    ['NO FORCE with plain statements', 'force-inside-do-plain', '0015_force-inside-do-plain.sql'],
+    ['DISABLE with EXECUTE', 'disable-inside-do', '0015_disable-inside-do.sql'],
+    [
+      'DISABLE with plain statements',
+      'disable-inside-do-plain',
+      '0015_disable-inside-do-plain.sql',
+    ],
+  ] as const)('@ARCH-01c reports %s inside a DO block against ticket', (_what, directory, file) => {
+    const problems = lintMigrations(lintDir(directory));
+    const match = problems.find(
+      (p: Problem) =>
+        p.file.endsWith(file) &&
+        p.table === 'ticket' &&
+        /row level security|do block|function/i.test(p.problem),
+    );
+    expect(match, `no row-security problem for ticket: ${JSON.stringify(problems)}`).toBeDefined();
+  });
+
+  test('@ARCH-01c accepts a DO block with no row-security text that touches no tenant table', () => {
+    expect(lintMigrations(lintDir('do-block-ok'))).toEqual([]);
+  });
+});

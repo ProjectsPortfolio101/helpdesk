@@ -4,7 +4,7 @@
 // migration written from the template (docs/architecture/templates/migration.md) is not fooled.
 //
 // FIXTURE CONTRACT (the architect writes both files; the tests read them and fail until they exist).
-// Both are plain SQL, applied through migrate() as the migrator after migrations 0001-0014, each in
+// Both are plain SQL, applied through migrate() as the migrator after the 14 frozen migrations, each in
 // migrate()'s own transaction (so no BEGIN/COMMIT inside), numbered 0015 and 0016 by this test:
 //
 //  packages/db/src/__fixtures__/migrations/template/add-foreign-key.sql
@@ -109,7 +109,7 @@ async function newEnv(): Promise<Env> {
   return { superUrl, migratorUrl: urlAs(superUrl, MIGRATOR, MIGRATOR_PASSWORD) };
 }
 
-/** Migrates 0001-0014 as the migrator and seeds tenants A and B. */
+/** Migrates the 14 frozen migrations as the migrator and seeds tenants A and B. */
 async function migrateAndSeed(env: Env): Promise<{ tenantA: string; tenantB: string }> {
   await migrate(env.migratorUrl);
   return seedTwoTenants(env.superUrl);
@@ -401,7 +401,7 @@ describe('@ARCH-01c Every tenant table is sealed again after the template runs',
     }
   }
 
-  /** Every `.down.sql` of 0001-0014 from the newest to the oldest, as the migrator. */
+  /** Every `.down.sql` of the 14 frozen migrations from the newest to the oldest, as the migrator. */
   async function rollBackEverything(env: Env): Promise<void> {
     const downs = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.down.sql'))
