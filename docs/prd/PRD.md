@@ -5117,66 +5117,97 @@ Epic phase P6, except INT-02 (built in P1 because email depends on it) and the P
 **As** a tenant developer, **I want** signed webhooks for ticket, chat and user events, **so that** I can connect our CRM or order system without polling. Phase P6 · Size L (split INT-01a config and signing, INT-01b delivery, retries and log) · Depends on: RUL-03, TKT-02 · NFR: SEC-03, SEC-07, OPS-03
 
 ```gherkin
-@INT-01 @worker
+@INT-01a @api
 Scenario: Create a webhook
-  When Marco adds a webhook with an HTTPS URL, event types and optional headers
+  Given Marco is signed in as an admin
+  When he adds a webhook with an HTTPS URL, event types and optional headers
   Then a signing secret is generated and shown once only
 
-@INT-01 @realtime
+@INT-01a @api @security
+Scenario Outline: SSRF protection
+  Given Marco is signed in as an admin
+  When he saves a webhook to <url>
+  Then it is rejected with "This address isn't allowed"
+
+  Examples:
+    | url                                  |
+    | http://example.com/hook              |
+    | https://127.0.0.1/hook               |
+    | https://10.0.0.5/hook                |
+    | https://169.254.169.254/x            |
+    | a hostname resolving to 192.168.1.10 |
+
+@INT-01a @api @security
+Scenario Outline: Agents cannot manage webhooks
+  Given Aisha is signed in as an agent
+  When she tries to <action>
+  Then she receives 403
+
+  Examples:
+    | action                       |
+    | create a webhook             |
+    | view a webhook's secret      |
+    | redeliver a failed event     |
+
+@INT-01a @unit @security
+Scenario: Signature can be verified by the receiver
+  Given a delivery signed with the webhook's secret at time t
+  When the documented verification recipe recomputes HMAC-SHA256 of "t.body"
+  Then the signature matches, and the recipe rejects a timestamp older than 5 minutes
+
+@INT-01b @worker
 Scenario: Signed delivery
-  When a subscribed event occurs
+  Given Marco's webhook is subscribed to ticket.created
+  When a ticket is created
   Then a JSON POST with id, type, created_at, tenant_id and data is sent
   And it carries X-Helpdesk-Event-Id and X-Helpdesk-Signature "t=<unix>,v1=<hex HMAC-SHA256 of t.body>"
 
-@INT-01 @api
-Scenario: Receiver verifies
-  Given the receiver recomputes the HMAC with the secret
-  Then the signature matches, and a timestamp older than 5 minutes should be rejected as a replay (documented)
-
-@INT-01 @realtime
-Scenario: Retries
-  Given the endpoint returns 500 or takes over 10 seconds
+@INT-01b @worker
+Scenario Outline: Retries
+  Given the endpoint <fails>
+  When a delivery is attempted
   Then delivery is retried after 1 min, 5 min, 30 min, 2 h, 6 h and 24 h, then marked failed
 
-@INT-01 @realtime
-Scenario: Auto-disable
-  Given 50 consecutive deliveries have failed
-  Then the webhook is disabled and admins are emailed
-
-@INT-01 @realtime
-Scenario: Delivery log
-  When Marco opens the delivery log
-  Then he sees each attempt from the last 14 days with status, latency and the first 2 KB of the response, and can redeliver
-
-@INT-01 @worker
-Scenario Outline: SSRF protection
-  When Marco saves a webhook to <url>
-  Then it is rejected with "This address isn't allowed"
   Examples:
-    | url                         |
-    | http://example.com/hook     |
-    | https://127.0.0.1/hook      |
-    | https://10.0.0.5/hook       |
-    | https://169.254.169.254/x   |
-    | a hostname resolving to 192.168.1.10 |
+    | fails                         |
+    | returns 500                   |
+    | takes longer than 10 seconds  |
 
-@INT-01 @realtime @security
-Scenario: Agents cannot manage webhooks
-  Given I am signed in as an agent
-  When I try to create, view the secret of, or redeliver a webhook
-  Then I receive 403
+@INT-01b @worker
+Scenario: Auto-disable
+  Given 49 consecutive deliveries to the webhook have failed
+  When the 50th delivery fails
+  Then the webhook is disabled and every admin is emailed
 
-@INT-01 @realtime @security
+@INT-01b @api
+Scenario: Delivery log
+  Given deliveries from the last 20 days
+  When Marco opens the delivery log
+  Then he sees each attempt from the last 14 days with status, latency and the first 2 KB of the response
+
+@INT-01b @worker
+Scenario: Redelivery keeps the event ID
+  Given an event whose delivery failed
+  When Marco redelivers it
+  Then the payload carries the same X-Helpdesk-Event-Id so the receiver can de-duplicate
+
+@INT-01b @worker @security
 Scenario: Events never cross workspaces
   Given workspace B has a webhook subscribed to ticket.created
   When a ticket is created in workspace A
   Then nothing is delivered to workspace B's webhook
-
-@INT-01 @realtime
-Scenario: Redelivery keeps the event ID
-  When Marco redelivers a failed event
-  Then the payload carries the same X-Helpdesk-Event-Id so the receiver can de-duplicate
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | INT-01a config, address check and signing (@INT-01a); INT-01b delivery, retries and log (@INT-01b) |
+| Delivery timeout | 10 seconds |
+| Retry schedule | 1 min, 5 min, 30 min, 2 h, 6 h, 24 h, then failed |
+| Auto-disable | after 50 consecutive failed deliveries |
+| Delivery log | 14 days; first 2 KB of each response |
+| Replay window | 5 minutes (documented for receivers) |
 
 **Rules:** the address check runs on save and again at delivery time (DNS rebinding); chat.message events are not sent by webhook in MVP.
 
@@ -5185,24 +5216,25 @@ Scenario: Redelivery keeps the event ID
 **As** Mohsin, the product owner, **I want** email sending and receiving behind one adapter, **so that** changing provider later means writing one adapter, not touching ticket code. Phase P1 (pulled forward) · Size M · Depends on: TEN-01 · NFR: SEC-03
 
 ```gherkin
-@INT-02 @worker
+@INT-02 @unit
 Scenario: Contract tests
   Given the adapter interface sendEmail, parseInbound and verifyWebhook
   When the contract test suite runs against the chosen provider adapter and a fake adapter
   Then both pass the same tests
 
-@INT-02 @api
+@INT-02 @api @security
 Scenario: Unsigned inbound webhook
-  When an inbound email webhook arrives with an invalid signature
+  Given an inbound email webhook with an invalid signature
+  When it arrives
   Then it is rejected with 401 and no ticket is created
 
-@INT-02 @realtime
+@INT-02 @worker
 Scenario: Provider outage
   Given the provider returns errors
   When an agent reply is sent
   Then the send job retries with backoff and the comment shows "Delivery delayed" until it succeeds
 
-@INT-02 @realtime
+@INT-02 @worker
 Scenario: Provider outage ends in a visible failure
   Given the provider keeps failing until the final retry
   When the last retry fails
@@ -5214,9 +5246,10 @@ Scenario: Inbound mail for a workspace is parsed into that workspace only
   When it is parsed
   Then the result carries workspace A's ID and nothing is written to any other workspace
 
-@INT-02 @ui @security
+@INT-02 @api @security
 Scenario: Malformed inbound payload
-  When a correctly signed inbound webhook carries a payload the adapter cannot parse
+  Given a correctly signed inbound webhook whose payload the adapter cannot parse
+  When it arrives
   Then it is acknowledged, stored for an admin to inspect, and no ticket is created
 ```
 
@@ -5225,19 +5258,28 @@ Scenario: Malformed inbound payload
 **As** Priya, the owner, **I want** urgent or breached tickets posted to a Slack channel, **so that** the team reacts even when nobody is watching the helpdesk. Phase P6 · Size M · Depends on: RUL-03, RUL-06 · Cut order: 3
 
 ```gherkin
-@INT-03 @worker
+@INT-03 @api
 Scenario: Connect Slack
-  When Marco connects Slack with OAuth
-  Then only the chat:write scope is requested and he can pick channels in Notify and Slack rule actions
+  Given Marco is signed in as an admin
+  When he connects Slack with OAuth
+  Then only the chat:write scope is requested and his channels can be picked in Notify and Slack rule actions
+
+@INT-03 @ui
+Scenario: OAuth is cancelled
+  Given Marco has started connecting Slack
+  When he cancels at Slack's approval screen
+  Then nothing is connected and he sees "Slack was not connected"
 
 @INT-03 @worker
 Scenario: Message content
-  When a rule posts a ticket to Slack
-  Then the message has ticket number, subject, priority and link, and no message body unless the template adds it
+  Given a trigger posts urgent tickets to #support with the default template
+  When an urgent ticket is created
+  Then the Slack message has the ticket number, subject, priority and link, and no message body
 
 @INT-03 @ui
 Scenario: Personal data warning
-  When Marco adds {{ticket.latest_public_comment}} to a Slack template
+  Given Marco is editing a Slack template
+  When he adds {{ticket.latest_public_comment}}
   Then he sees a warning that bodies may contain personal data
 
 @INT-03 @worker
@@ -5247,21 +5289,21 @@ Scenario: Slack is disconnected
   Then a rule error is logged for admins and the ticket update still succeeds
 
 @INT-03 @api @security
-Scenario: Agents cannot connect Slack
-  Given I am signed in as an agent
-  When I try to connect or disconnect Slack
-  Then I receive 403
+Scenario Outline: Agents cannot connect Slack
+  Given Aisha is signed in as an agent
+  When she tries to <action> Slack
+  Then she receives 403
+
+  Examples:
+    | action     |
+    | connect    |
+    | disconnect |
 
 @INT-03 @worker @security
 Scenario: Slack connections belong to one workspace
   Given workspace B has connected Slack
   When a rule in workspace A tries to post to workspace B's channel
   Then the channel is not offered and the post is refused
-
-@INT-03 @ui
-Scenario: OAuth is cancelled
-  When Marco cancels at Slack's approval screen
-  Then nothing is connected and he sees "Slack was not connected"
 ```
 
 **Out of scope:** replying from Slack, two-way sync (V1).
