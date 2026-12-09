@@ -105,7 +105,26 @@ explains it. Migration `0012_ticket-events.sql`.
   `ORDER BY seq`. It relies on the default isolation level (READ COMMITTED), which `withTenant`
   uses. **Lock order:** a transaction that will write a `ticket_event` locks the ticket row
   before any `chat_session` row (`lockTicket(tx, ticketId)` first in the use case), or two chat
-  flows can deadlock.
+  flows can deadlock. The function runs as the caller (not `SECURITY DEFINER`), so RLS and the
+  caller's grants apply; its body, as checked by hand:
+
+```sql
+CREATE FUNCTION ticket_event_assign_seq() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  PERFORM 1 FROM public.ticket
+    WHERE tenant_id = NEW.tenant_id AND id = NEW.ticket_id
+    FOR NO KEY UPDATE;
+  SELECT coalesce(max(seq), 0) + 1 INTO NEW.seq
+    FROM public.ticket_event
+    WHERE tenant_id = NEW.tenant_id AND ticket_id = NEW.ticket_id;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ticket_event_assign_seq BEFORE INSERT ON ticket_event
+  FOR EACH ROW EXECUTE FUNCTION ticket_event_assign_seq();
+```
 
 ### 2. Append-only by grants
 
