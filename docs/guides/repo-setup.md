@@ -7,7 +7,7 @@ How to lay out the GitHub repo for the helpdesk build, where Claude's documents 
 
 ## 1. The recommendation in one paragraph
 
-Use **one repository for the whole product** (a monorepo), laid out the way Turborepo recommends: runnable things in `apps/`, shared code and tooling in `packages/`, everything named `@helpdesk/<name>`, with `docs/` as the written source of truth that every agent reads. Put the repo, the agents' bot account and your other portfolio repos in a **free GitHub organisation** (`ProjectsPortfolio101`). Keep Claude Docs for writing and reviewing, and copy each approved version into `docs/` so the repo always holds what the agents build from. On your phone, use the **Code** tab to drive the build and the **Chat** tab (or this project) to think and decide.
+Use **one repository for the whole product** (a monorepo), laid out the way Turborepo recommends: runnable things in `apps/`, shared code and tooling in `packages/`, everything named `@helpdesk/<name>`, with `docs/` as the written source of truth that every agent reads. Put the repo, the agents' bot account and your other portfolio repos in a **free GitHub organisation** (`ProjectsPortfolio101`). The PRD is written and reviewed in the repo under `docs/prd/`, which is its only master copy, so the agents always build from what is merged. On your phone, use the **Code** tab to drive the build and the **Chat** tab (or this project) to think and decide.
 
 ## 2. One repo, not one per team
 
@@ -97,17 +97,17 @@ The aim: one version of the truth that agents build from, readable on any device
 
 | Document | Where you write and discuss it | Where the build reads it | On your phone |
 | --- | --- | --- | --- |
-| PRD, feature map | Claude Docs (this project) | `docs/prd/PRD.md`, `docs/prd/feature-map.md` | Claude app (Docs), GitHub app |
+| PRD, feature map | The repo, `docs/prd/` (the only master copy) | `docs/prd/PRD.md`, `docs/prd/feature-map.md` | GitHub app |
 | Discovery answers, research | This project | `docs/research/` | Claude app, GitHub app |
 | Architecture decisions | Agents write them | `docs/adr/` | GitHub app |
 | Stories, backlog, gates | Orchestrator and you | GitHub Issues and the "Helpdesk build" board; `docs/stories/`, `docs/gates/` | GitHub app |
 | Guides, changelog | docs-writer (and this guide) | `docs/guides/`, `CHANGELOG.md` | GitHub app |
 
-**Rule: the repo copy is the one that counts.** When a Claude Doc changes and you approve it, export it to Markdown and commit it to `docs/` through a small PR (ask me or the orchestrator to do the export). Agents never read Claude Docs directly, so anything not in `docs/` does not exist for the build.
+**Rule: the repo is the only master copy of the PRD.** There is no Claude Docs copy. PRD changes are made only by a PR that the owner approves: the orchestrator proposes them on `prd/<topic>` branches, and CODEOWNERS requires the owner's approval for `/docs/prd/` and `/docs/research/`. Anything not merged into `docs/` does not exist for the build.
 
 Why this works from anywhere:
 
-- Claude Docs and this project are on claude.ai, so they open in the Claude app on your phone and in the browser on the Mac.
+- This project is on claude.ai, so it opens in the Claude app on your phone and in the browser on the Mac.
 - The repo's `docs/` renders as formatted Markdown in the GitHub mobile app and on github.com, with full history of who changed what.
 - Nothing lives only on the Mac mini's disk. If the Mac is off, every document is still on GitHub and claude.ai.
 
@@ -115,7 +115,7 @@ Why this works from anywhere:
 
 ```text
 docs/
-├── prd/                    # approved PRD and feature map (exports of the Claude Docs)
+├── prd/                    # approved PRD and feature map (master copy, changed by approved PR only)
 ├── research/               # discovery answers, competitor and Zendesk notes, sources
 ├── adr/                    # 0001-tenancy-rls.md, 0002-event-log.md, ...
 ├── architecture/           # diagrams (Mermaid in Markdown so they render on GitHub)
@@ -136,7 +136,7 @@ docs/
 | Driving the build (start a phase, answer the orchestrator, approve a delegation) | **Code tab, Remote Control** to the session on your Mac mini | The build depends on the Mac: Docker, the database, Prometheus for the budget gate, your signed-in tools. Remote Control drives that session from the phone while the work runs on the Mac. Start it on the Mac with `claude remote-control` (or `/remote-control` in a running session); it sends push notifications when it needs you. |
 | Small, self-contained repo tasks when the Mac is off (fix a typo in docs, tweak a PR) | **Code tab, cloud session** on the GitHub repo | Runs in the cloud and keeps going with the phone in your pocket. It loads the repo's `CLAUDE.md` and `.claude/agents`, but it has no local Prometheus, so the budget gate will block delegations; keep cloud sessions to single-agent jobs. |
 | Reviewing and approving pull requests (gate G2) | **GitHub app** | Approvals have to come from your own GitHub account. |
-| Product thinking, decisions, PRD changes, questions like this one | **This project** (or the Chat tab) | No code runs; the conversation, Claude Docs and project memory stay together, and changes here get exported into `docs/`. |
+| Product thinking, decisions, PRD changes, questions like this one | **This project** (or the Chat tab) | No code runs; the conversation and project memory stay together. PRD changes go into `docs/prd/` through an approved PR, not through this project. |
 
 In short: think and decide here, build through the Code tab, approve in GitHub.
 
