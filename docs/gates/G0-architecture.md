@@ -52,7 +52,34 @@ Answered by Mohsin on 9 Dec 2026 (PR #150 merged):
 
 ### ARCH-01b: event log, outbox and audit
 
-_Pending._
+From ADRs 0006 and 0007 (design run of 9 Dec 2026, branch `story/ARCH-01b-event-log-outbox-audit`).
+Not yet answered; asked one at a time.
+
+ADR 0006, ticket event log and outbox:
+- [ ] Changes made by a customer have no `source` value: add `end_user` to the CLAUDE.md list
+  (recommended), or keep `system` with the customer as actor?
+- [ ] Deleting a ticket under retention deletes its history, with only the count in the audit log.
+- [ ] Erasure removes typed text from history and keeps statuses, times and who acted.
+- [ ] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
+- [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
+- [ ] Keep handed-over outbox rows 14 days and dead ones 30 days.
+- [ ] History shows a rule's current name, or "Deleted trigger" once it is gone.
+- [ ] Build the erasure role and function with PRV-02a in P6 (recommended), or earlier.
+- [ ] Differences from PRD section 14 (the audit trail is written in the same transaction, not
+  fed by the outbox).
+
+ADR 0007, audit log:
+- [ ] IP in clear for 30 days, then only a keyed hash until day 400.
+- [ ] User agent kept 400 days, or blanked at 30 days with the IP.
+- [ ] Areas `sign_in`, `team`, `rules`, `settings`, `data`: complete, and matching the design's
+  Area filter?
+- [ ] Erasing a person blanks IP, hash and user agent on their own audit entries, keeping who,
+  what and when.
+- [ ] Events with no workspace are logged, not audited, until a staff console exists.
+- [ ] A failed sign-in for an unknown email stores no address.
+- [ ] The log is safe from the application but not from a database administrator until G4.
+- [ ] The audit entry is written in the same transaction as the action, not through the outbox.
+- [ ] Differences from PRD section 14.
 
 ### ARCH-02a: API contract
 
