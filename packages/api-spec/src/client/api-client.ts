@@ -970,6 +970,29 @@ export type SuspendedEmailListResponse = {
   links: PageLinks;
 };
 
+export type Tenant = {
+  id: string;
+  subdomain: string;
+  name: string;
+  /** An IANA timezone name, for example Europe/London */
+  timezone: string;
+  default_locale: string;
+  /** Languages enabled for the help centre (KB-04) */
+  locales: Array<string>;
+  access_mode: 'open' | 'restricted' | 'closed';
+  region: 'eu';
+  ai_enabled: boolean;
+  /** Tokens per month for AI features (AI-01) */
+  ai_token_budget: number;
+  /** How long tickets are kept (PRV-03) */
+  retention_months: number;
+  updated_at: string;
+};
+
+export type TenantResponse = {
+  tenant: Tenant;
+};
+
 export type Ticket = {
   id: string;
   /** Per-workspace number shown as #101 */
@@ -1200,6 +1223,17 @@ export type UpdateSectionRequest = {
   slug?: string;
   visibility?: 'public' | 'signed_in' | 'agents';
   position?: number;
+};
+
+export type UpdateTenantRequest = {
+  name?: string;
+  timezone?: string;
+  default_locale?: string;
+  locales?: Array<string>;
+  access_mode?: 'open' | 'restricted' | 'closed';
+  ai_enabled?: boolean;
+  ai_token_budget?: number;
+  retention_months?: number;
 };
 
 export type UpdateTicketFieldRequest = {
@@ -1536,6 +1570,7 @@ export type OperationId =
   | 'getSchedule'
   | 'getSession'
   | 'getSlaPolicy'
+  | 'getTenant'
   | 'getTicket'
   | 'getTicketAiSuggestions'
   | 'getTicketSla'
@@ -1601,6 +1636,7 @@ export type OperationId =
   | 'updateHelpCenterSection'
   | 'updateMacro'
   | 'updateOrganization'
+  | 'updateTenant'
   | 'updateTicket'
   | 'updateTicketField'
   | 'updateTrigger'
@@ -2037,6 +2073,8 @@ export interface OperationInputs {
   getSession: Record<never, never>;
   /** Get the SLA policy */
   getSlaPolicy: Record<never, never>;
+  /** Get the workspace settings */
+  getTenant: Record<never, never>;
   /** Get a ticket */
   getTicket: {
     params: {
@@ -2742,6 +2780,14 @@ export interface OperationInputs {
     };
     body: UpdateOrganizationRequest;
   };
+  /** Change the workspace settings */
+  updateTenant: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateTenantRequest;
+  };
   /** Update a ticket */
   updateTicket: {
     params: {
@@ -2876,6 +2922,7 @@ export interface OperationOutputs {
   getSchedule: ScheduleResponse;
   getSession: SessionResponse;
   getSlaPolicy: SlaPolicyResponse;
+  getTenant: TenantResponse;
   getTicket: TicketResponse;
   getTicketAiSuggestions: AiSuggestionsResponse;
   getTicketSla: TicketSlaResponse;
@@ -2941,6 +2988,7 @@ export interface OperationOutputs {
   updateHelpCenterSection: SectionResponse;
   updateMacro: MacroResponse;
   updateOrganization: OrganizationResponse;
+  updateTenant: TenantResponse;
   updateTicket: TicketResponse;
   updateTicketField: TicketFieldResponse;
   updateTrigger: TriggerResponse;
@@ -3080,6 +3128,7 @@ export const OPERATIONS = {
   getSchedule: { method: 'GET', path: '/schedule', base: 'api', csrf: false },
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
   getSlaPolicy: { method: 'GET', path: '/sla_policy', base: 'api', csrf: false },
+  getTenant: { method: 'GET', path: '/tenant', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
   getTicketAiSuggestions: {
     method: 'GET',
@@ -3245,6 +3294,7 @@ export const OPERATIONS = {
   },
   updateMacro: { method: 'PATCH', path: '/macros/{id}', base: 'api', csrf: true },
   updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
+  updateTenant: { method: 'PATCH', path: '/tenant', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateTicketField: { method: 'PATCH', path: '/ticket_fields/{id}', base: 'api', csrf: true },
   updateTrigger: { method: 'PATCH', path: '/triggers/{id}', base: 'api', csrf: true },
