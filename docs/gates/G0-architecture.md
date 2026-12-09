@@ -45,7 +45,7 @@ Answered by Mohsin on 9 Dec 2026, ahead of signing:
 Answered by Mohsin on 9 Dec 2026 (PR #150 merged):
 
 - [x] SEC-03 allows any approved 256-bit AEAD from a maintained library (AES-256-GCM or
-  XChaCha20-Poly1305). PRD wording to update in Claude Docs (Mohsin).
+  XChaCha20-Poly1305). PRD updated (PR #155).
 - [x] One login per person per workspace (no shared identity across workspaces).
 - [x] We own the three glue pieces (tenant-scoped adapter, session-token hashing, link only from
   a signed-in session).
@@ -91,6 +91,9 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 - 9 Dec 2026: P0 budget option A chosen ($180, Fable cap $90); Mohsin applies it in a meta PR.
 - 9 Dec 2026: the sub-agent merge guard is narrowed to command position (Mohsin, meta PR), after
   it blocked two review comments that only mentioned the merge script.
+- 9 Dec 2026: the repo copy of the PRD is the only master (PR #156); the Claude Docs copy is deleted.
+  The G0 decisions are in the PRD (PR #155): SEC-01 ASVS 5, SEC-03 cipher, IAM-05 public list,
+  TEN-02 size M, ticket numbers increasing (gaps allowed), search through a database function.
 - 9 Dec 2026: ARCH-01a and ARCH-02c review follow-ups recorded on #13, #14, #19, #20, #21, #22,
   #25, #96, #113, #117 and #141.
 
