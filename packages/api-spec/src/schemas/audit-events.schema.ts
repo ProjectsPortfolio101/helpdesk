@@ -77,11 +77,11 @@ export const listAuditEvents = defineOperation({
     target_id: Uuid.optional(),
     created_after: Timestamp.optional().describe('Events at or after this instant'),
     created_before: Timestamp.optional().describe('Events before this instant'),
-    ip: z
-      .string()
-      .max(45)
-      .optional()
-      .describe('An exact address, matched on its salted hash (ADR 0007 section 5)'),
+    same_ip_as: Uuid.optional().describe(
+      'An audit event ID: only events from the same address as that event, matched on the ' +
+        'keyed hash, so it still works after the address is blanked (ADR 0007). An address is ' +
+        'never sent in the URL',
+    ),
   }),
   responses: { 200: { description: 'A page of audit events', schema: AuditEventListResponse } },
 });

@@ -50,7 +50,7 @@ export const listIdentities = defineOperation({
   path: '/users/me/identities',
   tag: 'Identities',
   summary: 'List my linked sign-in providers',
-  access: { kind: 'session', capability: 'identity.link' },
+  access: { kind: 'session', capability: 'identity.link', audience: 'all' },
   query: listQuery(null),
   responses: { 200: { description: 'A page of identities', schema: IdentityListResponse } },
 });
@@ -64,7 +64,7 @@ export const linkIdentity = defineOperation({
   description:
     'Customers only: agents get 403 (IAM-03a). A wrong password is 422. The link completes at the ' +
     'provider callback; an identity already linked to another account is refused with 409.',
-  access: { kind: 'session', capability: 'identity.link' },
+  access: { kind: 'session', capability: 'identity.link', audience: 'all' },
   params: z.object({ provider: IdentityProvider }),
   headers: unsafeHeaders,
   body: LinkIdentityRequest,
@@ -79,7 +79,7 @@ export const unlinkIdentity = defineOperation({
   tag: 'Identities',
   summary: 'Unlink a provider',
   description: 'Refused with 409 when it is the only way to sign in and there is no password.',
-  access: { kind: 'session', capability: 'identity.link' },
+  access: { kind: 'session', capability: 'identity.link', audience: 'all' },
   params: z.object({ id: Uuid }),
   headers: unsafeHeaders,
   responses: { 204: { description: 'The provider is unlinked' } },

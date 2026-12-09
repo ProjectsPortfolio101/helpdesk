@@ -3,8 +3,9 @@
 // export record, a worker builds the file, the requester is emailed, and the file is downloadable
 // by the requester only, for 24 hours (RPT-02). The file is stored in object storage and handed out
 // as a short-lived presigned link, like attachments (ADR 0004). The person export of PRV-01 is
-// `POST /users/{id}/export`, not here. Cells that start with a spreadsheet formula character are
-// escaped by the worker (RPT-02, PRV-04).
+// started by `POST /users/{id}/export` and then lives here too (kind `person_json`), so it has a
+// state to poll and a protected download. Cells that start with a spreadsheet formula character
+// are escaped by the worker (RPT-02, PRV-04).
 import { z } from 'zod';
 import { Timestamp, unsafeHeaders, Uuid } from './conventions.ts';
 import { AuditActionName, AuditAreaFilter } from './audit-events.schema.ts';
@@ -14,8 +15,11 @@ import { named } from './registry.ts';
 /** An export in a path. */
 export const exportParams = z.object({ id: Uuid });
 
-/** What an export contains. */
-export const ExportKind = z.enum(['tickets_csv', 'audit_events_csv']);
+/** What `POST /exports` can start. */
+export const CreatableExportKind = z.enum(['tickets_csv', 'audit_events_csv']);
+
+/** What an export contains. `person_json` is started by `POST /users/{id}/export` only (PRV-01). */
+export const ExportKind = z.enum(['tickets_csv', 'audit_events_csv', 'person_json']);
 
 /** Where an export is: `expired` after 24 hours, when the file is gone. */
 export const ExportState = z.enum(['queued', 'running', 'ready', 'failed', 'expired']);
@@ -32,7 +36,7 @@ export const Export = named(
     ready_at: Timestamp.nullable(),
     expires_at: Timestamp.nullable().describe('24 hours after it is ready'),
   }),
-  'A CSV export built in the background.',
+  'An export file built in the background.',
 );
 
 /**
@@ -43,7 +47,7 @@ export const Export = named(
 export const CreateExportRequest = named(
   'CreateExportRequest',
   z.strictObject({
-    kind: ExportKind,
+    kind: CreatableExportKind,
     view_id: Uuid.optional().describe('tickets_csv: export the tickets of this view'),
     query: z.string().max(500).optional().describe('tickets_csv: search operators'),
     area: AuditAreaFilter.optional(),
@@ -102,7 +106,9 @@ export const getExport = defineOperation({
   path: '/exports/{id}',
   tag: 'Exports',
   summary: 'Get the state of an export',
-  description: 'Only the person who requested it; anyone else gets 404 (RPT-02).',
+  description:
+    'Only the person who requested it; anyone else gets 404 (RPT-02). A person_json export ' +
+    'also needs privacy.manage at the time of the call (PRV-01).',
   access: { kind: 'session', capability: 'ticket.export_csv' },
   params: exportParams,
   responses: { 200: { description: 'The export', schema: ExportResponse } },
@@ -116,7 +122,8 @@ export const downloadExport = defineOperation({
   summary: 'Get a download link for a finished export',
   description:
     'Only the person who requested it, within 24 hours of it being ready; otherwise 404 ' +
-    '(RPT-02). An export that is not ready is a 409.',
+    '(RPT-02). A person_json export also needs privacy.manage at the time of the call, so an ' +
+    'admin who lost it is refused (PRV-01). An export that is not ready is a 409.',
   access: { kind: 'session', capability: 'ticket.export_csv' },
   params: exportParams,
   responses: { 200: { description: 'The download link', schema: ExportDownloadResponse } },

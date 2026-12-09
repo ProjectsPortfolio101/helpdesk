@@ -39,6 +39,7 @@
     { "name": "Triggers" },
     { "name": "Users" },
     { "name": "Views" },
+    { "name": "Web form" },
     { "name": "Webhooks" },
     { "name": "Workspace settings" }
   ],
@@ -560,11 +561,15 @@
             }
           },
           {
-            "name": "ip",
+            "name": "same_ip_as",
             "in": "query",
             "required": false,
-            "description": "An exact address, matched on its salted hash (ADR 0007 section 5)",
-            "schema": { "type": "string", "maxLength": 45 }
+            "description": "An audit event ID: only events from the same address as that event, matched on the keyed hash, so it still works after the address is blanked (ADR 0007). An address is never sent in the URL",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
           }
         ],
         "responses": {
@@ -784,7 +789,7 @@
           }
         },
         "x-capability": "user.read",
-        "x-audience": "staff",
+        "x-audience": "all",
         "x-served-by": "better-auth"
       }
     },
@@ -974,7 +979,7 @@
           }
         },
         "x-capability": "session.revoke",
-        "x-audience": "staff",
+        "x-audience": "all",
         "x-served-by": "better-auth"
       }
     },
@@ -1548,7 +1553,7 @@
       "post": {
         "operationId": "startChatSession",
         "summary": "Start a chat (widget)",
-        "description": "Creates the chat ticket with channel chat, matches or creates the requester inside this workspace only, stores the first message and returns a visitor token bound to the chat (CHT-02). When the access mode refuses the visitor the answer is 403 (TEN-05).",
+        "description": "Needs the visitor JWT from POST /widget/sessions. Creates the chat ticket with channel chat, matches or creates the requester inside this workspace only, stores the first message and returns new credentials bound to the chat, which replace the ones used (CHT-02). Five chats a minute per IP address (429). A JWT already bound to a chat that is queued or active is a 409. When the access mode refuses the visitor the answer is 403 (TEN-05).",
         "tags": ["Chat"],
         "security": [{ "visitor_token": [] }],
         "parameters": [
@@ -1623,6 +1628,97 @@
           }
         },
         "x-capability": "ticket.create",
+        "x-protection": "visitor_token"
+      }
+    },
+    "/chat/sessions/{id}/attachments/{attachment_id}/download": {
+      "get": {
+        "operationId": "downloadChatAttachment",
+        "summary": "Get a download link for a file in a chat (widget)",
+        "description": "The visitor twin of GET /attachments/{id}/download (CHT-06). Only a clean file on a public message of this chat; a file of another chat or workspace, or on an internal note, is a 404. A file that is still scanning is a 409.",
+        "tags": ["Chat"],
+        "security": [{ "visitor_token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A link valid for 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AttachmentDownloadResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read",
         "x-protection": "visitor_token"
       }
     },
@@ -2030,6 +2126,104 @@
         "x-audience": "staff"
       }
     },
+    "/chat/sessions/{id}/uploads": {
+      "post": {
+        "operationId": "createChatUpload",
+        "summary": "Start a file upload in a chat (widget)",
+        "description": "The visitor twin of POST /uploads, added for CHT-06, whose scenarios cannot pass without it: a visitor has no session. Same rules: a declared size over 20 MB or a type that is not allowed is a 422 naming the field; the scan checks the real content. Only while the chat is queued or active (409 otherwise). Send the returned attachment_id in a message.",
+        "tags": ["Chat"],
+        "security": [{ "visitor_token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateUploadRequest" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload slot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/UploadResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.comment.public",
+        "x-protection": "visitor_token"
+      }
+    },
     "/exports": {
       "post": {
         "operationId": "createExport",
@@ -2116,7 +2310,7 @@
       "get": {
         "operationId": "getExport",
         "summary": "Get the state of an export",
-        "description": "Only the person who requested it; anyone else gets 404 (RPT-02).",
+        "description": "Only the person who requested it; anyone else gets 404 (RPT-02). A person_json export also needs privacy.manage at the time of the call (PRV-01).",
         "tags": ["Exports"],
         "security": [{ "session": [] }],
         "parameters": [
@@ -2189,7 +2383,7 @@
       "get": {
         "operationId": "downloadExport",
         "summary": "Get a download link for a finished export",
-        "description": "Only the person who requested it, within 24 hours of it being ready; otherwise 404 (RPT-02). An export that is not ready is a 409.",
+        "description": "Only the person who requested it, within 24 hours of it being ready; otherwise 404 (RPT-02). A person_json export also needs privacy.manage at the time of the call, so an admin who lost it is refused (PRV-01). An export that is not ready is a 409.",
         "tags": ["Exports"],
         "security": [{ "session": [] }],
         "parameters": [
@@ -3010,7 +3204,7 @@
         "summary": "List articles",
         "description": "Published articles in sections the caller may see; an editor with a session can also ask for drafts with status. No session is needed for public sections.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "page[size]",
@@ -3177,9 +3371,9 @@
       "get": {
         "operationId": "getHelpCenterArticle",
         "summary": "Get an article",
-        "description": "A draft, an unpublished or an agents-only article is a 404 for a caller who may not see it; an archived article is a 410 (KB-02, KB-06). With no translation in `locale` the source language is returned (KB-04). No session is needed for public sections.",
+        "description": "A draft, an unpublished or an agents-only article is a 404 for a caller who may not see it; an article in a signed-in-only section is a 401 without a session (KB-01); an archived article that the caller could see before is a 410 with type gone (KB-02, KB-06). With no translation in `locale` the source language is returned (KB-04). No session is needed for public sections.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "id",
@@ -3215,8 +3409,20 @@
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
           },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
           "404": {
             "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "410": {
+            "description": "The record existed and was removed on purpose",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -3344,9 +3550,9 @@
       "post": {
         "operationId": "sendArticleFeedback",
         "summary": "Say whether an article helped",
-        "description": "One vote per article per visitor cookie per UTC day; a later vote replaces the earlier one (KB-07). No session is needed.",
+        "description": "One vote per article per visitor cookie per UTC day; a later vote replaces the earlier one (KB-07). No session is needed for a public article; the same 404 and 401 rules as reading it. When a session cookie is sent, the CSRF header is required like on any unsafe request.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [], "csrf": [] }],
         "parameters": [
           {
             "name": "id",
@@ -3378,6 +3584,12 @@
           "204": { "description": "The vote is recorded" },
           "400": {
             "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -3812,7 +4024,7 @@
         "summary": "List help centre categories",
         "description": "Only categories the caller may see, in position order. No session is needed.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "page[size]",
@@ -3951,9 +4163,9 @@
       "get": {
         "operationId": "getHelpCenterCategory",
         "summary": "Get a category",
-        "description": "A category the caller may not see is a 404. No session is needed.",
+        "description": "An agents-only category is a 404 for anyone else; a signed-in-only one is a 401 without a session. No session is needed for a public one.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "id",
@@ -3975,6 +4187,12 @@
           },
           "400": {
             "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -4195,7 +4413,7 @@
         "summary": "Search the help centre",
         "description": "Published articles the caller may read, in one language, best match first. The query is 1 to 200 characters. The workspace comes from the host, never from the request (KB-05). A search with no hit is recorded for the admin report.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "page[size]",
@@ -4273,7 +4491,7 @@
         "summary": "List help centre sections",
         "description": "Only sections the caller may see. No session is needed.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "page[size]",
@@ -4423,9 +4641,9 @@
       "get": {
         "operationId": "getHelpCenterSection",
         "summary": "Get a section",
-        "description": "A section the caller may not see is a 404. No session is needed.",
+        "description": "An agents-only section is a 404 for anyone else; a signed-in-only one is a 401 without a session. No session is needed for a public one.",
         "tags": ["Help centre"],
-        "security": [],
+        "security": [{}, { "session": [] }],
         "parameters": [
           {
             "name": "id",
@@ -4447,6 +4665,12 @@
           },
           "400": {
             "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -5763,7 +5987,7 @@
       "get": {
         "operationId": "search",
         "summary": "Search tickets, customers and organisations",
-        "description": "Free text plus operators such as `status:open assignee:me`; an unknown operator is searched as plain words. Ticket results follow the ticket scope of the caller (IAM-06); user and organisation results are left out unless the caller may read them (TKT-08).",
+        "description": "Without result_type the results come grouped: tickets, then users, then organisations, each group best match first (scores of different kinds cannot be compared, #110 question 2). With result_type, one kind only. Free text plus operators such as `status:open assignee:me`; an unknown operator is searched as plain words. Ticket results follow the ticket scope of the caller (IAM-06); user and organisation results are left out unless the caller may read them (TKT-08).",
         "tags": ["Search"],
         "security": [{ "session": [] }],
         "parameters": [
@@ -8543,7 +8767,7 @@
       "post": {
         "operationId": "createUpload",
         "summary": "Start a file upload",
-        "description": "Records the file as pending and returns a presigned upload URL. 413 when the declared size is over 20 MB, 415 when the type is not allowed (TKT-04). The scan job checks the real content.",
+        "description": "Records the file as pending and returns a presigned upload URL. A declared size over 20 MB is a 422 naming `size` (code file_too_large); a type that is not allowed is a 422 naming `content_type` (code file_type_not_allowed) (TKT-04). 413 and 415 keep their HTTP meaning, the JSON body itself, and are not used for the file. The scan job checks the real content.",
         "tags": ["Attachments"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -8588,18 +8812,6 @@
           },
           "409": {
             "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
-            "content": {
-              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
-            }
-          },
-          "413": {
-            "description": "The request body itself is too large (a declared file size is a 422)",
-            "content": {
-              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
-            }
-          },
-          "415": {
-            "description": "The request body is not application/json (a declared file type is a 422)",
             "content": {
               "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
             }
@@ -8817,6 +9029,7 @@
       "get": {
         "operationId": "getCurrentUser",
         "summary": "Get the signed-in user",
+        "description": "For every signed-in person, customers included: it returns only the caller.",
         "tags": ["Users"],
         "security": [{ "session": [] }],
         "parameters": [
@@ -8873,7 +9086,7 @@
           }
         },
         "x-capability": "user.read",
-        "x-audience": "staff"
+        "x-audience": "all"
       }
     },
     "/users/me/identities": {
@@ -8945,7 +9158,7 @@
           }
         },
         "x-capability": "identity.link",
-        "x-audience": "staff"
+        "x-audience": "all"
       }
     },
     "/users/me/identities/{id}": {
@@ -9032,7 +9245,7 @@
           }
         },
         "x-capability": "identity.link",
-        "x-audience": "staff"
+        "x-audience": "all"
       }
     },
     "/users/me/identities/{provider}/link": {
@@ -9128,7 +9341,7 @@
           }
         },
         "x-capability": "identity.link",
-        "x-audience": "staff"
+        "x-audience": "all"
       }
     },
     "/users/me/sessions": {
@@ -9201,7 +9414,7 @@
           }
         },
         "x-capability": "session.revoke",
-        "x-audience": "staff"
+        "x-audience": "all"
       }
     },
     "/users/me/sessions/{id}": {
@@ -9288,7 +9501,7 @@
           }
         },
         "x-capability": "session.revoke",
-        "x-audience": "staff"
+        "x-audience": "all"
       }
     },
     "/users/{id}": {
@@ -9373,7 +9586,7 @@
       "patch": {
         "operationId": "updateUser",
         "summary": "Update a user",
-        "description": "Changing `role`, `ticket_scope` or `chat_capacity` needs user.manage_agents. A demotion ends the user's sessions (IAM-07). The owner's role cannot be changed here.",
+        "description": "Changing `role`, `ticket_scope` or `chat_capacity` needs user.manage_agents. A demotion ends the user's sessions (IAM-07). The owner's role cannot be changed here. A customer may call it for their own ID only, and only with name, locale and timezone: another ID is a 404 and any other field a 403 (WEB-04).",
         "tags": ["Users"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -9464,7 +9677,7 @@
           }
         },
         "x-capability": "user.create_end_user",
-        "x-audience": "staff"
+        "x-audience": "all"
       },
       "delete": {
         "operationId": "deactivateUser",
@@ -9649,7 +9862,7 @@
       "post": {
         "operationId": "exportUser",
         "summary": "Export a person's data",
-        "description": "Starts the export job and writes the audit log; the file is ready in minutes (PRV-01).",
+        "description": "Starts the export job and writes the audit log; the file is ready in minutes (PRV-01). Answers 202 with the export record (kind person_json): poll GET /exports/{id} and fetch the file with GET /exports/{id}/download.",
         "tags": ["Users"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -9672,7 +9885,12 @@
           }
         ],
         "responses": {
-          "202": { "description": "The export has started" },
+          "202": {
+            "description": "The export has started",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ExportResponse" } }
+            }
+          },
           "400": {
             "description": "The request breaks the contract; errors[] names each invalid field",
             "content": {
@@ -10392,6 +10610,140 @@
         "x-audience": "staff"
       }
     },
+    "/web_form/submissions": {
+      "post": {
+        "operationId": "submitWebForm",
+        "summary": "Ask for help from the public web form",
+        "description": "No session. Order of checks: rate limit (10 per IP address per minute, 429); the bot check (a missing, wrong or already used token is a 422 naming bot_check_token); access mode Closed is a 403 for everyone (TEN-05); then the fields (a required customer field left out, a file over 20 MB or of a type that is not allowed is a 422 naming it, and nothing is created). Then 202: a ticket with channel web_form is created in this workspace, or in access mode Restricted the request is held with reason not_allowed; the answer is the same for both. The reference is sent to the email address. Each declared file gets an upload slot; a file that never arrives or fails the scan is dropped. Idempotency-Key is accepted and ignored (public operations store no answers); the single-use bot-check token is what stops a repeat.",
+        "tags": ["Web form"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubmitWebFormRequest" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The request is accepted",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebFormSubmissionResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-protection": "rate_limit_and_spam_check"
+      }
+    },
+    "/web_form/suggestions": {
+      "post": {
+        "operationId": "suggestWebFormArticles",
+        "summary": "Suggest help articles for what the visitor is typing",
+        "description": "A POST although it changes nothing: what a customer types about their problem must not end up in a URL or a log. No session is needed; a session, when sent, also brings articles of signed-in sections. Returns at most 3 published articles of this workspace that score above the KB-05 threshold, in the asked language, and an empty list for fewer than 3 words or no good match (WEB-02). Rate limited per IP address.",
+        "tags": ["Web form"],
+        "security": [{}, { "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WebFormSuggestionsRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The suggestions",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebFormSuggestionsResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-protection": "rate_limit"
+      }
+    },
     "/webhooks": {
       "get": {
         "operationId": "listWebhooks",
@@ -11004,6 +11356,73 @@
         },
         "x-capability": "integrations.manage",
         "x-audience": "staff"
+      }
+    },
+    "/widget/sessions": {
+      "post": {
+        "operationId": "bootstrapWidget",
+        "summary": "Start, renew or resume a widget session",
+        "description": "Called by the widget iframe (never by the loader script on the host page, so the token stays out of reach of the host page) when it loads, and again before visitor_jwt_expires_at. Checks, in order: rate limits per IP address and per workspace (429); widget_key is the current key of the workspace on this host, the chat channel is on and page_origin is on the allowed-domain list (otherwise 403, with no hint which check failed, CHT-01). A visitor_token that is missing, older than its lifetime, altered or issued by another workspace is not an error: the answer is 200 with fresh credentials and chat_session null, so a new chat starts and no old transcript is shown (CHT-03). A valid one is rotated: the answer carries a new visitor_token and the presented one is refused from then on. Never reads the session cookie and sets no cookie. Without a chat it writes nothing to the database. The widget secret (IAM-08 signed identity) is never sent by a browser and plays no part here. CHT-01 adds the public widget settings (colour, greeting, pre-chat form) to this answer; that is an additive change.",
+        "tags": ["Chat"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BootstrapWidgetRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The credentials",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WidgetSessionResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-protection": "widget_key_and_rate_limit"
       }
     },
     "/workspaces": {
@@ -11783,6 +12202,31 @@
         "required": ["automation"],
         "additionalProperties": false
       },
+      "BootstrapWidgetRequest": {
+        "type": "object",
+        "properties": {
+          "widget_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The public widget key from the install snippet (CHT-01). Not a secret"
+          },
+          "page_origin": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^https?:\\/\\/[^/\\s]+$",
+            "description": "Origin of the page that embeds the widget, read by the widget iframe from location.ancestorOrigins or document.referrer, for example https://shop.example.com"
+          },
+          "visitor_token": {
+            "description": "The visitor_token from localStorage, to resume; leave out on a first visit",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": ["widget_key", "page_origin"],
+        "additionalProperties": false
+      },
       "BulkUpdateTicketsRequest": {
         "type": "object",
         "properties": {
@@ -11951,10 +12395,6 @@
             ]
           },
           "body": { "type": "string", "description": "Plain text, never HTML" },
-          "public": {
-            "type": "boolean",
-            "description": "False for an agent-only note; visitors never receive these"
-          },
           "client_msg_id": {
             "description": "The sender client message ID, if it sent one",
             "type": ["string", "null"]
@@ -11979,7 +12419,6 @@
           "sender",
           "author_id",
           "body",
-          "public",
           "client_msg_id",
           "attachment_ids",
           "created_at"
@@ -12622,7 +13061,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991,
-            "description": "Declared size in bytes; the use case enforces the 20 MB limit"
+            "description": "Declared size in bytes; over 20 MB is a 422 with code file_too_large"
           }
         },
         "required": ["filename", "content_type", "size"],
@@ -12819,7 +13258,7 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "kind": { "type": "string", "enum": ["tickets_csv", "audit_events_csv"] },
+          "kind": { "type": "string", "enum": ["tickets_csv", "audit_events_csv", "person_json"] },
           "state": {
             "type": "string",
             "enum": ["queued", "running", "ready", "failed", "expired"]
@@ -13618,7 +14057,7 @@
             "description": "Plain text, 10,000 characters at most"
           },
           "attachment_ids": {
-            "description": "IDs returned by POST /uploads (ADR 0004)",
+            "description": "IDs returned by POST /chat/sessions/{id}/uploads",
             "maxItems": 10,
             "type": "array",
             "items": {
@@ -13694,9 +14133,13 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "name": { "type": "string" },
-          "role": { "type": "string", "enum": ["end_user", "agent", "admin", "owner"] }
+          "role": { "type": "string", "enum": ["end_user", "agent", "admin", "owner"] },
+          "active": {
+            "type": "boolean",
+            "description": "False once deactivated: show \"Assignee deactivated\" (IAM-07)"
+          }
         },
-        "required": ["id", "name", "role"],
+        "required": ["id", "name", "role", "active"],
         "additionalProperties": false
       },
       "SignInRequest": {
@@ -13914,13 +14357,47 @@
         "type": "object",
         "properties": {
           "chat_session": { "$ref": "#/components/schemas/ChatSession" },
-          "visitor_token": {
+          "credentials": { "$ref": "#/components/schemas/VisitorCredentials" }
+        },
+        "required": ["chat_session", "credentials"],
+        "additionalProperties": false
+      },
+      "SubmitWebFormRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
             "type": "string",
-            "maxLength": 4096,
-            "description": "Bearer token bound to this workspace and chat"
+            "maxLength": 254,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 250 },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "Plain text; becomes the first public comment"
+          },
+          "custom_fields": {
+            "description": "Only fields customers may fill in; any other field ID is refused",
+            "maxItems": 100,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TicketCustomFieldInput" }
+          },
+          "attachments": {
+            "description": "Files to attach: declared name, type and size of each",
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CreateUploadRequest" }
+          },
+          "bot_check_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "The Cloudflare Turnstile token of this form view; it works once"
           }
         },
-        "required": ["chat_session", "visitor_token"],
+        "required": ["email", "subject", "description", "bot_check_token"],
         "additionalProperties": false
       },
       "SuspendedEmail": {
@@ -15126,6 +15603,10 @@
           },
           "tags": { "type": "array", "items": { "type": "string" } },
           "is_verified": { "type": "boolean" },
+          "active": {
+            "type": "boolean",
+            "description": "False once deactivated (DELETE /users/{id}, IAM-07). Derived, not a column"
+          },
           "erased_at": {
             "anyOf": [
               {
@@ -15161,6 +15642,7 @@
           "organization_id",
           "tags",
           "is_verified",
+          "active",
           "erased_at",
           "created_at",
           "updated_at"
@@ -15357,6 +15839,90 @@
           },
           "direction": { "type": "string", "enum": ["asc", "desc"] }
         },
+        "additionalProperties": false
+      },
+      "VisitorCredentials": {
+        "type": "object",
+        "properties": {
+          "visitor_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Opaque. Keep it in localStorage only (CHT-01) and send it only to POST /widget/sessions"
+          },
+          "visitor_token_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "After this the chat cannot be resumed and a new one starts (CHT-03)"
+          },
+          "visitor_jwt": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Send as Authorization: Bearer on widget chat operations and in the socket handshake. Bound to this workspace and, once a chat exists, to that chat"
+          },
+          "visitor_jwt_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "Call POST /widget/sessions before this to get the next one"
+          }
+        },
+        "required": [
+          "visitor_token",
+          "visitor_token_expires_at",
+          "visitor_jwt",
+          "visitor_jwt_expires_at"
+        ],
+        "additionalProperties": false
+      },
+      "WebFormSubmission": {
+        "type": "object",
+        "properties": {
+          "uploads": {
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Upload" },
+            "description": "One upload slot per declared attachment, in the same order"
+          }
+        },
+        "required": ["uploads"],
+        "additionalProperties": false
+      },
+      "WebFormSubmissionResponse": {
+        "type": "object",
+        "properties": { "submission": { "$ref": "#/components/schemas/WebFormSubmission" } },
+        "required": ["submission"],
+        "additionalProperties": false
+      },
+      "WebFormSuggestionsRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The subject and description typed so far"
+          },
+          "locale": {
+            "description": "The portal language; else Accept-Language, else the workspace default (WEB-02)",
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "WebFormSuggestionsResponse": {
+        "type": "object",
+        "properties": {
+          "suggestions": {
+            "maxItems": 3,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/HelpCenterSearchResult" }
+          }
+        },
+        "required": ["suggestions"],
         "additionalProperties": false
       },
       "Webhook": {
@@ -15558,6 +16124,18 @@
           }
         },
         "required": ["day", "start", "end"],
+        "additionalProperties": false
+      },
+      "WidgetSessionResponse": {
+        "type": "object",
+        "properties": {
+          "credentials": { "$ref": "#/components/schemas/VisitorCredentials" },
+          "chat_session": {
+            "anyOf": [{ "$ref": "#/components/schemas/ChatSession" }, { "type": "null" }],
+            "description": "The chat the presented token was bound to, in any state; null on a first visit or when the token was missing, expired, altered or from another workspace. Resume it only when its state is queued or active"
+          }
+        },
+        "required": ["credentials", "chat_session"],
         "additionalProperties": false
       },
       "WorkspaceResponse": {

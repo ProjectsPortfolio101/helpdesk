@@ -34,7 +34,7 @@ export const listSessions = defineOperation({
   summary: 'List my active sessions',
   description:
     "Only the caller's own sessions; another user's session is never reachable (IAM-04).",
-  access: { kind: 'session', capability: 'session.revoke' },
+  access: { kind: 'session', capability: 'session.revoke', audience: 'all' },
   query: listQuery(null),
   responses: { 200: { description: 'A page of sessions', schema: UserSessionListResponse } },
 });
@@ -46,7 +46,7 @@ export const revokeSession = defineOperation({
   tag: 'Sessions',
   summary: 'End one of my sessions',
   description: 'That session answers 401 from its next request. An unknown ID is 404 (IAM-04).',
-  access: { kind: 'session', capability: 'session.revoke' },
+  access: { kind: 'session', capability: 'session.revoke', audience: 'all' },
   params: z.object({ id: Uuid }),
   headers: unsafeHeaders,
   responses: { 204: { description: 'The session is ended' } },

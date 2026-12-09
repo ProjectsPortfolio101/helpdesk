@@ -249,6 +249,15 @@ export type AutomationResponse = {
   automation: Automation;
 };
 
+export type BootstrapWidgetRequest = {
+  /** The public widget key from the install snippet (CHT-01). Not a secret */
+  widget_key: string;
+  /** Origin of the page that embeds the widget, read by the widget iframe from location.ancestorOrigins or document.referrer, for example https://shop.example.com */
+  page_origin: string;
+  /** The visitor_token from localStorage, to resume; leave out on a first visit */
+  visitor_token?: string;
+};
+
 export type BulkUpdateTicketsRequest = {
   ids: Array<string>;
   changes: {
@@ -293,8 +302,6 @@ export type ChatMessage = {
   author_id: string | null;
   /** Plain text, never HTML */
   body: string;
-  /** False for an agent-only note; visitors never receive these */
-  public: boolean;
   /** The sender client message ID, if it sent one */
   client_msg_id: string | null;
   attachment_ids: Array<string>;
@@ -521,7 +528,7 @@ export type CreateUploadRequest = {
   filename: string;
   /** Declared MIME type, checked by magic bytes later */
   content_type: string;
-  /** Declared size in bytes; the use case enforces the 20 MB limit */
+  /** Declared size in bytes; over 20 MB is a 422 with code file_too_large */
   size: number;
 };
 
@@ -602,7 +609,7 @@ export type EraseUserRequest = {
 
 export type Export = {
   id: string;
-  kind: 'tickets_csv' | 'audit_events_csv';
+  kind: 'tickets_csv' | 'audit_events_csv' | 'person_json';
   state: 'queued' | 'running' | 'ready' | 'failed' | 'expired';
   requested_by_id: string;
   created_at: string;
@@ -925,7 +932,7 @@ export type SendChatMessageRequest = {
   client_msg_id: string;
   /** Plain text, 10,000 characters at most */
   body: string;
-  /** IDs returned by POST /uploads (ADR 0004) */
+  /** IDs returned by POST /chat/sessions/{id}/uploads */
   attachment_ids?: Array<string>;
 };
 
@@ -959,6 +966,8 @@ export type SideloadedUser = {
   id: string;
   name: string;
   role: 'end_user' | 'agent' | 'admin' | 'owner';
+  /** False once deactivated: show "Assignee deactivated" (IAM-07) */
+  active: boolean;
 };
 
 export type SignInRequest = {
@@ -1035,8 +1044,20 @@ export type StartChatRequest = {
 
 export type StartChatResponse = {
   chat_session: ChatSession;
-  /** Bearer token bound to this workspace and chat */
-  visitor_token: string;
+  credentials: VisitorCredentials;
+};
+
+export type SubmitWebFormRequest = {
+  email: string;
+  subject: string;
+  /** Plain text; becomes the first public comment */
+  description: string;
+  /** Only fields customers may fill in; any other field ID is refused */
+  custom_fields?: Array<TicketCustomFieldInput>;
+  /** Files to attach: declared name, type and size of each */
+  attachments?: Array<CreateUploadRequest>;
+  /** The Cloudflare Turnstile token of this form view; it works once */
+  bot_check_token: string;
 };
 
 export type SuspendedEmail = {
@@ -1439,6 +1460,8 @@ export type User = {
   organization_id: string | null;
   tags: Array<string>;
   is_verified: boolean;
+  /** False once deactivated (DELETE /users/{id}, IAM-07). Derived, not a column */
+  active: boolean;
   /** Set when erasure ran (PRV-02) */
   erased_at: string | null;
   created_at: string;
@@ -1522,6 +1545,37 @@ export type ViewSort = {
   direction?: 'asc' | 'desc';
 };
 
+export type VisitorCredentials = {
+  /** Opaque. Keep it in localStorage only (CHT-01) and send it only to POST /widget/sessions */
+  visitor_token: string;
+  /** After this the chat cannot be resumed and a new one starts (CHT-03) */
+  visitor_token_expires_at: string;
+  /** Send as Authorization: Bearer on widget chat operations and in the socket handshake. Bound to this workspace and, once a chat exists, to that chat */
+  visitor_jwt: string;
+  /** Call POST /widget/sessions before this to get the next one */
+  visitor_jwt_expires_at: string;
+};
+
+export type WebFormSubmission = {
+  /** One upload slot per declared attachment, in the same order */
+  uploads: Array<Upload>;
+};
+
+export type WebFormSubmissionResponse = {
+  submission: WebFormSubmission;
+};
+
+export type WebFormSuggestionsRequest = {
+  /** The subject and description typed so far */
+  text: string;
+  /** The portal language; else Accept-Language, else the workspace default (WEB-02) */
+  locale?: string;
+};
+
+export type WebFormSuggestionsResponse = {
+  suggestions: Array<HelpCenterSearchResult>;
+};
+
 export type Webhook = {
   id: string;
   url: string;
@@ -1600,6 +1654,12 @@ export type WeeklyInterval = {
   end: string;
 };
 
+export type WidgetSessionResponse = {
+  credentials: VisitorCredentials;
+  /** The chat the presented token was bound to, in any state; null on a first visit or when the token was missing, expired, altered or from another workspace. Resume it only when its state is queued or active */
+  chat_session: ChatSession | null;
+};
+
 export type WorkspaceResponse = {
   workspace: {
     id: string;
@@ -1613,11 +1673,13 @@ export type OperationId =
   | 'acceptInvitation'
   | 'applyMacro'
   | 'archiveTicketField'
+  | 'bootstrapWidget'
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
   | 'countViewTickets'
   | 'createAllowBlockRule'
   | 'createAutomation'
+  | 'createChatUpload'
   | 'createExport'
   | 'createGroup'
   | 'createGroupMembership'
@@ -1649,6 +1711,7 @@ export type OperationId =
   | 'deleteView'
   | 'deleteWebhook'
   | 'downloadAttachment'
+  | 'downloadChatAttachment'
   | 'downloadExport'
   | 'endChatSession'
   | 'eraseUser'
@@ -1723,6 +1786,8 @@ export type OperationId =
   | 'signUp'
   | 'startChatSession'
   | 'streamTicketAiDraft'
+  | 'submitWebForm'
+  | 'suggestWebFormArticles'
   | 'summarizeTicket'
   | 'testWebhook'
   | 'transferChatSession'
@@ -1771,6 +1836,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Start, renew or resume a widget session */
+  bootstrapWidget: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: BootstrapWidgetRequest;
+  };
   /** Update up to 100 tickets */
   bulkUpdateTickets: {
     headers?: {
@@ -1808,6 +1881,17 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: CreateAutomationRequest;
+  };
+  /** Start a file upload in a chat (widget) */
+  createChatUpload: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateUploadRequest;
   };
   /** Start a CSV export */
   createExport: {
@@ -2090,6 +2174,13 @@ export interface OperationInputs {
       id: string | number;
     };
   };
+  /** Get a download link for a file in a chat (widget) */
+  downloadChatAttachment: {
+    params: {
+      id: string | number;
+      attachment_id: string | number;
+    };
+  };
   /** Get a download link for a finished export */
   downloadExport: {
     params: {
@@ -2303,8 +2394,8 @@ export interface OperationInputs {
       created_after?: string;
       /** Events before this instant */
       created_before?: string;
-      /** An exact address, matched on its salted hash (ADR 0007 section 5) */
-      ip?: string;
+      /** An audit event ID: only events from the same address as that event, matched on the keyed hash, so it still works after the address is blanked (ADR 0007). An address is never sent in the URL */
+      same_ip_as?: string;
     };
   };
   /** List automations */
@@ -2802,6 +2893,22 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Ask for help from the public web form */
+  submitWebForm: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: SubmitWebFormRequest;
+  };
+  /** Suggest help articles for what the visitor is typing */
+  suggestWebFormArticles: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: WebFormSuggestionsRequest;
+  };
   /** Summarise a ticket with AI */
   summarizeTicket: {
     params: {
@@ -3013,11 +3120,13 @@ export interface OperationOutputs {
   acceptInvitation: SessionResponse;
   applyMacro: MacroPreviewResponse;
   archiveTicketField: undefined;
+  bootstrapWidget: WidgetSessionResponse;
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
   countViewTickets: ViewCountResponse;
   createAllowBlockRule: AllowBlockRuleResponse;
   createAutomation: AutomationResponse;
+  createChatUpload: UploadResponse;
   createExport: ExportResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
@@ -3049,10 +3158,11 @@ export interface OperationOutputs {
   deleteView: undefined;
   deleteWebhook: undefined;
   downloadAttachment: AttachmentDownloadResponse;
+  downloadChatAttachment: AttachmentDownloadResponse;
   downloadExport: ExportDownloadResponse;
   endChatSession: ChatSessionResponse;
   eraseUser: undefined;
-  exportUser: undefined;
+  exportUser: ExportResponse;
   getArticleTranslation: ArticleTranslationResponse;
   getCurrentUser: UserResponse;
   getExport: ExportResponse;
@@ -3123,6 +3233,8 @@ export interface OperationOutputs {
   signUp: undefined;
   startChatSession: StartChatResponse;
   streamTicketAiDraft: ApiEventStream<AiDraftEvent>;
+  submitWebForm: WebFormSubmissionResponse;
+  suggestWebFormArticles: WebFormSuggestionsResponse;
   summarizeTicket: AiSummaryResponse;
   testWebhook: undefined;
   transferChatSession: ChatSessionResponse;
@@ -3167,6 +3279,13 @@ export const OPERATIONS = {
     csrf: true,
     stream: false,
   },
+  bootstrapWidget: {
+    method: 'POST',
+    path: '/widget/sessions',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
   bulkUpdateTickets: {
     method: 'POST',
     path: '/tickets/bulk_update',
@@ -3200,6 +3319,13 @@ export const OPERATIONS = {
     path: '/automations',
     base: 'api',
     csrf: true,
+    stream: false,
+  },
+  createChatUpload: {
+    method: 'POST',
+    path: '/chat/sessions/{id}/uploads',
+    base: 'api',
+    csrf: false,
     stream: false,
   },
   createExport: { method: 'POST', path: '/exports', base: 'api', csrf: true, stream: false },
@@ -3337,6 +3463,13 @@ export const OPERATIONS = {
   downloadAttachment: {
     method: 'GET',
     path: '/attachments/{id}/download',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  downloadChatAttachment: {
+    method: 'GET',
+    path: '/chat/sessions/{id}/attachments/{attachment_id}/download',
     base: 'api',
     csrf: false,
     stream: false,
@@ -3657,7 +3790,7 @@ export const OPERATIONS = {
     method: 'POST',
     path: '/help_center/articles/{id}/feedback',
     base: 'api',
-    csrf: false,
+    csrf: true,
     stream: false,
   },
   sendChatMessage: {
@@ -3690,6 +3823,20 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
     stream: true,
+  },
+  submitWebForm: {
+    method: 'POST',
+    path: '/web_form/submissions',
+    base: 'api',
+    csrf: false,
+    stream: false,
+  },
+  suggestWebFormArticles: {
+    method: 'POST',
+    path: '/web_form/suggestions',
+    base: 'api',
+    csrf: true,
+    stream: false,
   },
   summarizeTicket: {
     method: 'POST',

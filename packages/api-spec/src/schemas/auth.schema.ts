@@ -240,7 +240,7 @@ export const getSession = defineOperation({
   path: '/auth/session',
   tag: 'Auth',
   summary: 'Get the signed-in user',
-  access: { kind: 'session', capability: 'user.read' },
+  access: { kind: 'session', capability: 'user.read', audience: 'all' },
   servedBy: BETTER_AUTH,
   responses: { 200: { description: 'The signed-in user', schema: SessionResponse } },
 });
@@ -252,7 +252,7 @@ export const signOut = defineOperation({
   tag: 'Auth',
   summary: 'Sign out',
   description: 'Revokes this session and clears the cookie.',
-  access: { kind: 'session', capability: 'session.revoke' },
+  access: { kind: 'session', capability: 'session.revoke', audience: 'all' },
   servedBy: BETTER_AUTH,
   headers: unsafeHeaders,
   responses: { 204: { description: 'Signed out' } },

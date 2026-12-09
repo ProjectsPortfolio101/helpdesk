@@ -20,7 +20,7 @@ export const CreateUploadRequest = named(
       .number()
       .int()
       .min(1)
-      .describe('Declared size in bytes; the use case enforces the 20 MB limit'),
+      .describe('Declared size in bytes; over 20 MB is a 422 with code file_too_large'),
   }),
   'Declares a file before upload.',
 );
@@ -70,13 +70,15 @@ export const createUpload = defineOperation({
   tag: 'Attachments',
   summary: 'Start a file upload',
   description:
-    'Records the file as pending and returns a presigned upload URL. 413 when the declared size is ' +
-    'over 20 MB, 415 when the type is not allowed (TKT-04). The scan job checks the real content.',
+    'Records the file as pending and returns a presigned upload URL. A declared size over 20 MB ' +
+    'is a 422 naming `size` (code file_too_large); a type that is not allowed is a 422 naming ' +
+    '`content_type` (code file_type_not_allowed) (TKT-04). 413 and 415 keep their HTTP meaning, ' +
+    'the JSON body itself, and are not used for the file. The scan job checks the real content.',
   access: { kind: 'session', capability: 'ticket.comment.public' },
   headers: unsafeHeaders,
   body: CreateUploadRequest,
   responses: { 201: { description: 'The upload slot', schema: UploadResponse } },
-  errors: [413, 415, 422],
+  errors: [422],
 });
 
 export const downloadAttachment = defineOperation({

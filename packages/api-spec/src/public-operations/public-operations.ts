@@ -13,6 +13,14 @@
 // feedback (rate limit); web form submit and its suggested answers (rate limit and spam checks);
 // widget bootstrap and widget chat (visitor token); inbound email webhook (provider signature);
 // /healthz and /readyz (return no data). Adding anything outside that list needs Mohsin first.
+//
+// How the entries map to that sentence (ADR 0008 sections 13 and 14, G0 questions 5 and 17):
+// - "widget bootstrap" is POST /widget/sessions. It issues the visitor token, so the token cannot
+//   protect it: its protection is `widget_key_and_rate_limit`.
+// - "widget chat" is the five visitor operations under /chat/sessions, the two file operations
+//   included (CHT-06 cannot pass without them).
+// - "web form submit" is `rate_limit_and_spam_check`; "its suggested answers" is `rate_limit`
+//   only, because a bot-check token works once and cannot be sent on every pause in typing.
 
 /** What protects a public operation in place of a session. */
 export const PUBLIC_PROTECTIONS = [
@@ -22,8 +30,14 @@ export const PUBLIC_PROTECTIONS = [
   'rate_limit_and_spam_check',
   /** A one-time invitation token, stored hashed (IAM-07). */
   'invite_token',
-  /** The widget's short-lived visitor JWT (CHT-01, PRD section 15). */
+  /** The widget's visitor JWT, bound to one workspace and one chat (CHT-03, PRD section 15). */
   'visitor_token',
+  /**
+   * The workspace's public widget key, the allowed-domain check on the embedding page and rate
+   * limits per IP address and per workspace (CHT-01, SEC-08). None of these is a secret: the
+   * rate limit is what stops a script; the domain check stops other sites embedding the widget.
+   */
+  'widget_key_and_rate_limit',
   /** The email provider's webhook signature (EML-01, packages/email `verifyWebhook`). */
   'provider_signature',
   /** The response carries no tenant or personal data (health checks). */
@@ -71,6 +85,12 @@ export const publicOperations: readonly PublicOperationEntry[] = [
   },
   {
     method: 'GET',
+    path: '/chat/sessions/{id}/attachments/{attachment_id}/download',
+    operationId: 'downloadChatAttachment',
+    protection: 'visitor_token',
+  },
+  {
+    method: 'GET',
     path: '/chat/sessions/{id}/messages',
     operationId: 'listChatMessages',
     protection: 'visitor_token',
@@ -79,6 +99,12 @@ export const publicOperations: readonly PublicOperationEntry[] = [
     method: 'POST',
     path: '/chat/sessions/{id}/messages',
     operationId: 'sendChatMessage',
+    protection: 'visitor_token',
+  },
+  {
+    method: 'POST',
+    path: '/chat/sessions/{id}/uploads',
+    operationId: 'createChatUpload',
     protection: 'visitor_token',
   },
   { method: 'GET', path: '/healthz', operationId: 'getHealth', protection: 'returns_no_data' },
@@ -143,5 +169,23 @@ export const publicOperations: readonly PublicOperationEntry[] = [
     protection: 'invite_token',
   },
   { method: 'GET', path: '/readyz', operationId: 'getReadiness', protection: 'returns_no_data' },
+  {
+    method: 'POST',
+    path: '/web_form/submissions',
+    operationId: 'submitWebForm',
+    protection: 'rate_limit_and_spam_check',
+  },
+  {
+    method: 'POST',
+    path: '/web_form/suggestions',
+    operationId: 'suggestWebFormArticles',
+    protection: 'rate_limit',
+  },
+  {
+    method: 'POST',
+    path: '/widget/sessions',
+    operationId: 'bootstrapWidget',
+    protection: 'widget_key_and_rate_limit',
+  },
   { method: 'POST', path: '/workspaces', operationId: 'createWorkspace', protection: 'rate_limit' },
 ];

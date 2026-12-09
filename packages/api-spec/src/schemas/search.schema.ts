@@ -69,6 +69,9 @@ export const search = defineOperation({
   tag: 'Search',
   summary: 'Search tickets, customers and organisations',
   description:
+    'Without result_type the results come grouped: tickets, then users, then organisations, ' +
+    'each group best match first (scores of different kinds cannot be compared, #110 question ' +
+    '2). With result_type, one kind only. ' +
     'Free text plus operators such as `status:open assignee:me`; an unknown operator is searched ' +
     'as plain words. Ticket results follow the ticket scope of the caller (IAM-06); user and ' +
     'organisation results are left out unless the caller may read them (TKT-08).',

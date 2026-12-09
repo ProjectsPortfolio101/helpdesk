@@ -152,8 +152,9 @@ Every list is `ORDER BY created_at DESC, id DESC` with a cursor on `(created_at,
 | `audit_event_actor_idx (tenant_id, actor_id, created_at DESC, id DESC)` | "Everything Marco did" |
 | `audit_event_target_idx (tenant_id, target_type, target_id, created_at DESC, id DESC)` | "Who changed this rule" (RUL-07, journey J5) |
 
-Filtering by IP is an exact match on `ip_hash` (the API hashes the address typed) inside the date
-range, with no index of its own: a workspace's log is small (a few hundred rows a day at most).
+Filtering by IP is "same address as this row": the API takes an audit event ID (`same_ip_as`,
+ADR 0008), reads that row's `ip_hash` and matches it exactly inside the date range. An address is
+never typed into a URL, where it would reach access logs. It has no index of its own: a workspace's log is small (a few hundred rows a day at most).
 There is no search inside `before`, `after` or `details`. Equality and ordering on `text`, `uuid`
 and `timestamptz` are leakproof, so these indexes are used under RLS (ADR 0002).
 

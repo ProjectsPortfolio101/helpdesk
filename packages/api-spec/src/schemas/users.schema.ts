@@ -11,6 +11,7 @@ import {
   unsafeHeaders,
   Uuid,
 } from './conventions.ts';
+import { ExportResponse } from './exports.schema.ts';
 import { defineOperation } from './operation.ts';
 import { named } from './registry.ts';
 import { SideloadedOrganization, UserRole } from './sideloads.schema.ts';
@@ -40,6 +41,9 @@ export const User = named(
     organization_id: Uuid.nullable(),
     tags: z.array(z.string()),
     is_verified: z.boolean(),
+    active: z
+      .boolean()
+      .describe('False once deactivated (DELETE /users/{id}, IAM-07). Derived, not a column'),
     erased_at: Timestamp.nullable().describe('Set when erasure ran (PRV-02)'),
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -141,7 +145,8 @@ export const getCurrentUser = defineOperation({
   path: '/users/me',
   tag: 'Users',
   summary: 'Get the signed-in user',
-  access: { kind: 'session', capability: 'user.read' },
+  description: 'For every signed-in person, customers included: it returns only the caller.',
+  access: { kind: 'session', capability: 'user.read', audience: 'all' },
   query: z.object({ include: includeParam(userSideloads) }),
   responses: { 200: { description: 'The signed-in user', schema: UserResponse } },
 });
@@ -167,8 +172,10 @@ export const updateUser = defineOperation({
   summary: 'Update a user',
   description:
     'Changing `role`, `ticket_scope` or `chat_capacity` needs user.manage_agents. A demotion ends ' +
-    "the user's sessions (IAM-07). The owner's role cannot be changed here.",
-  access: { kind: 'session', capability: 'user.create_end_user' },
+    "the user's sessions (IAM-07). The owner's role cannot be changed here. A customer may call " +
+    'it for their own ID only, and only with name, locale and timezone: another ID is a 404 ' +
+    'and any other field a 403 (WEB-04).',
+  access: { kind: 'session', capability: 'user.create_end_user', audience: 'all' },
   params: userParams,
   headers: unsafeHeaders,
   body: UpdateUserRequest,
@@ -198,11 +205,13 @@ export const exportUser = defineOperation({
   tag: 'Users',
   summary: "Export a person's data",
   description:
-    'Starts the export job and writes the audit log; the file is ready in minutes (PRV-01).',
+    'Starts the export job and writes the audit log; the file is ready in minutes (PRV-01). ' +
+    'Answers 202 with the export record (kind person_json): poll GET /exports/{id} and fetch ' +
+    'the file with GET /exports/{id}/download.',
   access: { kind: 'session', capability: 'privacy.manage' },
   params: userParams,
   headers: unsafeHeaders,
-  responses: { 202: { description: 'The export has started' } },
+  responses: { 202: { description: 'The export has started', schema: ExportResponse } },
 });
 
 export const eraseUser = defineOperation({

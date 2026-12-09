@@ -152,7 +152,7 @@ export const listHelpCenterArticles = defineOperation({
   description:
     'Published articles in sections the caller may see; an editor with a session can also ask ' +
     'for drafts with status. No session is needed for public sections.',
-  access: { kind: 'public' },
+  access: { kind: 'public', session: 'optional' },
   query: listQuery(null, {
     section_id: Uuid.optional(),
     status: ArticleStatus.optional(),
@@ -183,12 +183,15 @@ export const getHelpCenterArticle = defineOperation({
   summary: 'Get an article',
   description:
     'A draft, an unpublished or an agents-only article is a 404 for a caller who may not see it; ' +
-    'an archived article is a 410 (KB-02, KB-06). With no translation in `locale` the source ' +
-    'language is returned (KB-04). No session is needed for public sections.',
-  access: { kind: 'public' },
+    'an article in a signed-in-only section is a 401 without a session (KB-01); an archived ' +
+    'article that the caller could see before is a 410 with type gone (KB-02, KB-06). With no ' +
+    'translation in `locale` the source language is returned (KB-04). No session is needed for ' +
+    'public sections.',
+  access: { kind: 'public', session: 'optional' },
   params: articleParams,
   query: z.object({ locale: Locale.optional() }),
   responses: { 200: { description: 'The article', schema: ArticleResponse } },
+  errors: [401, 410],
 });
 
 export const updateHelpCenterArticle = defineOperation({

@@ -1,11 +1,22 @@
 // Live chat over REST: start a chat, read and send messages, transfer, end, and agent presence
 // (PRD section 15, section 16, CHT-02 to CHT-07). ARCH-02a, ADR 0008. Fields follow
 // `chat_session` and `comment` (PRD section 14). Socket.IO is the fast path (ARCH-02b); this REST
-// surface is the fallback and the source of truth. The widget calls start, list and send with its
-// visitor token; those three are on the named public list with protection `visitor_token`. Agents
-// read and write chat messages as ticket comments (`/tickets/{id}/comments`, which carry
-// `chat_seq`), so only transfer, end and presence are agent operations here.
+// surface is the fallback and the source of truth. The widget calls start, list, send, upload and
+// download with its visitor JWT (from `POST /widget/sessions`, widget.schema.ts); those five are
+// on the named public list with protection `visitor_token`. Agents read and write chat messages
+// as ticket comments (`/tickets/{id}/comments`, which carry `chat_seq`), so only transfer, end
+// and presence are agent operations here.
+// One credential per operation (ADR 0008 section 5): a widget operation never accepts a session
+// and a session operation never accepts a visitor JWT. That is why the widget has its own upload
+// and download operations under the chat instead of sharing `/uploads` and `/attachments`.
+// Every visitor operation except start names the chat in its path, and a JWT bound to another
+// chat is a 404 there (CHT-05a "A visitor cannot join another chat").
 import { z } from 'zod';
+import {
+  AttachmentDownloadResponse,
+  CreateUploadRequest,
+  UploadResponse,
+} from './attachments.schema.ts';
 import {
   IdempotencyKey,
   listQuery,
@@ -42,7 +53,11 @@ export const ChatSession = named(
 /** Who wrote a chat message. */
 export const ChatSender = z.enum(['visitor', 'agent', 'system']);
 
-/** One chat message: a comment with a sequence number (PRD section 16). Plain text only. */
+/**
+ * One chat message as the visitor sees it: a public comment with a sequence number (PRD section
+ * 16). Plain text only. There is no `public` field on purpose: this record is built from public
+ * comments only, so an internal note cannot be sent to a visitor with a flag saying "hide me".
+ */
 export const ChatMessage = named(
   'ChatMessage',
   z.object({
@@ -51,7 +66,6 @@ export const ChatMessage = named(
     sender: ChatSender,
     author_id: Uuid.nullable(),
     body: z.string().describe('Plain text, never HTML'),
-    public: z.boolean().describe('False for an agent-only note; visitors never receive these'),
     client_msg_id: z.string().nullable().describe('The sender client message ID, if it sent one'),
     attachment_ids: z.array(Uuid),
     created_at: Timestamp,
@@ -80,17 +94,40 @@ export const StartChatRequest = named(
 );
 
 /**
- * The new chat and the visitor token bound to it. Keep the token in localStorage only (CHT-01) and
- * send it as `Authorization: Bearer`; it is rotated whenever the chat resumes (CHT-03), so the old
- * one stops working.
+ * The widget's two values (ADR 0008 section 14). Replace both stored values with every answer
+ * that carries this object: the earlier `visitor_token` stops working.
  */
+export const VisitorCredentials = named(
+  'VisitorCredentials',
+  z.object({
+    visitor_token: z
+      .string()
+      .max(4096)
+      .describe(
+        'Opaque. Keep it in localStorage only (CHT-01) and send it only to POST /widget/sessions',
+      ),
+    visitor_token_expires_at: Timestamp.describe(
+      'After this the chat cannot be resumed and a new one starts (CHT-03)',
+    ),
+    visitor_jwt: z
+      .string()
+      .max(4096)
+      .describe(
+        'Send as Authorization: Bearer on widget chat operations and in the socket handshake. ' +
+          'Bound to this workspace and, once a chat exists, to that chat',
+      ),
+    visitor_jwt_expires_at: Timestamp.describe(
+      'Call POST /widget/sessions before this to get the next one',
+    ),
+  }),
+  'The visitor token the widget stores and the JWT it calls the API with.',
+);
+
+/** The new chat and the credentials now bound to it. They replace the ones used for the call. */
 export const StartChatResponse = named(
   'StartChatResponse',
-  z.object({
-    chat_session: ChatSession,
-    visitor_token: z.string().max(4096).describe('Bearer token bound to this workspace and chat'),
-  }),
-  'A started chat and its visitor token.',
+  z.object({ chat_session: ChatSession, credentials: VisitorCredentials }),
+  'A started chat and the visitor credentials bound to it.',
 );
 
 /** `POST /chat/sessions/{id}/messages` (CHT-05). */
@@ -105,7 +142,7 @@ export const SendChatMessageRequest = named(
       .array(Uuid)
       .max(10)
       .optional()
-      .describe('IDs returned by POST /uploads (ADR 0004)'),
+      .describe('IDs returned by POST /chat/sessions/{id}/uploads'),
   }),
   'A message to send in a chat.',
 );
@@ -179,9 +216,12 @@ export const startChatSession = defineOperation({
   tag: 'Chat',
   summary: 'Start a chat (widget)',
   description:
-    'Creates the chat ticket with channel chat, matches or creates the requester inside this ' +
-    'workspace only, stores the first message and returns a visitor token bound to the chat ' +
-    '(CHT-02). When the access mode refuses the visitor the answer is 403 (TEN-05).',
+    'Needs the visitor JWT from POST /widget/sessions. Creates the chat ticket with channel ' +
+    'chat, matches or creates the requester inside this workspace only, stores the first ' +
+    'message and returns new credentials bound to the chat, which replace the ones used ' +
+    '(CHT-02). Five chats a minute per IP address (429). A JWT already bound to a chat that is ' +
+    'queued or active is a 409. When the access mode refuses the visitor the answer is 403 ' +
+    '(TEN-05).',
   access: { kind: 'visitor_token', capability: 'ticket.create' },
   headers: unsafeHeaders,
   body: StartChatRequest,
@@ -229,6 +269,46 @@ export const sendChatMessage = defineOperation({
     201: { description: 'The new message', schema: ChatMessageResponse },
   },
   errors: [409, 422],
+});
+
+/** A chat and one of its files in a path. */
+export const chatAttachmentParams = z.object({ id: Uuid, attachment_id: Uuid });
+
+export const createChatUpload = defineOperation({
+  operationId: 'createChatUpload',
+  method: 'POST',
+  path: '/chat/sessions/{id}/uploads',
+  tag: 'Chat',
+  summary: 'Start a file upload in a chat (widget)',
+  description:
+    'The visitor twin of POST /uploads, added for CHT-06, whose scenarios cannot pass without ' +
+    'it: a visitor has no session. Same rules: a declared size over 20 MB or a type that is not ' +
+    'allowed is a 422 naming the field; the scan checks the real content. Only while the chat is ' +
+    'queued or active (409 otherwise). Send the returned attachment_id in a message.',
+  access: { kind: 'visitor_token', capability: 'ticket.comment.public' },
+  params: chatSessionParams,
+  headers: unsafeHeaders,
+  body: CreateUploadRequest,
+  responses: { 201: { description: 'The upload slot', schema: UploadResponse } },
+  errors: [409, 422],
+});
+
+export const downloadChatAttachment = defineOperation({
+  operationId: 'downloadChatAttachment',
+  method: 'GET',
+  path: '/chat/sessions/{id}/attachments/{attachment_id}/download',
+  tag: 'Chat',
+  summary: 'Get a download link for a file in a chat (widget)',
+  description:
+    'The visitor twin of GET /attachments/{id}/download (CHT-06). Only a clean file on a ' +
+    'public message of this chat; a file of another chat or workspace, or on an internal note, ' +
+    'is a 404. A file that is still scanning is a 409.',
+  access: { kind: 'visitor_token', capability: 'ticket.read' },
+  params: chatAttachmentParams,
+  responses: {
+    200: { description: 'A link valid for 5 minutes', schema: AttachmentDownloadResponse },
+  },
+  errors: [409],
 });
 
 export const transferChatSession = defineOperation({
@@ -284,6 +364,8 @@ export const chatOperations = [
   startChatSession,
   listChatMessages,
   sendChatMessage,
+  createChatUpload,
+  downloadChatAttachment,
   transferChatSession,
   endChatSession,
   setAgentPresence,

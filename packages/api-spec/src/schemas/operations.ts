@@ -25,6 +25,8 @@ import { suspendedEmailOperations } from './suspended-emails.schema.ts';
 import { tenantOperations } from './tenant.schema.ts';
 import { ticketEventOperations } from './ticket-events.schema.ts';
 import { viewOperations } from './views.schema.ts';
+import { webFormOperations } from './web-form.schema.ts';
+import { widgetOperations } from './widget.schema.ts';
 import { ticketFieldOperations } from './ticket-fields.schema.ts';
 import { ticketOperations } from './tickets.schema.ts';
 import { triggerOperations } from './triggers.schema.ts';
@@ -51,7 +53,9 @@ export const operations = [
   ...triggerOperations,
   ...automationOperations,
   ...slaOperations,
+  ...widgetOperations,
   ...chatOperations,
+  ...webFormOperations,
   ...helpCenterOperations,
   ...helpCenterArticleOperations,
   ...aiOperations,

@@ -16,6 +16,7 @@ export const SideloadedUser = named(
     id: Uuid,
     name: z.string(),
     role: UserRole,
+    active: z.boolean().describe('False once deactivated: show "Assignee deactivated" (IAM-07)'),
   }),
   'A user referenced by the returned records, side-loaded once.',
 );

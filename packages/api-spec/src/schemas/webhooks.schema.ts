@@ -27,6 +27,13 @@ const WebhookUrl = z
 /** The event types a webhook subscribes to. `chat.message_created` is not offered (ADR 0008). */
 const WebhookEvents = z.array(WebhookEventType).min(1).max(30);
 
+/**
+ * Header names the delivery job sets itself or that change how HTTP carries the request. A
+ * tenant cannot replace the signature or the event ID, or smuggle a second request (SEC-07).
+ */
+const RESERVED_WEBHOOK_HEADER =
+  /^(host|content-length|content-type|transfer-encoding|connection|keep-alive|upgrade|te|trailer|expect|user-agent|proxy-.*|x-helpdesk-.*)$/i;
+
 /** One extra header sent with every delivery, for example an API key of the receiver. */
 export const WebhookHeader = named(
   'WebhookHeader',
@@ -35,7 +42,10 @@ export const WebhookHeader = named(
       .string()
       .min(1)
       .max(100)
-      .regex(/^[A-Za-z0-9-]+$/),
+      .regex(/^[A-Za-z0-9-]+$/)
+      .refine((name) => !RESERVED_WEBHOOK_HEADER.test(name), {
+        message: 'This header is set by the sender and cannot be replaced',
+      }),
     value: z.string().min(1).max(1000),
   }),
   'An extra HTTP header sent with each delivery.',

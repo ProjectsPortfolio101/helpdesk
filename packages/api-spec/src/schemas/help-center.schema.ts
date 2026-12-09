@@ -1,11 +1,17 @@
 // Help centre structure: categories, sections, search and article feedback (PRD section 15,
 // KB-01, KB-05, KB-07). ARCH-02a, ADR 0008. Fields follow `kb_category` and `kb_section` (PRD
 // section 14). Articles are in help-center-articles.schema.ts.
-// Reads and search are public (named public list, protection `rate_limit`): no session is needed,
-// but a session, when sent, widens what the caller sees (a signed-in end user also sees
-// `signed_in` sections, an agent also sees `agents` sections, KB-01). Everything the caller may not
-// see is a 404, never a 403, so a hidden section cannot be told apart from a missing one. Changing
-// the structure needs `kb.manage_structure` (admins), not just `kb.edit` (KB-01).
+// Reads and search are public (named public list, protection `rate_limit`) with
+// `session: 'optional'`: no session is needed, but a valid session, when sent, widens what the
+// caller sees (a signed-in end user also sees `signed_in` sections, an agent also sees `agents`
+// sections, KB-01). An expired or unknown session cookie counts as no session, never as a 401.
+// What a caller may not see, by ID (KB-01 "Section visibility"):
+// - `agents` content is a 404 for everyone else, never a 403, so it cannot be told apart from a
+//   missing page;
+// - `signed_in` content is a 401 for a caller with no session, so the page can ask them to sign
+//   in. This tells a stranger that the page exists; the PRD asks for exactly that.
+// Lists and search simply leave hidden content out. Changing the structure needs
+// `kb.manage_structure` (admins), not just `kb.edit` (KB-01).
 import { z } from 'zod';
 import { listQuery, listResponse, Timestamp, unsafeHeaders, Uuid } from './conventions.ts';
 import { defineOperation } from './operation.ts';
@@ -190,7 +196,7 @@ export const listHelpCenterCategories = defineOperation({
   tag: 'Help centre',
   summary: 'List help centre categories',
   description: 'Only categories the caller may see, in position order. No session is needed.',
-  access: { kind: 'public' },
+  access: { kind: 'public', session: 'optional' },
   query: listQuery(null),
   responses: { 200: { description: 'A page of categories', schema: CategoryListResponse } },
 });
@@ -214,10 +220,13 @@ export const getHelpCenterCategory = defineOperation({
   path: '/help_center/categories/{id}',
   tag: 'Help centre',
   summary: 'Get a category',
-  description: 'A category the caller may not see is a 404. No session is needed.',
-  access: { kind: 'public' },
+  description:
+    'An agents-only category is a 404 for anyone else; a signed-in-only one is a 401 without a ' +
+    'session. No session is needed for a public one.',
+  access: { kind: 'public', session: 'optional' },
   params: categoryParams,
   responses: { 200: { description: 'The category', schema: CategoryResponse } },
+  errors: [401],
 });
 
 export const updateHelpCenterCategory = defineOperation({
@@ -254,7 +263,7 @@ export const listHelpCenterSections = defineOperation({
   tag: 'Help centre',
   summary: 'List help centre sections',
   description: 'Only sections the caller may see. No session is needed.',
-  access: { kind: 'public' },
+  access: { kind: 'public', session: 'optional' },
   query: listQuery(null, { category_id: Uuid.optional() }),
   responses: { 200: { description: 'A page of sections', schema: SectionListResponse } },
 });
@@ -279,10 +288,13 @@ export const getHelpCenterSection = defineOperation({
   path: '/help_center/sections/{id}',
   tag: 'Help centre',
   summary: 'Get a section',
-  description: 'A section the caller may not see is a 404. No session is needed.',
-  access: { kind: 'public' },
+  description:
+    'An agents-only section is a 404 for anyone else; a signed-in-only one is a 401 without a ' +
+    'session. No session is needed for a public one.',
+  access: { kind: 'public', session: 'optional' },
   params: sectionParams,
   responses: { 200: { description: 'The section', schema: SectionResponse } },
+  errors: [401],
 });
 
 export const updateHelpCenterSection = defineOperation({
@@ -323,7 +335,7 @@ export const searchHelpCenter = defineOperation({
     'Published articles the caller may read, in one language, best match first. The query is 1 ' +
     'to 200 characters. The workspace comes from the host, never from the request (KB-05). A ' +
     'search with no hit is recorded for the admin report.',
-  access: { kind: 'public' },
+  access: { kind: 'public', session: 'optional' },
   query: listQuery(null, {
     query: z.string().trim().min(1).max(200).describe('Search words'),
     locale: Locale.optional().describe('Search this language; the workspace default if left out'),
@@ -339,12 +351,14 @@ export const sendArticleFeedback = defineOperation({
   summary: 'Say whether an article helped',
   description:
     'One vote per article per visitor cookie per UTC day; a later vote replaces the earlier one ' +
-    '(KB-07). No session is needed.',
-  access: { kind: 'public' },
+    '(KB-07). No session is needed for a public article; the same 404 and 401 rules as reading ' +
+    'it. When a session cookie is sent, the CSRF header is required like on any unsafe request.',
+  access: { kind: 'public', session: 'optional' },
   params: articleParams,
   headers: unsafeHeaders,
   body: ArticleFeedbackRequest,
   responses: { 204: { description: 'The vote is recorded' } },
+  errors: [401],
 });
 
 /** Every Help centre structure and search operation, in the order of PRD section 15. */
