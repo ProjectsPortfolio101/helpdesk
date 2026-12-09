@@ -172,6 +172,13 @@ export type CreateTicketRequest = {
   custom_fields?: Array<TicketCustomFieldInput>;
 };
 
+export type CreateTriggerRequest = {
+  title: string;
+  active?: boolean;
+  conditions: ConditionSet;
+  actions: Array<Action>;
+};
+
 export type CreateUploadRequest = {
   filename: string;
   /** Declared MIME type, checked by magic bytes later */
@@ -401,6 +408,11 @@ export type ProblemFieldError = {
   message: string;
 };
 
+export type ReorderTriggersRequest = {
+  /** Every trigger ID once, first to run first; positions become 0, 1, 2 and so on */
+  trigger_ids: Array<string>;
+};
+
 export type SearchResponse = {
   results: Array<SearchResult>;
   meta: PageMeta;
@@ -601,6 +613,28 @@ export type TicketSearchResult = {
   status: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 };
 
+export type Trigger = {
+  id: string;
+  title: string;
+  active: boolean;
+  /** Lower runs first */
+  position: number;
+  conditions: ConditionSet;
+  actions: Array<Action>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TriggerListResponse = {
+  triggers: Array<Trigger>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type TriggerResponse = {
+  trigger: Trigger;
+};
+
 export type UpdateGroupRequest = {
   name: string;
 };
@@ -641,6 +675,13 @@ export type UpdateTicketRequest = {
   due_at?: string | null;
   custom_fields?: Array<TicketCustomFieldInput>;
   comment?: CommentInput;
+};
+
+export type UpdateTriggerRequest = {
+  title?: string;
+  active?: boolean;
+  conditions?: ConditionSet;
+  actions?: Array<Action>;
 };
 
 export type UpdateUserRequest = {
@@ -802,6 +843,7 @@ export type OperationId =
   | 'createTicket'
   | 'createTicketComment'
   | 'createTicketField'
+  | 'createTrigger'
   | 'createUpload'
   | 'createUser'
   | 'createView'
@@ -811,6 +853,7 @@ export type OperationId =
   | 'deleteGroupMembership'
   | 'deleteMacro'
   | 'deleteOrganization'
+  | 'deleteTrigger'
   | 'deleteView'
   | 'downloadAttachment'
   | 'eraseUser'
@@ -835,11 +878,13 @@ export type OperationId =
   | 'listTicketEvents'
   | 'listTicketFields'
   | 'listTickets'
+  | 'listTriggers'
   | 'listUsers'
   | 'listViewTickets'
   | 'listViews'
   | 'markTicketDuplicate'
   | 'previewView'
+  | 'reorderTriggers'
   | 'requestPasswordReset'
   | 'restoreTicketField'
   | 'revokeSession'
@@ -853,6 +898,7 @@ export type OperationId =
   | 'updateOrganization'
   | 'updateTicket'
   | 'updateTicketField'
+  | 'updateTrigger'
   | 'updateUser'
   | 'updateView'
   | 'verifySignInTwoFactor';
@@ -967,6 +1013,14 @@ export interface OperationInputs {
     };
     body: CreateTicketFieldRequest;
   };
+  /** Create a trigger */
+  createTrigger: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateTriggerRequest;
+  };
   /** Start a file upload */
   createUpload: {
     headers?: {
@@ -1046,6 +1100,16 @@ export interface OperationInputs {
   };
   /** Delete an organisation */
   deleteOrganization: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Delete a trigger */
+  deleteTrigger: {
     params: {
       id: string | number;
     };
@@ -1267,6 +1331,15 @@ export interface OperationInputs {
       sort?: 'created_at' | '-created_at' | 'updated_at' | '-updated_at';
     };
   };
+  /** List triggers */
+  listTriggers: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
   /** List users */
   listUsers: {
     query?: {
@@ -1324,6 +1397,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PreviewViewRequest;
+  };
+  /** Set the order triggers run in */
+  reorderTriggers: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: ReorderTriggersRequest;
   };
   /** Ask for a password reset email */
   requestPasswordReset: {
@@ -1457,6 +1538,17 @@ export interface OperationInputs {
     };
     body: UpdateTicketFieldRequest;
   };
+  /** Update a trigger */
+  updateTrigger: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateTriggerRequest;
+  };
   /** Update a user */
   updateUser: {
     params: {
@@ -1504,6 +1596,7 @@ export interface OperationOutputs {
   createTicket: TicketResponse;
   createTicketComment: CommentResponse;
   createTicketField: TicketFieldResponse;
+  createTrigger: TriggerResponse;
   createUpload: UploadResponse;
   createUser: UserResponse;
   createView: ViewResponse;
@@ -1513,6 +1606,7 @@ export interface OperationOutputs {
   deleteGroupMembership: undefined;
   deleteMacro: undefined;
   deleteOrganization: undefined;
+  deleteTrigger: undefined;
   deleteView: undefined;
   downloadAttachment: AttachmentDownloadResponse;
   eraseUser: undefined;
@@ -1537,11 +1631,13 @@ export interface OperationOutputs {
   listTicketEvents: TicketEventListResponse;
   listTicketFields: TicketFieldListResponse;
   listTickets: TicketListResponse;
+  listTriggers: TriggerListResponse;
   listUsers: UserListResponse;
   listViewTickets: TicketListResponse;
   listViews: ViewListResponse;
   markTicketDuplicate: TicketResponse;
   previewView: PreviewViewResponse;
+  reorderTriggers: undefined;
   requestPasswordReset: undefined;
   restoreTicketField: TicketFieldResponse;
   revokeSession: undefined;
@@ -1555,6 +1651,7 @@ export interface OperationOutputs {
   updateOrganization: OrganizationResponse;
   updateTicket: TicketResponse;
   updateTicketField: TicketFieldResponse;
+  updateTrigger: TriggerResponse;
   updateUser: UserResponse;
   updateView: ViewResponse;
   verifySignInTwoFactor: SessionResponse;
@@ -1585,6 +1682,7 @@ export const OPERATIONS = {
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
   createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
   createTicketField: { method: 'POST', path: '/ticket_fields', base: 'api', csrf: true },
+  createTrigger: { method: 'POST', path: '/triggers', base: 'api', csrf: true },
   createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
   createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
   createView: { method: 'POST', path: '/views', base: 'api', csrf: true },
@@ -1599,6 +1697,7 @@ export const OPERATIONS = {
   },
   deleteMacro: { method: 'DELETE', path: '/macros/{id}', base: 'api', csrf: true },
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
+  deleteTrigger: { method: 'DELETE', path: '/triggers/{id}', base: 'api', csrf: true },
   deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true },
   downloadAttachment: {
     method: 'GET',
@@ -1633,6 +1732,7 @@ export const OPERATIONS = {
   listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
   listTicketFields: { method: 'GET', path: '/ticket_fields', base: 'api', csrf: false },
   listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false },
+  listTriggers: { method: 'GET', path: '/triggers', base: 'api', csrf: false },
   listUsers: { method: 'GET', path: '/users', base: 'api', csrf: false },
   listViewTickets: { method: 'GET', path: '/views/{id}/tickets', base: 'api', csrf: false },
   listViews: { method: 'GET', path: '/views', base: 'api', csrf: false },
@@ -1643,6 +1743,7 @@ export const OPERATIONS = {
     csrf: true,
   },
   previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
+  reorderTriggers: { method: 'PUT', path: '/triggers/reorder', base: 'api', csrf: true },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
   restoreTicketField: {
     method: 'POST',
@@ -1661,6 +1762,7 @@ export const OPERATIONS = {
   updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateTicketField: { method: 'PATCH', path: '/ticket_fields/{id}', base: 'api', csrf: true },
+  updateTrigger: { method: 'PATCH', path: '/triggers/{id}', base: 'api', csrf: true },
   updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
   updateView: { method: 'PATCH', path: '/views/{id}', base: 'api', csrf: true },
   verifySignInTwoFactor: {

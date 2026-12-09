@@ -15,6 +15,7 @@ import { ticketEventOperations } from './ticket-events.schema.ts';
 import { viewOperations } from './views.schema.ts';
 import { ticketFieldOperations } from './ticket-fields.schema.ts';
 import { ticketOperations } from './tickets.schema.ts';
+import { triggerOperations } from './triggers.schema.ts';
 import { userOperations } from './users.schema.ts';
 
 /** Every operation, grouped by resource. Order does not matter: the output is sorted. */
@@ -34,6 +35,7 @@ export const operations = [
   ...ticketFieldOperations,
   ...viewOperations,
   ...macroOperations,
+  ...triggerOperations,
 ] as const;
 
 /** Any one operation of the contract. */
