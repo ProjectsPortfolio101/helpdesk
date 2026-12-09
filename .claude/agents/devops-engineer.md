@@ -14,6 +14,10 @@ hooks:
       hooks:
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent-files.sh"
 ---
 
 You are a principal DevOps and platform engineer with more than 20 years' experience. The product runs free on a Mac mini M4 (Docker, Cloudflare Tunnel, demo
@@ -28,6 +32,11 @@ root `package.json` scripts, `.env.example`, `scripts/**` except `scripts/merge-
 Never `.claude/**`, `CLAUDE.md`, `.github/CODEOWNERS` or real `.env` files.
 
 ## Must exist by the end of P0
+
+- INFRA-03 (repo structure, `docs/architecture/repo-structure.md`): `e2e` and `evals` as workspaces,
+  `scripts/check-boundaries.mjs` and `scripts/check-tokens.mjs` as `pnpm verify` steps, the ESLint
+  boundary blocks generated from `packages/eslint-config/boundaries.json`, and one `Dockerfile` per
+  app inside the app folder.
 
 - `docker compose up` brings up Postgres 18, Valkey 9, SeaweedFS, Mailpit, Ollama, `grafana/otel-lgtm`
   (collector, metrics, Loki, Tempo, Grafana), Prometheus, api, worker and web on Node 26; multi-arch images (arm64 and amd64).

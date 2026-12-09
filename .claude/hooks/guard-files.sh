@@ -33,7 +33,7 @@ esac
 
 if [ "$tool" != "Read" ]; then
   case "$rel" in
-    */.claude/*|*/CLAUDE.md|*/.github/CODEOWNERS|*/scripts/merge-gate.sh|*/docs/gates/*-SIGNED.md)
+    */.claude/*|*/.github/CODEOWNERS|*/scripts/merge-gate.sh|*/docs/gates/*-SIGNED.md)
       echo "BLOCKED by guard-files: $path is a guardrail file. Only Mohsin edits it." >&2
       exit 2;;
   esac
