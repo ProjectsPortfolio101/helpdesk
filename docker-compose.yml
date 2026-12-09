@@ -147,13 +147,13 @@ services:
     mem_limit: 2560m
     restart: unless-stopped
 
-  # Nightly encrypted pg_dump (SEC-09). Plain Alpine; the entrypoint installs postgresql18-client (pg_dump
-  # 18, matching the server) and `age` when the container is created, so it needs network then. Runs
-  # infra/backup/backup-run.sh at 02:00 in BACKUP_TZ. Only the PUBLIC key is here; the private key never
+  # Nightly encrypted pg_dump (SEC-09). Built once from infra/backup/Dockerfile (pg_dump 18 matching the
+  # server, and `age`), so the first `docker compose up` needs the network to build and later starts do not. Runs
+  # backup-run.sh at 02:00 in BACKUP_TZ. Only the PUBLIC key is here; the private key never
   # lives in this container except for the few seconds of a restore (scripts/restore.sh).
   backup:
-    image: alpine:3.23.3@sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659
-    entrypoint: ['sh', '/opt/backup/entrypoint.sh']
+    build: infra/backup
+    image: helpdesk/backup:local
     depends_on:
       postgres:
         condition: service_healthy
@@ -167,7 +167,6 @@ services:
       TZ: ${BACKUP_TZ:-Europe/London}
     volumes:
       - ${BACKUP_DIR:-./.backups}:/backups
-      - ./infra/backup:/opt/backup:ro
     healthcheck:
       test: ['CMD-SHELL', 'age --version >/dev/null && pidof crond >/dev/null && pg_isready -q']
       interval: 10s
