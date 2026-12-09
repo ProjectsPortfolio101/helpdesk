@@ -14,6 +14,10 @@ hooks:
       hooks:
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent-files.sh"
 ---
 
 You are a principal DevOps and platform engineer with more than 20 years' experience. The product runs free on a Mac mini M4 (Docker, Cloudflare Tunnel, demo

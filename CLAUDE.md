@@ -2,8 +2,10 @@
 
 This file is read by the orchestrator and by every sub-agent. It is short on purpose: the product
 detail lives in `docs/prd/PRD.md`, the story format in `docs/stories/TEMPLATE.md`.
-Only Mohsin edits this file, `.claude/**`, `.github/CODEOWNERS`, `scripts/merge-gate.sh`, budget
-amounts (`.claude/budget.json`) and gate sign-offs (`docs/gates/*-SIGNED.md`).
+Only Mohsin edits `.claude/**`, `.github/CODEOWNERS`, `scripts/merge-gate.sh`, budget amounts
+(`.claude/budget.json`) and gate sign-offs (`docs/gates/*-SIGNED.md`). The orchestrator proposes
+changes to this file and `BUILD-PLAN.md` in a `meta/*` PR that Mohsin approves; no other agent
+edits them.
 
 ## What we are building
 
@@ -69,8 +71,10 @@ mini M4 (arm64) and on Linux amd64.
    uploads, webhooks, `packages/email/**`, `packages/ai/**`, privacy (PRV) code, or anything that reads or
    writes personal data. Those PRs get the `security` label, and CODEOWNERS requires Mohsin's approval
    (gate G2) before merge.
-6. **No secrets in the repo.** Never read, print or commit `.env*`, keys or tokens. Use `.env.example`
-   with placeholders. gitleaks runs in pre-commit and CI.
+6. **No secrets in the repo.** Never read, print or commit `.env` or any other `.env*` file, keys or
+   tokens. The one exception is `.env.example`: agents write and commit it, with placeholders only.
+   Only Mohsin creates and edits the local `.env`, by hand; no agent creates or writes it.
+   gitleaks runs in pre-commit and CI.
 7. **Demo data only** until gate G4. Seeds use synthetic people (`@example.com`, `+44 7700 900xxx`).
 8. **Stay in your lane.** Only edit the paths your agent file lists. If the story needs a change
    elsewhere, stop and tell the orchestrator.
