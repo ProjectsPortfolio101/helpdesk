@@ -129,3 +129,98 @@ describe('@ARCH-01a Missing tenant context fails closed', () => {
     });
   });
 });
+
+// ADR 0004 key: tenants/<tenant_id>/<kind>/<row_id>, both ids lower-case UUIDs, kind fixed per table.
+const KEY_TABLES = [
+  {
+    name: 'attachment',
+    column: 'storage_key',
+    kind: 'attachments',
+    insert: (key: string, id: string) => ({
+      sql: `INSERT INTO attachment (tenant_id, id, filename, content_type, size, storage_key)
+            VALUES (current_setting('app.tenant_id')::uuid, $1, 'a.txt', 'text/plain', 1, $2)`,
+      params: [id, key],
+    }),
+  },
+  {
+    name: 'suspended_email',
+    column: 'raw_storage_key',
+    kind: 'inbound-email',
+    insert: (key: string, id: string) => ({
+      sql: `INSERT INTO suspended_email (tenant_id, id, from_address, reason, raw_storage_key)
+            VALUES (current_setting('app.tenant_id')::uuid, $1, 'a@example.com', 'test', $2)`,
+      params: [id, key],
+    }),
+  },
+] as const;
+
+describe('@ARCH-01a Storage keys follow the ADR 0004 format', () => {
+  const rowId = '0197a2b4-7c3e-7d11-9a55-3f2b1c0d9e88';
+  const otherId = '0197a2b4-7c3e-7d11-9a55-3f2b1c0d9e99';
+
+  describe.each(KEY_TABLES)('$name', (t) => {
+    const badKeys: [string, (a: string, b: string) => string][] = [
+      ['a path-traversal key into tenant B', (a, b) => `tenants/${a}/../${b}/${t.kind}/${otherId}`],
+      ['a key with an empty path segment', (a) => `tenants/${a}//x`],
+      ['a key with an unknown kind', (a) => `tenants/${a}/avatars/${otherId}`],
+      ['a key with an extra trailing segment', (a) => `tenants/${a}/${t.kind}/${otherId}/x`],
+      ['a key whose row id is not a UUID', (a) => `tenants/${a}/${t.kind}/not-a-uuid`],
+      [
+        'a key whose row id is upper case',
+        (a) => `tenants/${a}/${t.kind}/${otherId.toUpperCase()}`,
+      ],
+    ];
+
+    test.each(badKeys)('@ARCH-01a rejects %s', async (_label, build) => {
+      await asRole(url, ROLES.api, tenantA, async (c) => {
+        const { sql, params } = t.insert(build(tenantA, tenantB), otherId);
+        await expect(c.query(sql, params)).rejects.toThrow(/violates check constraint/);
+      });
+    });
+
+    test('@ARCH-01a accepts a key in the exact ADR 0004 format', async () => {
+      await asRole(url, ROLES.api, tenantA, async (c) => {
+        const { sql, params } = t.insert(`tenants/${tenantA}/${t.kind}/${rowId}`, rowId);
+        const res = await c.query(sql, params);
+        expect(res.rowCount).toBe(1);
+      });
+    });
+  });
+});
+
+describe('@ARCH-01a Cross-tenant leak test proves isolation: write side', () => {
+  describe.each(roleNames)('as the %s role', (_label, getRole) => {
+    // Generic by design: copy one of tenant B's own rows, re-labelled as tenant A. The database
+    // checks row-level security before constraints, so the refusal must be the policy, not a key clash.
+    test('@ARCH-01a tenant B cannot insert a row labelled tenant A into any tenant-owned table', async () => {
+      for (const name of TENANT_TABLES) {
+        await asRole(url, getRole(), tenantB, async (c) => {
+          const t = table(c, name);
+          const attempt = c.query(
+            `INSERT INTO ${t}
+               SELECT (jsonb_populate_record(null::${t}, to_jsonb(r) || jsonb_build_object('tenant_id', $1::text))).*
+                 FROM ${t} r WHERE r.tenant_id = $2 LIMIT 1`,
+            [tenantA, tenantB],
+          );
+          await expect(attempt, `${name}: insert for tenant A was not refused`).rejects.toThrow(
+            /row-level security/,
+          );
+        });
+      }
+    });
+
+    test('@ARCH-01a tenant B cannot move its own row to tenant A by updating tenant_id', async () => {
+      for (const name of TENANT_TABLES) {
+        await asRole(url, getRole(), tenantB, async (c) => {
+          const attempt = c.query(
+            `UPDATE ${table(c, name)} SET tenant_id = $1 WHERE tenant_id = $2`,
+            [tenantA, tenantB],
+          );
+          await expect(attempt, `${name}: tenant_id change was not refused`).rejects.toThrow(
+            /row-level security/,
+          );
+        });
+      }
+    });
+  });
+});

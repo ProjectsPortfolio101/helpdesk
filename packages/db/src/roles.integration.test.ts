@@ -1,5 +1,6 @@
 // ARCH-01a scenario "The application role cannot bypass RLS": reads the catalog for the API and worker roles.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { closeDatabase, connectDatabase } from '@helpdesk/db/client';
 import { migrate } from '@helpdesk/db/migrate';
 import { ROLES } from '@helpdesk/db/roles';
 import { startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
@@ -64,5 +65,101 @@ describe('@ARCH-01a The application role cannot bypass RLS', () => {
         }
       });
     });
+  });
+});
+
+describe('@ARCH-01a The application role cannot bypass RLS: role membership', () => {
+  const appRoles = [
+    ['api', () => ROLES.api],
+    ['worker', () => ROLES.worker],
+  ] as const;
+
+  /** Membership rows where `role` is the member (any granted role, whatever its attributes). */
+  async function grantsTo(connectionString: string, role: string): Promise<string[]> {
+    return withClient(connectionString, async (c) => {
+      const { rows } = await c.query<{ granted: string }>(
+        `SELECT g.rolname AS granted
+           FROM pg_auth_members m
+           JOIN pg_roles g ON g.oid = m.roleid
+           JOIN pg_roles r ON r.oid = m.member
+          WHERE r.rolname = $1`,
+        [role],
+      );
+      return rows.map((r) => r.granted);
+    });
+  }
+
+  describe.each(appRoles)('the %s role', (_label, getRole) => {
+    test('@ARCH-01a is a member of no role after migrate()', async () => {
+      expect(await grantsTo(url, getRole())).toEqual([]);
+    });
+  });
+
+  test('@ARCH-01a migrate() removes a pre-existing membership of a BYPASSRLS role', async () => {
+    const bypass = 'arch01a_bypass_pre';
+    const fresh = await pgc.createDatabase();
+    await withClient(fresh, async (c) => {
+      await c.query(`DROP ROLE IF EXISTS ${bypass}`);
+      await c.query(`CREATE ROLE ${bypass} NOLOGIN BYPASSRLS`);
+      // The app roles may already exist cluster-wide from beforeAll; create only when missing.
+      for (const role of [ROLES.api, ROLES.worker]) {
+        await c.query(
+          `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE ${role} LOGIN; END IF; END $$`,
+        );
+        await c.query(`GRANT ${bypass} TO ${role}`);
+      }
+    });
+    try {
+      // Guard: the setup really created the dangerous state.
+      expect(await grantsTo(fresh, ROLES.api)).toContain(bypass);
+      await migrate(fresh);
+      for (const role of [ROLES.api, ROLES.worker]) {
+        expect(await grantsTo(fresh, role), `${role} is still a member after migrate()`).toEqual(
+          [],
+        );
+      }
+    } finally {
+      await withClient(fresh, async (c) => {
+        for (const role of [ROLES.api, ROLES.worker]) {
+          await c.query(`REVOKE ${bypass} FROM ${role}`);
+        }
+        await c.query(`DROP ROLE ${bypass}`);
+      });
+    }
+  });
+
+  describe('connectDatabase() refuses a role that can reach a privileged role', () => {
+    const password = 'arch01a-test-only';
+    const cases = [
+      ['a member of a BYPASSRLS role', 'arch01a_m_bypass', 'arch01a_g_bypass', 'NOLOGIN BYPASSRLS'],
+      ['a member of a superuser role', 'arch01a_m_super', 'arch01a_g_super', 'NOLOGIN SUPERUSER'],
+    ] as const;
+
+    test.each(cases)(
+      '@ARCH-01a refuses to connect as %s that owns no table',
+      async (_label, member, granted, attrs) => {
+        await withClient(url, async (c) => {
+          await c.query(`CREATE ROLE ${granted} ${attrs}`);
+          await c.query(
+            `CREATE ROLE ${member} LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS`,
+          );
+          await c.query(`GRANT ${granted} TO ${member}`);
+        });
+        try {
+          const memberUrl = new URL(url);
+          memberUrl.username = member;
+          memberUrl.password = password;
+          await expect(connectDatabase({ connectionString: memberUrl.toString() })).rejects.toThrow(
+            /Refusing to connect/,
+          );
+        } finally {
+          await closeDatabase();
+          await withClient(url, async (c) => {
+            await c.query(`DROP ROLE ${member}`);
+            await c.query(`DROP ROLE ${granted}`);
+          });
+        }
+      },
+    );
   });
 });
