@@ -59,6 +59,8 @@ export const TENANT_TABLES: readonly string[] = [
   // ai
   'ai_call_log',
   'intent',
+  // audit
+  'audit_event', // append-only (ADR 0007)
 ];
 
 /**

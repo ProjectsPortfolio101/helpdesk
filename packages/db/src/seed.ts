@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { ROLES } from './roles.ts';
 import { aiCallLogs, intents } from './schema/ai.ts';
+import { auditEvents } from './schema/audit.ts';
 import { chatSessions } from './schema/chat.ts';
 import { allowBlockRules, emailDomains, suspendedEmails } from './schema/email.ts';
 import {
@@ -296,6 +297,21 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
     .insert(aiCallLogs)
     .values({ ...t, ticketId, feature: 'draft', model: 'seed-model', templateVersion: 'v1' });
   await tx.insert(intents).values({ ...t, key: 'refund_request', title: 'Refund request' });
+
+  // One audit entry (ADR 0007): the owner created the webhook. Configuration only, never the
+  // secret; the address is from the RFC 5737 documentation range.
+  await tx.insert(auditEvents).values({
+    ...t,
+    area: 'settings',
+    action: 'webhook.created',
+    actorType: 'user',
+    actorId: ownerId,
+    targetType: 'webhook',
+    targetId: webhookId,
+    after: { url: 'https://hooks.example.com/helpdesk', events: ['ticket.created'], active: true },
+    ip: '192.0.2.10',
+    userAgent: 'Mozilla/5.0 (seed)',
+  });
 
   return tenantId;
 }
