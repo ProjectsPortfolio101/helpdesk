@@ -266,3 +266,28 @@ describe('@ARCH-01c The migration lint follows the spec: E-strings', () => {
     expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
   });
 });
+
+describe('@ARCH-01c The migration lint follows the spec: DISABLE needs ENABLE, and copies into new tables', () => {
+  test('@ARCH-01c reports ticket when FORCE follows DISABLE without ENABLE', () => {
+    const problems = lintMigrations(lintDir('disable-then-force'));
+    const match = problems.find(
+      (p: Problem) => p.file.endsWith('0015_disable-then-force.sql') && p.table === 'ticket',
+    );
+    expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
+    expect(match?.problem).toMatch(/enable|row level security/i);
+    expect(problems.every((p: Problem) => p.table === 'ticket')).toBe(true);
+  });
+
+  test('@ARCH-01c accepts DISABLE, ENABLE, FORCE in that order', () => {
+    expect(lintMigrations(lintDir('disable-enable-force-ok'))).toEqual([]);
+  });
+
+  test('@ARCH-01c reports ticket when its rows are copied into a table created in the same file', () => {
+    const problems = lintMigrations(lintDir('insert-into-new-table-copy'));
+    const match = problems.find(
+      (p: Problem) => p.file.endsWith('0015_copy-into-new.sql') && p.table === 'ticket',
+    );
+    expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
+    expect(match?.problem).toMatch(/copy|unprotected/i);
+  });
+});
