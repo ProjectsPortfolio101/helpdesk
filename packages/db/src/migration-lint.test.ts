@@ -67,7 +67,7 @@ describe('@ARCH-01c The migration lint refuses a change that skips the template'
     expect(lintMigrations(lintDir('exempt-dollar-quoted'))).toEqual([]);
   });
 
-  test('@ARCH-01c exempts migrations numbered 0001 to 0014', () => {
+  test('@ARCH-01c exempts the 14 existing migrations by name (0004_tickets here)', () => {
     expect(lintMigrations(lintDir('exempt-old-number'))).toEqual([]);
   });
 
@@ -151,5 +151,118 @@ describe('@ARCH-01c Migration lint spec: statements the first design missed', ()
     expect(match?.problem).toMatch(/row_security/i);
     // The first statement is the guard, so it is the later one that is reported.
     expect(problems.every((p: Problem) => p.table === '*')).toBe(true);
+  });
+});
+
+// Fix round 1 (code review PR #164 comment 7566058078, security review comment 7566139948).
+// Each test has its own fixture directory; every fixture starts with the guard unless the missing
+// guard is the point, so each fails for one reason only.
+describe('@ARCH-01c The migration lint follows the spec: tables after an unaliased table', () => {
+  test('@ARCH-01c DELETE ... USING reports the second table as well as the first', () => {
+    const problems = lintMigrations(lintDir('unaliased-using'));
+    const tables = problems.map((p: Problem) => p.table).sort();
+    expect(tables, JSON.stringify(problems)).toEqual(['ticket', 'ticket_event']);
+    expect(problems.every((p: Problem) => p.file.endsWith('0015_delete-using.sql'))).toBe(true);
+  });
+
+  test('@ARCH-01c UPDATE ... FROM a JOIN b, all unaliased, reports all three tables', () => {
+    const problems = lintMigrations(lintDir('unaliased-update-from-join'));
+    const tables = problems.map((p: Problem) => p.table).sort();
+    expect(tables, JSON.stringify(problems)).toEqual(['ticket', 'ticket_cc', 'ticket_event']);
+    expect(problems.every((p: Problem) => p.file.endsWith('0015_update-from-join.sql'))).toBe(true);
+  });
+});
+
+describe('@ARCH-01c The migration lint follows the spec: FORCE switches it must recognise', () => {
+  // [description, fixture directory, migration file]
+  const unforced = [
+    [
+      'NO FORCE combined with ADD COLUMN',
+      'no-force-with-add-column',
+      '0015_no-force-add-column.sql',
+    ],
+    ['NO FORCE with IF EXISTS', 'no-force-if-exists', '0015_no-force-if-exists.sql'],
+    ['DISABLE ROW LEVEL SECURITY', 'disable-rls', '0015_disable-rls.sql'],
+  ] as const;
+
+  test.each(unforced)(
+    '@ARCH-01c reports ticket when %s is left unforced at end of file',
+    (_what, directory, file) => {
+      const problems = lintMigrations(lintDir(directory));
+      const match = problems.find((p: Problem) => p.file.endsWith(file) && p.table === 'ticket');
+      expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
+      expect(match?.problem).toMatch(/force|row level security/i);
+      expect(problems.every((p: Problem) => p.table === 'ticket')).toBe(true);
+    },
+  );
+
+  test('@ARCH-01c accepts NO FORCE IF EXISTS, the statement, then FORCE IF EXISTS', () => {
+    expect(lintMigrations(lintDir('template-ok-if-exists'))).toEqual([]);
+  });
+});
+
+describe('@ARCH-01c The migration lint follows the spec: row_security through a function', () => {
+  test('@ARCH-01c reports set_config(row_security) after the guard with table *', () => {
+    const problems = lintMigrations(lintDir('set-config-row-security'));
+    const match = problems.find(
+      (p: Problem) => p.file.endsWith('0015_set-config.sql') && p.table === '*',
+    );
+    expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
+    expect(match?.problem).toMatch(/row_security/i);
+    expect(problems.every((p: Problem) => p.table === '*')).toBe(true);
+  });
+});
+
+describe('@ARCH-01c The migration lint follows the spec: a frozen exemption list, not a number', () => {
+  test.each([
+    ['0000_sneaky.sql', 'exempt-list-sneaky'],
+    ['0007_extra.sql', 'exempt-list-extra'],
+  ] as const)(
+    '@ARCH-01c %s is not one of the 14 existing migrations, so it must start with the guard',
+    (file, directory) => {
+      const problems = lintMigrations(lintDir(directory));
+      const match = problems.find((p: Problem) => p.file.endsWith(file) && p.table === '*');
+      expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
+      expect(match?.problem).toMatch(/guard|row_security/i);
+    },
+  );
+});
+
+describe('@ARCH-01c The migration lint follows the spec: copying tenant rows out of RLS', () => {
+  // The copy loses RLS, so it is reported even when the template surrounds it.
+  const copies = [
+    ['CREATE TABLE AS', 'create-table-as', '0015_copy-ticket.sql'],
+    [
+      'CREATE TABLE AS inside the template',
+      'create-table-as-with-template',
+      '0015_copy-ticket-template.sql',
+    ],
+    ['CREATE MATERIALIZED VIEW', 'create-materialized-view', '0015_ticket-mv.sql'],
+    [
+      'CREATE MATERIALIZED VIEW inside the template',
+      'create-materialized-view-with-template',
+      '0015_ticket-mv-template.sql',
+    ],
+  ] as const;
+
+  test.each(copies)('@ARCH-01c reports ticket for %s', (_what, directory, file) => {
+    const problems = lintMigrations(lintDir(directory));
+    const match = problems.find(
+      (p: Problem) =>
+        p.file.endsWith(file) &&
+        p.table === 'ticket' &&
+        /copy|unprotected|materiali[sz]ed|create table as/i.test(p.problem),
+    );
+    expect(match, `no copy problem for ticket: ${JSON.stringify(problems)}`).toBeDefined();
+  });
+});
+
+describe('@ARCH-01c The migration lint follows the spec: E-strings', () => {
+  test('@ARCH-01c an E-string with an escaped quote does not hide a later UPDATE', () => {
+    const problems = lintMigrations(lintDir('e-string'));
+    const match = problems.find(
+      (p: Problem) => p.file.endsWith('0015_e-string.sql') && p.table === 'ticket',
+    );
+    expect(match, `no problem reported: ${JSON.stringify(problems)}`).toBeDefined();
   });
 });
