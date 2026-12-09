@@ -5637,49 +5637,70 @@ Scenario: A visitor token works for one workspace only
 **As** Priya, the owner, **I want** a dashboard of volumes, response times and SLA results, **so that** I can see whether we're keeping up and where to act. Phase P6 · Size L (split RPT-01a daily aggregates, RPT-01b dashboard UI) · Depends on: TKT-02, SLA-01, CHT-05, KB-05 · Definitions: section 19
 
 ```gherkin
-@RPT-01 @ui
-Scenario: Dashboard content
-  When Priya opens the dashboard for the last 30 days
-  Then she sees tickets created, tickets solved (solved by automation shown separately), backlog by status and group, median and p90 first reply and full resolution time, SLA attainment per metric, chats started, median chat wait, KB views, deflections and failed searches
+@RPT-01a @worker
+Scenario: Daily figures are aggregated
+  Given 30 days of tickets, chats and KB activity
+  When the aggregation job runs
+  Then daily tables hold tickets created, tickets solved (solved by automation separately), backlog by status and group, median and p90 first reply and full resolution time, SLA attainment per metric, chats started, median chat wait, KB views, deflections and failed searches, each as section 19 defines it
 
-@RPT-01 @worker
-Scenario: Filters
-  When she filters by group Billing and channel email
-  Then every figure reflects only those tickets
-
-@RPT-01 @api
+@RPT-01a @worker
 Scenario: Timezone
-  Then days are counted in the workspace timezone
+  Given the workspace timezone is America/New_York and a ticket was created at 02:00 UTC on 3 March
+  When the aggregation job runs
+  Then the ticket counts on 2 March
 
-@RPT-01 @ui @perf
+@RPT-01a @worker @security
+Scenario: Figures never include another workspace
+  Given workspace B has 5,000 tickets
+  When the aggregation job runs for workspace A
+  Then no figure in workspace A's tables includes workspace B's tickets
+
+@RPT-01b @ui
+Scenario: Dashboard content
+  Given daily tables for the last 30 days
+  When Priya opens the dashboard for the last 30 days
+  Then she sees every figure listed in the aggregation scenario
+
+@RPT-01b @api
+Scenario: Filters
+  Given tickets in groups Billing and Sales on email and chat
+  When Priya filters by group Billing and channel email
+  Then every figure reflects only Billing email tickets
+
+@RPT-01b @ui @perf
 Scenario: Speed
-  Given 100,000 tickets
-  Then the dashboard loads in under 2 seconds from daily tables refreshed every 5 minutes
+  Given 100,000 tickets aggregated into daily tables
+  When Priya opens the dashboard for the last 90 days
+  Then it loads in under 2 seconds at p95
 
-@RPT-01 @ui @security
+@RPT-01b @api @security
 Scenario: Agents
-  When Aisha opens reporting
-  Then she sees her own figures and the figures of the groups she belongs to, as the permissions matrix says
-  And she cannot see another agent's individual row
+  Given Aisha is an agent in group Billing
+  When she opens reporting
+  Then she sees her own figures and Billing's figures, as the permissions matrix says, and no other agent's individual row
 
-@RPT-01 @ui
+@RPT-01b @ui
 Scenario: No data yet
   Given a workspace with no tickets
   When Priya opens the dashboard
-  Then each figure shows 0 or "No data yet" without errors
+  Then count figures show 0, time figures show "No data yet", and no error is shown
 
-@RPT-01 @ui @security
-Scenario: Figures never include another workspace
-  Given workspace B has 5,000 tickets
-  When Priya opens workspace A's dashboard
-  Then no figure includes workspace B's tickets
-
-@RPT-01 @ui @a11y
+@RPT-01b @ui @a11y
 Scenario: Charts are accessible
   Given Priya uses a screen reader
   When she opens the dashboard
-  Then every chart has a text or table alternative with the same figures
+  Then every chart has a table alternative with the same figures
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Split | RPT-01a daily aggregates (@RPT-01a); RPT-01b dashboard UI (@RPT-01b) |
+| Metric definitions | PRD section 19 |
+| Further section 19 metrics | 7 metrics section 19 defines are not listed here; whether they join RPT-01 waits on #110 question 3 |
+| Refresh | daily tables refreshed every 5 minutes |
+| Speed | 2 seconds at p95 with 100,000 tickets, 90-day range |
 
 #### RPT-02 Export tickets to a spreadsheet
 
@@ -5688,37 +5709,52 @@ Scenario: Charts are accessible
 ```gherkin
 @RPT-02 @worker
 Scenario: Export
-  When Marco exports the view "Open in Billing"
+  Given the view "Open in Billing" matches 40 tickets
+  When Marco exports it
   Then a CSV with all system and custom fields, without comment bodies, is generated in the background
   And Marco is emailed a link that expires after 24 hours
-
-@RPT-02 @ui
-Scenario: CSV injection
-  Given a subject starts with "="
-  Then the cell is escaped so spreadsheets do not run it as a formula
-
-@RPT-02 @api @security
-Scenario: Permission
-  When Aisha tries to export
-  Then she gets 403
-
-@RPT-02 @api
-Scenario: Export holds only my workspace's tickets
-  When Marco exports a view
-  Then the CSV contains only tickets from his workspace
-
-@RPT-02 @ui @security
-Scenario: Export link is for the requester only
-  Given Marco's export link
-  When another user opens it, or Marco opens it after 24 hours
-  Then the download is refused
 
 @RPT-02 @worker
 Scenario: Large export
   Given the view matches 100,000 tickets
   When Marco exports it
   Then the CSV contains all 100,000 rows and he is emailed when it is ready
+
+@RPT-02 @unit @security
+Scenario: CSV injection
+  Given a ticket subject starts with "="
+  When the CSV is generated
+  Then the cell is escaped so spreadsheets do not run it as a formula
+
+@RPT-02 @api @security
+Scenario: Permission
+  Given Aisha is signed in as an agent
+  When she tries to export a view
+  Then she receives 403
+
+@RPT-02 @worker @security
+Scenario: Export holds only my workspace's tickets
+  Given workspace B has tickets matching the same view conditions
+  When Marco exports a view in workspace A
+  Then the CSV contains only workspace A's tickets
+
+@RPT-02 @api @security
+Scenario Outline: Export link is for the requester only
+  Given Marco's export link
+  When <who> opens it <when>
+  Then the download is refused
+
+  Examples:
+    | who                     | when            |
+    | another admin, Priya    | within 24 hours |
+    | Marco                   | after 24 hours  |
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Link lifetime | 24 hours, requester only |
 
 ## 14. Data model
 
