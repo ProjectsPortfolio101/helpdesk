@@ -49,6 +49,23 @@ export type AiSummaryResponse = {
   summary: AiSummary;
 };
 
+export type AllowBlockRule = {
+  id: string;
+  kind: 'allow' | 'block';
+  pattern: string;
+  created_at: string;
+};
+
+export type AllowBlockRuleListResponse = {
+  allow_block_rules: Array<AllowBlockRule>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type AllowBlockRuleResponse = {
+  allow_block_rule: AllowBlockRule;
+};
+
 export type Article = {
   id: string;
   section_id: string;
@@ -334,6 +351,12 @@ export type Condition = {
 export type ConditionSet = {
   all: Array<Condition>;
   any?: Array<Condition>;
+};
+
+export type CreateAllowBlockRuleRequest = {
+  kind: 'allow' | 'block';
+  /** A domain or an email address */
+  pattern: string;
 };
 
 export type CreateArticleRequest = {
@@ -1466,6 +1489,7 @@ export type OperationId =
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
   | 'countViewTickets'
+  | 'createAllowBlockRule'
   | 'createAutomation'
   | 'createGroup'
   | 'createGroupMembership'
@@ -1484,6 +1508,7 @@ export type OperationId =
   | 'createWebhook'
   | 'createWorkspace'
   | 'deactivateUser'
+  | 'deleteAllowBlockRule'
   | 'deleteAutomation'
   | 'deleteGroup'
   | 'deleteGroupMembership'
@@ -1517,6 +1542,7 @@ export type OperationId =
   | 'getUser'
   | 'getView'
   | 'linkIdentity'
+  | 'listAllowBlockRules'
   | 'listArticleRevisions'
   | 'listAuditEvents'
   | 'listAutomations'
@@ -1632,6 +1658,14 @@ export interface OperationInputs {
     params: {
       id: string | number;
     };
+  };
+  /** Add an allow or block rule */
+  createAllowBlockRule: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateAllowBlockRuleRequest;
   };
   /** Create an automation */
   createAutomation: {
@@ -1775,6 +1809,16 @@ export interface OperationInputs {
   };
   /** Deactivate a user */
   deactivateUser: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Remove an allow or block rule */
+  deleteAllowBlockRule: {
     params: {
       id: string | number;
     };
@@ -2044,6 +2088,16 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: LinkIdentityRequest;
+  };
+  /** List allow and block rules */
+  listAllowBlockRules: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      kind?: 'allow' | 'block';
+    };
   };
   /** List the revisions of an article */
   listArticleRevisions: {
@@ -2775,6 +2829,7 @@ export interface OperationOutputs {
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
   countViewTickets: ViewCountResponse;
+  createAllowBlockRule: AllowBlockRuleResponse;
   createAutomation: AutomationResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
@@ -2793,6 +2848,7 @@ export interface OperationOutputs {
   createWebhook: CreateWebhookResponse;
   createWorkspace: WorkspaceResponse;
   deactivateUser: undefined;
+  deleteAllowBlockRule: undefined;
   deleteAutomation: undefined;
   deleteGroup: undefined;
   deleteGroupMembership: undefined;
@@ -2826,6 +2882,7 @@ export interface OperationOutputs {
   getUser: UserResponse;
   getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
+  listAllowBlockRules: AllowBlockRuleListResponse;
   listArticleRevisions: ArticleRevisionListResponse;
   listAuditEvents: AuditEventListResponse;
   listAutomations: AutomationListResponse;
@@ -2911,6 +2968,7 @@ export const OPERATIONS = {
     csrf: false,
   },
   countViewTickets: { method: 'GET', path: '/views/{id}/count', base: 'api', csrf: false },
+  createAllowBlockRule: { method: 'POST', path: '/allow_block_rules', base: 'api', csrf: true },
   createAutomation: { method: 'POST', path: '/automations', base: 'api', csrf: true },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
@@ -2944,6 +3002,12 @@ export const OPERATIONS = {
   createWebhook: { method: 'POST', path: '/webhooks', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
   deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
+  deleteAllowBlockRule: {
+    method: 'DELETE',
+    path: '/allow_block_rules/{id}',
+    base: 'api',
+    csrf: true,
+  },
   deleteAutomation: { method: 'DELETE', path: '/automations/{id}', base: 'api', csrf: true },
   deleteGroup: { method: 'DELETE', path: '/groups/{id}', base: 'api', csrf: true },
   deleteGroupMembership: {
@@ -3032,6 +3096,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  listAllowBlockRules: { method: 'GET', path: '/allow_block_rules', base: 'api', csrf: false },
   listArticleRevisions: {
     method: 'GET',
     path: '/help_center/articles/{id}/revisions',

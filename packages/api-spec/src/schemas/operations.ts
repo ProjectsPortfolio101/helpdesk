@@ -3,6 +3,7 @@
 // exist. backend-dev adds one line per new resource file (ADR 0008 section 9, step 5).
 import { automationOperations } from './automations.schema.ts';
 import { aiOperations } from './ai.schema.ts';
+import { allowBlockRuleOperations } from './allow-block-rules.schema.ts';
 import { attachmentOperations } from './attachments.schema.ts';
 import { auditEventOperations } from './audit-events.schema.ts';
 import { authOperations } from './auth.schema.ts';
@@ -54,6 +55,7 @@ export const operations = [
   ...webhookOperations,
   ...suspendedEmailOperations,
   ...auditEventOperations,
+  ...allowBlockRuleOperations,
 ] as const;
 
 /** Any one operation of the contract. */
