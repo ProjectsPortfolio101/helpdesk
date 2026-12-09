@@ -1,6 +1,7 @@
 // The list of every operation in the contract. ARCH-02a, ADR 0008 section 2.
 // The generator and `registerContract` read only this list: an operation not added here does not
 // exist. backend-dev adds one line per new resource file (ADR 0008 section 9, step 5).
+import { automationOperations } from './automations.schema.ts';
 import { attachmentOperations } from './attachments.schema.ts';
 import { authOperations } from './auth.schema.ts';
 import { commentOperations } from './comments.schema.ts';
@@ -36,6 +37,7 @@ export const operations = [
   ...viewOperations,
   ...macroOperations,
   ...triggerOperations,
+  ...automationOperations,
 ] as const;
 
 /** Any one operation of the contract. */

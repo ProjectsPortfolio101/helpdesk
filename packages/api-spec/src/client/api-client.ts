@@ -35,6 +35,36 @@ export type AttachmentDownloadResponse = {
   download: AttachmentDownload;
 };
 
+export type Automation = {
+  id: string;
+  title: string;
+  active: boolean;
+  position: number;
+  conditions: ConditionSet;
+  actions: Array<Action>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AutomationListResponse = {
+  automations: Array<Automation>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type AutomationPreview = {
+  count: number;
+  tickets: Array<Ticket>;
+};
+
+export type AutomationPreviewResponse = {
+  preview: AutomationPreview;
+};
+
+export type AutomationResponse = {
+  automation: Automation;
+};
+
 export type BulkUpdateTicketsRequest = {
   ids: Array<string>;
   changes: {
@@ -115,6 +145,13 @@ export type Condition = {
 export type ConditionSet = {
   all: Array<Condition>;
   any?: Array<Condition>;
+};
+
+export type CreateAutomationRequest = {
+  title: string;
+  active?: boolean;
+  conditions: ConditionSet;
+  actions: Array<Action>;
 };
 
 export type CreateGroupMembershipRequest = {
@@ -374,6 +411,10 @@ export type PasswordResetRequest = {
   email: string;
 };
 
+export type PreviewAutomationRequest = {
+  conditions: ConditionSet;
+};
+
 export type PreviewViewRequest = {
   conditions: ConditionSet;
   /** Columns to show, at most 10 */
@@ -406,6 +447,11 @@ export type ProblemFieldError = {
   code: string;
   /** English explanation for developers; never shown to end users */
   message: string;
+};
+
+export type ReorderAutomationsRequest = {
+  /** Every automation ID once; positions become 0, 1, 2 and so on */
+  automation_ids: Array<string>;
 };
 
 export type ReorderTriggersRequest = {
@@ -635,6 +681,13 @@ export type TriggerResponse = {
   trigger: Trigger;
 };
 
+export type UpdateAutomationRequest = {
+  title?: string;
+  active?: boolean;
+  conditions?: ConditionSet;
+  actions?: Array<Action>;
+};
+
 export type UpdateGroupRequest = {
   name: string;
 };
@@ -836,6 +889,7 @@ export type OperationId =
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
   | 'countViewTickets'
+  | 'createAutomation'
   | 'createGroup'
   | 'createGroupMembership'
   | 'createMacro'
@@ -849,6 +903,7 @@ export type OperationId =
   | 'createView'
   | 'createWorkspace'
   | 'deactivateUser'
+  | 'deleteAutomation'
   | 'deleteGroup'
   | 'deleteGroupMembership'
   | 'deleteMacro'
@@ -868,6 +923,7 @@ export type OperationId =
   | 'getUser'
   | 'getView'
   | 'linkIdentity'
+  | 'listAutomations'
   | 'listGroupMemberships'
   | 'listGroups'
   | 'listIdentities'
@@ -883,7 +939,9 @@ export type OperationId =
   | 'listViewTickets'
   | 'listViews'
   | 'markTicketDuplicate'
+  | 'previewAutomation'
   | 'previewView'
+  | 'reorderAutomations'
   | 'reorderTriggers'
   | 'requestPasswordReset'
   | 'restoreTicketField'
@@ -893,6 +951,7 @@ export type OperationId =
   | 'signOut'
   | 'signUp'
   | 'unlinkIdentity'
+  | 'updateAutomation'
   | 'updateGroup'
   | 'updateMacro'
   | 'updateOrganization'
@@ -952,6 +1011,14 @@ export interface OperationInputs {
     params: {
       id: string | number;
     };
+  };
+  /** Create an automation */
+  createAutomation: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateAutomationRequest;
   };
   /** Create a group */
   createGroup: {
@@ -1055,6 +1122,16 @@ export interface OperationInputs {
   };
   /** Deactivate a user */
   deactivateUser: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Delete an automation */
+  deleteAutomation: {
     params: {
       id: string | number;
     };
@@ -1217,6 +1294,15 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: LinkIdentityRequest;
+  };
+  /** List automations */
+  listAutomations: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
   };
   /** List group memberships */
   listGroupMemberships: {
@@ -1390,6 +1476,14 @@ export interface OperationInputs {
     };
     body: MarkTicketDuplicateRequest;
   };
+  /** Preview the tickets an automation would match */
+  previewAutomation: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: PreviewAutomationRequest;
+  };
   /** Preview a view before saving */
   previewView: {
     headers?: {
@@ -1397,6 +1491,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PreviewViewRequest;
+  };
+  /** Set the order of automations */
+  reorderAutomations: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: ReorderAutomationsRequest;
   };
   /** Set the order triggers run in */
   reorderTriggers: {
@@ -1479,6 +1581,17 @@ export interface OperationInputs {
       /** Client-chosen key; a retry with the same key and body returns the first result */
       'Idempotency-Key'?: string;
     };
+  };
+  /** Update an automation */
+  updateAutomation: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateAutomationRequest;
   };
   /** Rename a group */
   updateGroup: {
@@ -1589,6 +1702,7 @@ export interface OperationOutputs {
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
   countViewTickets: ViewCountResponse;
+  createAutomation: AutomationResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
   createMacro: MacroResponse;
@@ -1602,6 +1716,7 @@ export interface OperationOutputs {
   createView: ViewResponse;
   createWorkspace: WorkspaceResponse;
   deactivateUser: undefined;
+  deleteAutomation: undefined;
   deleteGroup: undefined;
   deleteGroupMembership: undefined;
   deleteMacro: undefined;
@@ -1621,6 +1736,7 @@ export interface OperationOutputs {
   getUser: UserResponse;
   getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
+  listAutomations: AutomationListResponse;
   listGroupMemberships: GroupMembershipListResponse;
   listGroups: GroupListResponse;
   listIdentities: IdentityListResponse;
@@ -1636,7 +1752,9 @@ export interface OperationOutputs {
   listViewTickets: TicketListResponse;
   listViews: ViewListResponse;
   markTicketDuplicate: TicketResponse;
+  previewAutomation: AutomationPreviewResponse;
   previewView: PreviewViewResponse;
+  reorderAutomations: undefined;
   reorderTriggers: undefined;
   requestPasswordReset: undefined;
   restoreTicketField: TicketFieldResponse;
@@ -1646,6 +1764,7 @@ export interface OperationOutputs {
   signOut: undefined;
   signUp: undefined;
   unlinkIdentity: undefined;
+  updateAutomation: AutomationResponse;
   updateGroup: GroupResponse;
   updateMacro: MacroResponse;
   updateOrganization: OrganizationResponse;
@@ -1675,6 +1794,7 @@ export const OPERATIONS = {
     csrf: false,
   },
   countViewTickets: { method: 'GET', path: '/views/{id}/count', base: 'api', csrf: false },
+  createAutomation: { method: 'POST', path: '/automations', base: 'api', csrf: true },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
   createMacro: { method: 'POST', path: '/macros', base: 'api', csrf: true },
@@ -1688,6 +1808,7 @@ export const OPERATIONS = {
   createView: { method: 'POST', path: '/views', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
   deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
+  deleteAutomation: { method: 'DELETE', path: '/automations/{id}', base: 'api', csrf: true },
   deleteGroup: { method: 'DELETE', path: '/groups/{id}', base: 'api', csrf: true },
   deleteGroupMembership: {
     method: 'DELETE',
@@ -1722,6 +1843,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  listAutomations: { method: 'GET', path: '/automations', base: 'api', csrf: false },
   listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
   listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
@@ -1742,7 +1864,9 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  previewAutomation: { method: 'POST', path: '/automations/preview', base: 'api', csrf: true },
   previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
+  reorderAutomations: { method: 'PUT', path: '/automations/reorder', base: 'api', csrf: true },
   reorderTriggers: { method: 'PUT', path: '/triggers/reorder', base: 'api', csrf: true },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
   restoreTicketField: {
@@ -1757,6 +1881,7 @@ export const OPERATIONS = {
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
+  updateAutomation: { method: 'PATCH', path: '/automations/{id}', base: 'api', csrf: true },
   updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },
   updateMacro: { method: 'PATCH', path: '/macros/{id}', base: 'api', csrf: true },
   updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
