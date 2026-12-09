@@ -458,6 +458,24 @@ export type UserSearchResult = {
   role: 'end_user' | 'agent' | 'admin' | 'owner';
 };
 
+export type UserSession = {
+  id: string;
+  /** The device, as the browser reported it */
+  user_agent: string | null;
+  /** Two-letter country code, if known */
+  country: string | null;
+  /** True for the session making this request ("This device") */
+  current: boolean;
+  created_at: string;
+  last_seen_at: string;
+};
+
+export type UserSessionListResponse = {
+  sessions: Array<UserSession>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
 export type WorkspaceResponse = {
   workspace: {
     id: string;
@@ -488,12 +506,14 @@ export type OperationId =
   | 'getUser'
   | 'linkIdentity'
   | 'listIdentities'
+  | 'listSessions'
   | 'listTicketComments'
   | 'listTicketEvents'
   | 'listTickets'
   | 'listUsers'
   | 'markTicketDuplicate'
   | 'requestPasswordReset'
+  | 'revokeSession'
   | 'search'
   | 'signIn'
   | 'signOut'
@@ -664,6 +684,15 @@ export interface OperationInputs {
       'page[after]'?: string;
     };
   };
+  /** List my active sessions */
+  listSessions: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
   /** List the comments on a ticket */
   listTicketComments: {
     params: {
@@ -742,6 +771,16 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PasswordResetRequest;
+  };
+  /** End one of my sessions */
+  revokeSession: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
   };
   /** Search tickets, customers and organisations */
   search: {
@@ -846,12 +885,14 @@ export interface OperationOutputs {
   getUser: UserResponse;
   linkIdentity: LinkIdentityResponse;
   listIdentities: IdentityListResponse;
+  listSessions: UserSessionListResponse;
   listTicketComments: CommentListResponse;
   listTicketEvents: TicketEventListResponse;
   listTickets: TicketListResponse;
   listUsers: UserListResponse;
   markTicketDuplicate: TicketResponse;
   requestPasswordReset: undefined;
+  revokeSession: undefined;
   search: SearchResponse;
   signIn: SignInResponse;
   signOut: undefined;
@@ -899,6 +940,7 @@ export const OPERATIONS = {
     csrf: true,
   },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
+  listSessions: { method: 'GET', path: '/users/me/sessions', base: 'api', csrf: false },
   listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
   listTicketEvents: { method: 'GET', path: '/tickets/{id}/events', base: 'api', csrf: false },
   listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false },
@@ -910,6 +952,7 @@ export const OPERATIONS = {
     csrf: true,
   },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
+  revokeSession: { method: 'DELETE', path: '/users/me/sessions/{id}', base: 'api', csrf: true },
   search: { method: 'GET', path: '/search', base: 'api', csrf: false },
   signIn: { method: 'POST', path: '/auth/sign_in', base: 'api', csrf: false },
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
