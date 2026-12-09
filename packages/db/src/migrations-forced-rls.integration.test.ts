@@ -38,10 +38,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       const names = (await real.readdir(p, ...rest)) as unknown as string[];
       return inMigrationsDir(p) ? [...names, ...extra.keys()] : names;
     },
-    readFile: async (p: never, ...rest: never[]) => {
+    readFile: async (p: unknown, ...rest: unknown[]) => {
       const name = typeof p === 'string' ? p.split('/').pop() : undefined;
       const injected = name === undefined ? undefined : extra.get(name);
-      return injected !== undefined ? injected : real.readFile(p, ...rest);
+      return injected !== undefined ? injected : real.readFile(p as never, ...(rest as never[]));
     },
   };
 });
