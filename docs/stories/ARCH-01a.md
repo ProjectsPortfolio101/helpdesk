@@ -50,7 +50,7 @@ Scenario: The application role cannot bypass RLS
 | Term or number in a scenario | Value or link |
 | --- | --- |
 | Tenant-owned table | any table holding a row that belongs to one workspace; the list is in the tenancy ADR and exported as `TENANT_TABLES` (see Interfaces). Every other table is in `GLOBAL_TABLES` with a one-line reason |
-| Migration lint | `lintRls()` (see Interfaces): run against a database migrated to the latest migration; it reads the catalog, so it checks the result of the migrations, not their text. In CI it runs inside `pnpm verify` through `@helpdesk/db`'s integration tests |
+| Migration lint | `lintRls()` (see Interfaces): run against a database migrated to the latest migration; it reads the catalog, so it checks the result of the migrations, not their text. It checks every table in `TENANT_TABLES` and every `public` table that has a `tenant_id` column. A policy must give zero rows, never an error, when `app.tenant_id` is unset or empty. In CI it runs inside `pnpm verify` through `@helpdesk/db`'s integration tests |
 | Two seeded tenants A and B | `seedTwoTenants()` (see Interfaces): synthetic data only, at least one row for each tenant in every table in `TENANT_TABLES`, so a leak test can never pass because a table is empty |
 | The database roles used by the API and the workers | `ROLES.api` and `ROLES.worker` (see Interfaces); names chosen in the tenancy ADR |
 | Every table (leak test) | every table in `TENANT_TABLES` |
@@ -68,7 +68,7 @@ Scenario: The application role cannot bypass RLS
 
 | Agent | Delivers | Makes these scenarios pass | May touch |
 | --- | --- | --- | --- |
-| architect | ADRs, diagrams and the schema or contract | Every tenant-owned table is isolated; Cross-tenant leak test proves isolation; Missing tenant context fails closed; The application role cannot bypass RLS | `docs/adr/**`, `docs/architecture/**`, and in `packages/db` for this story: `src/**` except test files (schema, RLS policies, roles, migration runner, RLS lint, table lists, two-tenant seed), `migrations/**`, `drizzle.config.ts`, and `package.json` (its `exports`, scripts and dependencies) with the matching `pnpm-lock.yaml` change. Not test files, `tests/**` or `packages/db/seeds/test/**` (test-engineer), not other workspaces. |
+| architect | ADRs, diagrams and the schema or contract | Every tenant-owned table is isolated; Cross-tenant leak test proves isolation; Missing tenant context fails closed; The application role cannot bypass RLS | `docs/adr/**`, `docs/architecture/**`, and in `packages/db` for this story: `src/**` except test files (schema, RLS policies, roles, migration runner, RLS lint, table lists, two-tenant seed), `migrations/**`, `drizzle.config.ts`, `tsconfig.json`, and `package.json` (its `exports`, scripts and dependencies) with the matching `pnpm-lock.yaml` change. Not test files, `tests/**` or `packages/db/seeds/test/**` (test-engineer), not other workspaces. |
 
 ## Interfaces
 
@@ -87,6 +87,7 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 - **Tables:** the initial MVP schema from PRD section 14, except `ticket_event`, `audit_event`, the outbox (ARCH-01b) and auth tables (after ARCH-02c).
 - **Endpoints, socket events, ticket events, jobs and webhooks:** none.
 - **ADRs to read:** `docs/adr/0001-tech-stack.md`. **ADRs to write:** tenancy and RLS; IDs and ticket numbering; file storage (numbers from 0002).
+- **Repo structure** (approved 9 Dec 2026, `docs/architecture/repo-structure.md` section 8): schema files are `packages/db/src/schema/<area>.ts` (one file per area, for example `tickets.ts`, `customers.ts`). `withTenant` lives in `packages/db/src/tenant.ts` and is exported as `@helpdesk/db/tenant`: it runs a function inside a transaction with `app.tenant_id` set transaction-locally (signature fixed in the tenancy ADR; TEN-02 builds on it). The RLS fitness check is `packages/db/src/rls.integration.test.ts`: test-engineer renames the existing `rls-lint.integration.test.ts` on the branch (no change to what it tests) before the build resumes.
 
 ## Security and privacy
 
@@ -114,7 +115,7 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 **Depends on:** INFRA-01 (#9) (CI must exist to run the migration lint and leak tests)
 **Open questions:** none blocking. New dependencies expected in `packages/db` (Drizzle 1.0 and drizzle-kit, a Postgres driver, Testcontainers): name each and why in the PR (rule 9); versions must respect `minimumReleaseAge` (7 days).
 **Docs impact:** `docs/adr/` and `docs/architecture/`
-**Test mapping:** Every tenant-owned table is isolated -> `packages/db/src/rls-lint.integration.test.ts` (describe `@ARCH-01a Every tenant-owned table is isolated`); Cross-tenant leak test proves isolation -> `packages/db/src/tenant-isolation.integration.test.ts` (describe `@ARCH-01a Cross-tenant leak test proves isolation`); Missing tenant context fails closed -> same file (describe `@ARCH-01a Missing tenant context fails closed`); The application role cannot bypass RLS -> `packages/db/src/roles.integration.test.ts` (describe `@ARCH-01a The application role cannot bypass RLS`); list coverage -> `packages/db/src/tables.integration.test.ts` (describe `@ARCH-01a Table lists match the migrated schema`)
+**Test mapping:** Every tenant-owned table is isolated -> `packages/db/src/rls.integration.test.ts` (describe `@ARCH-01a Every tenant-owned table is isolated`); Cross-tenant leak test proves isolation -> `packages/db/src/tenant-isolation.integration.test.ts` (describe `@ARCH-01a Cross-tenant leak test proves isolation`); Missing tenant context fails closed -> same file (describe `@ARCH-01a Missing tenant context fails closed`); The application role cannot bypass RLS -> `packages/db/src/roles.integration.test.ts` (describe `@ARCH-01a The application role cannot bypass RLS`); list coverage -> `packages/db/src/tables.integration.test.ts` (describe `@ARCH-01a Table lists match the migrated schema`)
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
@@ -132,4 +133,5 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 
 ---
 _Generated by [Claude Code](https://claude.ai/code)_
+
 
