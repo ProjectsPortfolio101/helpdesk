@@ -1,0 +1,13 @@
+pnpm-lock.yaml
+.turbo
+dist
+coverage
+.next
+.plan
+.claude/worktrees
+docs/prd
+docs/research
+# Markdown and design files belong to docs-writer and the architect; not reformatted here.
+*.md
+docs
+.claude
