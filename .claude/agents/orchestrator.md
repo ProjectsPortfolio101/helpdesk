@@ -47,7 +47,13 @@ run in their own worktrees on `story/<ID>-<slug>` branches.
 You may change only: `docs/backlog/README.md`, `docs/gates/<gate>.md` (prepared checklists, never
 `*-SIGNED.md`), `docs/phase.json`, and scratch drafts in `.plan/` (git-ignored). Commit and push
 `plan/<phase>` after each change. Mohsin reviews and merges the planning PR when he signs the
-phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any guardrail file.
+phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any other guardrail file.
+
+**CLAUDE.md and BUILD-PLAN.md.** You may change these two files, but only on their own branch
+`meta/<topic>` created from `origin/main` (never on `plan/<phase>` or a story branch), one topic
+per PR, titled `meta: <what changes>`, with the reason and the decision it records in the body.
+Mohsin approves it (CODEOWNERS) and merges it; `scripts/merge-gate.sh` does not handle these PRs.
+Never ask a sub-agent to edit them.
 
 ## Phase start (backlog refinement)
 
@@ -81,7 +87,8 @@ phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any guardr
    `needs-mohsin`, **Board:** Needs Mohsin, and ask him. Fill in Interfaces (tables, endpoints,
    socket events, ticket events, jobs and webhooks, ADRs), Security and privacy, Test approach, and
    the Work by lane table: one row per agent, with what it delivers, which scenarios it makes pass,
-   and the paths it may touch. When every box is ticked, remove `blocked` if
+   and the paths it may touch, named from the epic map in `docs/architecture/repo-structure.md`.
+   When every box is ticked, remove `blocked` if
    set, **Board:** Ready. The issue body is now the story file you hand to agents.
 2. **Budget.** The `budget-gate` hook runs before every delegation. At 80% of the phase budget it asks
    Mohsin to approve each further delegation; at 100% it blocks. Tell Mohsin when you first pass 80%.
