@@ -25,7 +25,8 @@
     { "name": "Ticket events" },
     { "name": "Ticket fields" },
     { "name": "Tickets" },
-    { "name": "Users" }
+    { "name": "Users" },
+    { "name": "Views" }
   ],
   "paths": {
     "/attachments/{id}/download": {
@@ -4365,6 +4366,658 @@
         "x-capability": "privacy.manage"
       }
     },
+    "/views": {
+      "get": {
+        "operationId": "listViews",
+        "summary": "List views",
+        "description": "The views the caller may see: shared with everyone, with their groups, or their own.",
+        "tags": ["Views"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "page[size]",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 100",
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "page[after]",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from meta.after_cursor of the previous page",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of views",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ViewListResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
+      },
+      "post": {
+        "operationId": "createView",
+        "summary": "Create a view",
+        "description": "Sharing with everyone or a group also needs view.manage_shared: an agent gets 403 (RUL-01). More than 10 columns is a 400.",
+        "tags": ["Views"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateViewRequest" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new view",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ViewResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "view.manage_personal"
+      }
+    },
+    "/views/preview": {
+      "post": {
+        "operationId": "previewView",
+        "summary": "Preview a view before saving",
+        "description": "Runs the conditions as the caller and stores nothing (RUL-05).",
+        "tags": ["Views"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PreviewViewRequest" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The first matches",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PreviewViewResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "view.manage_personal"
+      }
+    },
+    "/views/{id}": {
+      "get": {
+        "operationId": "getView",
+        "summary": "Get a view",
+        "tags": ["Views"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The view",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ViewResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
+      },
+      "patch": {
+        "operationId": "updateView",
+        "summary": "Update a view",
+        "description": "Changing a shared view needs view.manage_shared, checked by the use case.",
+        "tags": ["Views"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateViewRequest" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated view",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ViewResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "view.manage_personal"
+      },
+      "delete": {
+        "operationId": "deleteView",
+        "summary": "Delete a view",
+        "description": "Deleting a shared view needs view.manage_shared, checked by the use case.",
+        "tags": ["Views"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "The view is deleted" },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "view.manage_personal"
+      }
+    },
+    "/views/{id}/count": {
+      "get": {
+        "operationId": "countViewTickets",
+        "summary": "Count the tickets of a view",
+        "description": "Counts only tickets in the caller scope (IAM-06).",
+        "tags": ["Views"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The count",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ViewCountResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
+      }
+    },
+    "/views/{id}/tickets": {
+      "get": {
+        "operationId": "listViewTickets",
+        "summary": "List the tickets of a view",
+        "description": "Only tickets in your ticket scope (IAM-06), at most 10,000 in all.",
+        "tags": ["Views"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "page[size]",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 100",
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "page[after]",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from meta.after_cursor of the previous page",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated side-loads: users, groups, organizations",
+            "schema": {
+              "type": "string",
+              "pattern": "^(users|groups|organizations)(,(users|groups|organizations))*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tickets",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TicketListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
+      }
+    },
     "/workspaces": {
       "post": {
         "operationId": "createWorkspace",
@@ -4729,6 +5382,59 @@
         "required": ["comment"],
         "additionalProperties": false
       },
+      "Condition": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?$"
+          },
+          "operator": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  { "type": "string", "maxLength": 1000 },
+                  { "type": "number" },
+                  { "type": "boolean" },
+                  {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 1000 }
+                  }
+                ]
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["field", "operator"],
+        "additionalProperties": false
+      },
+      "ConditionSet": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "maxItems": 50,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Condition" }
+          },
+          "any": {
+            "maxItems": 50,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Condition" }
+          }
+        },
+        "required": ["all"],
+        "additionalProperties": false
+      },
       "CreateGroupMembershipRequest": {
         "type": "object",
         "properties": {
@@ -4928,6 +5634,39 @@
           }
         },
         "required": ["name", "email"],
+        "additionalProperties": false
+      },
+      "CreateViewRequest": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "active": { "type": "boolean" },
+          "position": { "type": "integer", "minimum": 0, "maximum": 10000 },
+          "visibility": { "type": "string", "enum": ["all", "groups", "user"] },
+          "visibility_group_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "conditions": { "$ref": "#/components/schemas/ConditionSet" },
+          "columns": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?$"
+            },
+            "description": "Columns to show, at most 10"
+          },
+          "sort": { "$ref": "#/components/schemas/ViewSort" }
+        },
+        "required": ["title", "conditions"],
         "additionalProperties": false
       },
       "CreateWorkspaceRequest": {
@@ -5231,6 +5970,39 @@
           }
         },
         "required": ["email"],
+        "additionalProperties": false
+      },
+      "PreviewViewRequest": {
+        "type": "object",
+        "properties": {
+          "conditions": { "$ref": "#/components/schemas/ConditionSet" },
+          "columns": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?$"
+            },
+            "description": "Columns to show, at most 10"
+          },
+          "sort": { "$ref": "#/components/schemas/ViewSort" }
+        },
+        "required": ["conditions"],
+        "additionalProperties": false
+      },
+      "PreviewViewResponse": {
+        "type": "object",
+        "properties": {
+          "tickets": {
+            "maxItems": 100,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Ticket" }
+          },
+          "view_count": { "$ref": "#/components/schemas/ViewCount" }
+        },
+        "required": ["tickets", "view_count"],
         "additionalProperties": false
       },
       "Problem": {
@@ -6085,6 +6857,38 @@
         },
         "additionalProperties": false
       },
+      "UpdateViewRequest": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "active": { "type": "boolean" },
+          "position": { "type": "integer", "minimum": 0, "maximum": 10000 },
+          "visibility": { "type": "string", "enum": ["all", "groups", "user"] },
+          "visibility_group_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "conditions": { "$ref": "#/components/schemas/ConditionSet" },
+          "columns": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?$"
+            },
+            "description": "Columns to show, at most 10"
+          },
+          "sort": { "$ref": "#/components/schemas/ViewSort" }
+        },
+        "additionalProperties": false
+      },
       "Upload": {
         "type": "object",
         "properties": {
@@ -6288,6 +7092,113 @@
           "links": { "$ref": "#/components/schemas/PageLinks" }
         },
         "required": ["sessions", "meta", "links"],
+        "additionalProperties": false
+      },
+      "View": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": { "type": "string" },
+          "active": { "type": "boolean" },
+          "position": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "visibility": { "type": "string", "enum": ["all", "groups", "user"] },
+          "visibility_group_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "visibility_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "conditions": { "$ref": "#/components/schemas/ConditionSet" },
+          "columns": { "type": "array", "items": { "type": "string" } },
+          "sort": { "$ref": "#/components/schemas/ViewSort" },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "active",
+          "position",
+          "visibility",
+          "visibility_group_ids",
+          "visibility_user_id",
+          "conditions",
+          "columns",
+          "sort",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "ViewCount": {
+        "type": "object",
+        "properties": {
+          "count": { "type": "integer", "minimum": 0, "maximum": 10000 },
+          "capped": {
+            "type": "boolean",
+            "description": "True when more tickets match than the 10,000 cap"
+          }
+        },
+        "required": ["count", "capped"],
+        "additionalProperties": false
+      },
+      "ViewCountResponse": {
+        "type": "object",
+        "properties": { "view_count": { "$ref": "#/components/schemas/ViewCount" } },
+        "required": ["view_count"],
+        "additionalProperties": false
+      },
+      "ViewListResponse": {
+        "type": "object",
+        "properties": {
+          "views": { "type": "array", "items": { "$ref": "#/components/schemas/View" } },
+          "meta": { "$ref": "#/components/schemas/PageMeta" },
+          "links": { "$ref": "#/components/schemas/PageLinks" }
+        },
+        "required": ["views", "meta", "links"],
+        "additionalProperties": false
+      },
+      "ViewResponse": {
+        "type": "object",
+        "properties": { "view": { "$ref": "#/components/schemas/View" } },
+        "required": ["view"],
+        "additionalProperties": false
+      },
+      "ViewSort": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?$"
+          },
+          "direction": { "type": "string", "enum": ["asc", "desc"] }
+        },
         "additionalProperties": false
       },
       "WorkspaceResponse": {

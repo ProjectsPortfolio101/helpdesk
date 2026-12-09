@@ -89,6 +89,17 @@ export type CommentResponse = {
   comment: Comment;
 };
 
+export type Condition = {
+  field: string;
+  operator: string;
+  value?: (string | number | boolean | Array<string>) | null;
+};
+
+export type ConditionSet = {
+  all: Array<Condition>;
+  any?: Array<Condition>;
+};
+
 export type CreateGroupMembershipRequest = {
   group_id: string;
   user_id: string;
@@ -150,6 +161,18 @@ export type CreateUserRequest = {
   timezone?: string;
   organization_id?: string;
   tags?: Array<string>;
+};
+
+export type CreateViewRequest = {
+  title: string;
+  active?: boolean;
+  position?: number;
+  visibility?: 'all' | 'groups' | 'user';
+  visibility_group_ids?: Array<string>;
+  conditions: ConditionSet;
+  /** Columns to show, at most 10 */
+  columns?: Array<string>;
+  sort?: ViewSort;
 };
 
 export type CreateWorkspaceRequest = {
@@ -279,6 +302,18 @@ export type PasswordResetConfirmRequest = {
 
 export type PasswordResetRequest = {
   email: string;
+};
+
+export type PreviewViewRequest = {
+  conditions: ConditionSet;
+  /** Columns to show, at most 10 */
+  columns?: Array<string>;
+  sort?: ViewSort;
+};
+
+export type PreviewViewResponse = {
+  tickets: Array<Ticket>;
+  view_count: ViewCount;
 };
 
 export type Problem = {
@@ -547,6 +582,18 @@ export type UpdateUserRequest = {
   chat_capacity?: number;
 };
 
+export type UpdateViewRequest = {
+  title?: string;
+  active?: boolean;
+  position?: number;
+  visibility?: 'all' | 'groups' | 'user';
+  visibility_group_ids?: Array<string>;
+  conditions?: ConditionSet;
+  /** Columns to show, at most 10 */
+  columns?: Array<string>;
+  sort?: ViewSort;
+};
+
 export type Upload = {
   /** The upload token: send it in attachment_ids of a comment */
   attachment_id: string;
@@ -620,6 +667,46 @@ export type UserSessionListResponse = {
   links: PageLinks;
 };
 
+export type View = {
+  id: string;
+  title: string;
+  active: boolean;
+  position: number;
+  visibility: 'all' | 'groups' | 'user';
+  visibility_group_ids: Array<string>;
+  visibility_user_id: string | null;
+  conditions: ConditionSet;
+  columns: Array<string>;
+  sort: ViewSort;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ViewCount = {
+  count: number;
+  /** True when more tickets match than the 10,000 cap */
+  capped: boolean;
+};
+
+export type ViewCountResponse = {
+  view_count: ViewCount;
+};
+
+export type ViewListResponse = {
+  views: Array<View>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type ViewResponse = {
+  view: View;
+};
+
+export type ViewSort = {
+  field?: string;
+  direction?: 'asc' | 'desc';
+};
+
 export type WorkspaceResponse = {
   workspace: {
     id: string;
@@ -634,6 +721,7 @@ export type OperationId =
   | 'archiveTicketField'
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
+  | 'countViewTickets'
   | 'createGroup'
   | 'createGroupMembership'
   | 'createOrganization'
@@ -642,11 +730,13 @@ export type OperationId =
   | 'createTicketField'
   | 'createUpload'
   | 'createUser'
+  | 'createView'
   | 'createWorkspace'
   | 'deactivateUser'
   | 'deleteGroup'
   | 'deleteGroupMembership'
   | 'deleteOrganization'
+  | 'deleteView'
   | 'downloadAttachment'
   | 'eraseUser'
   | 'exportUser'
@@ -658,6 +748,7 @@ export type OperationId =
   | 'getSession'
   | 'getTicket'
   | 'getUser'
+  | 'getView'
   | 'linkIdentity'
   | 'listGroupMemberships'
   | 'listGroups'
@@ -669,7 +760,10 @@ export type OperationId =
   | 'listTicketFields'
   | 'listTickets'
   | 'listUsers'
+  | 'listViewTickets'
+  | 'listViews'
   | 'markTicketDuplicate'
+  | 'previewView'
   | 'requestPasswordReset'
   | 'restoreTicketField'
   | 'revokeSession'
@@ -683,6 +777,7 @@ export type OperationId =
   | 'updateTicket'
   | 'updateTicketField'
   | 'updateUser'
+  | 'updateView'
   | 'verifySignInTwoFactor';
 
 /** What each operation takes: path params, query, headers and body. */
@@ -720,6 +815,12 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PasswordResetConfirmRequest;
+  };
+  /** Count the tickets of a view */
+  countViewTickets: {
+    params: {
+      id: string | number;
+    };
   };
   /** Create a group */
   createGroup: {
@@ -789,6 +890,14 @@ export interface OperationInputs {
     };
     body: CreateUserRequest;
   };
+  /** Create a view */
+  createView: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateViewRequest;
+  };
   /** Create a workspace and its owner */
   createWorkspace: {
     headers?: {
@@ -834,6 +943,16 @@ export interface OperationInputs {
   };
   /** Delete an organisation */
   deleteOrganization: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Delete a view */
+  deleteView: {
     params: {
       id: string | number;
     };
@@ -913,6 +1032,12 @@ export interface OperationInputs {
     query?: {
       /** Comma-separated side-loads: organizations */
       include?: string;
+    };
+  };
+  /** Get a view */
+  getView: {
+    params: {
+      id: string | number;
     };
   };
   /** Start linking a provider */
@@ -1045,6 +1170,29 @@ export interface OperationInputs {
       query?: string;
     };
   };
+  /** List the tickets of a view */
+  listViewTickets: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      /** Comma-separated side-loads: users, groups, organizations */
+      include?: string;
+    };
+  };
+  /** List views */
+  listViews: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
   /** Mark a ticket as a duplicate */
   markTicketDuplicate: {
     params: {
@@ -1056,6 +1204,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: MarkTicketDuplicateRequest;
+  };
+  /** Preview a view before saving */
+  previewView: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: PreviewViewRequest;
   };
   /** Ask for a password reset email */
   requestPasswordReset: {
@@ -1189,6 +1345,17 @@ export interface OperationInputs {
     };
     body: UpdateUserRequest;
   };
+  /** Update a view */
+  updateView: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateViewRequest;
+  };
   /** Finish sign-in with a TOTP code */
   verifySignInTwoFactor: {
     headers?: {
@@ -1205,6 +1372,7 @@ export interface OperationOutputs {
   archiveTicketField: undefined;
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
+  countViewTickets: ViewCountResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
   createOrganization: OrganizationResponse;
@@ -1213,11 +1381,13 @@ export interface OperationOutputs {
   createTicketField: TicketFieldResponse;
   createUpload: UploadResponse;
   createUser: UserResponse;
+  createView: ViewResponse;
   createWorkspace: WorkspaceResponse;
   deactivateUser: undefined;
   deleteGroup: undefined;
   deleteGroupMembership: undefined;
   deleteOrganization: undefined;
+  deleteView: undefined;
   downloadAttachment: AttachmentDownloadResponse;
   eraseUser: undefined;
   exportUser: undefined;
@@ -1229,6 +1399,7 @@ export interface OperationOutputs {
   getSession: SessionResponse;
   getTicket: TicketResponse;
   getUser: UserResponse;
+  getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
   listGroupMemberships: GroupMembershipListResponse;
   listGroups: GroupListResponse;
@@ -1240,7 +1411,10 @@ export interface OperationOutputs {
   listTicketFields: TicketFieldListResponse;
   listTickets: TicketListResponse;
   listUsers: UserListResponse;
+  listViewTickets: TicketListResponse;
+  listViews: ViewListResponse;
   markTicketDuplicate: TicketResponse;
+  previewView: PreviewViewResponse;
   requestPasswordReset: undefined;
   restoreTicketField: TicketFieldResponse;
   revokeSession: undefined;
@@ -1254,6 +1428,7 @@ export interface OperationOutputs {
   updateTicket: TicketResponse;
   updateTicketField: TicketFieldResponse;
   updateUser: UserResponse;
+  updateView: ViewResponse;
   verifySignInTwoFactor: SessionResponse;
 }
 
@@ -1268,6 +1443,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: false,
   },
+  countViewTickets: { method: 'GET', path: '/views/{id}/count', base: 'api', csrf: false },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
   createOrganization: { method: 'POST', path: '/organizations', base: 'api', csrf: true },
@@ -1276,6 +1452,7 @@ export const OPERATIONS = {
   createTicketField: { method: 'POST', path: '/ticket_fields', base: 'api', csrf: true },
   createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
   createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
+  createView: { method: 'POST', path: '/views', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
   deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
   deleteGroup: { method: 'DELETE', path: '/groups/{id}', base: 'api', csrf: true },
@@ -1286,6 +1463,7 @@ export const OPERATIONS = {
     csrf: true,
   },
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
+  deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true },
   downloadAttachment: {
     method: 'GET',
     path: '/attachments/{id}/download',
@@ -1302,6 +1480,7 @@ export const OPERATIONS = {
   getSession: { method: 'GET', path: '/auth/session', base: 'api', csrf: false },
   getTicket: { method: 'GET', path: '/tickets/{id}', base: 'api', csrf: false },
   getUser: { method: 'GET', path: '/users/{id}', base: 'api', csrf: false },
+  getView: { method: 'GET', path: '/views/{id}', base: 'api', csrf: false },
   linkIdentity: {
     method: 'POST',
     path: '/users/me/identities/{provider}/link',
@@ -1318,12 +1497,15 @@ export const OPERATIONS = {
   listTicketFields: { method: 'GET', path: '/ticket_fields', base: 'api', csrf: false },
   listTickets: { method: 'GET', path: '/tickets', base: 'api', csrf: false },
   listUsers: { method: 'GET', path: '/users', base: 'api', csrf: false },
+  listViewTickets: { method: 'GET', path: '/views/{id}/tickets', base: 'api', csrf: false },
+  listViews: { method: 'GET', path: '/views', base: 'api', csrf: false },
   markTicketDuplicate: {
     method: 'POST',
     path: '/tickets/{id}/duplicate_of',
     base: 'api',
     csrf: true,
   },
+  previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
   restoreTicketField: {
     method: 'POST',
@@ -1342,6 +1524,7 @@ export const OPERATIONS = {
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateTicketField: { method: 'PATCH', path: '/ticket_fields/{id}', base: 'api', csrf: true },
   updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
+  updateView: { method: 'PATCH', path: '/views/{id}', base: 'api', csrf: true },
   verifySignInTwoFactor: {
     method: 'POST',
     path: '/auth/sign_in/two_factor',
