@@ -412,6 +412,40 @@ export type CreateViewRequest = {
   sort?: ViewSort;
 };
 
+export type CreateWebhookRequest = {
+  /** An https:// address; private and loopback addresses are refused */
+  url: string;
+  events: Array<
+    | 'ticket.created'
+    | 'ticket.updated'
+    | 'ticket.comment_added'
+    | 'ticket.status_changed'
+    | 'ticket.assigned'
+    | 'ticket.solved'
+    | 'ticket.reopened'
+    | 'sla.warning'
+    | 'sla.breached'
+    | 'chat.started'
+    | 'chat.agent_joined'
+    | 'chat.ended'
+    | 'user.created'
+    | 'user.updated'
+    | 'user.erased'
+    | 'organization.created'
+    | 'organization.updated'
+    | 'kb.article_published'
+    | 'webhook.disabled'
+  >;
+  active?: boolean;
+  headers?: Array<WebhookHeader>;
+};
+
+export type CreateWebhookResponse = {
+  webhook: Webhook;
+  /** Used to verify X-Helpdesk-Signature. Shown once: copy it now */
+  signing_secret: string;
+};
+
 export type CreateWorkspaceRequest = {
   workspace_name: string;
   /** 3 to 63 characters; reserved and taken names are a 422 */
@@ -1127,6 +1161,35 @@ export type UpdateViewRequest = {
   sort?: ViewSort;
 };
 
+export type UpdateWebhookRequest = {
+  /** An https:// address; private and loopback addresses are refused */
+  url?: string;
+  events?: Array<
+    | 'ticket.created'
+    | 'ticket.updated'
+    | 'ticket.comment_added'
+    | 'ticket.status_changed'
+    | 'ticket.assigned'
+    | 'ticket.solved'
+    | 'ticket.reopened'
+    | 'sla.warning'
+    | 'sla.breached'
+    | 'chat.started'
+    | 'chat.agent_joined'
+    | 'chat.ended'
+    | 'user.created'
+    | 'user.updated'
+    | 'user.erased'
+    | 'organization.created'
+    | 'organization.updated'
+    | 'kb.article_published'
+    | 'webhook.disabled'
+  >;
+  /** True also resets failure_count */
+  active?: boolean;
+  headers?: Array<WebhookHeader>;
+};
+
 export type Upload = {
   /** The upload token: send it in attachment_ids of a comment */
   attachment_id: string;
@@ -1240,6 +1303,76 @@ export type ViewSort = {
   direction?: 'asc' | 'desc';
 };
 
+export type Webhook = {
+  id: string;
+  url: string;
+  events: Array<
+    | 'ticket.created'
+    | 'ticket.updated'
+    | 'ticket.comment_added'
+    | 'ticket.status_changed'
+    | 'ticket.assigned'
+    | 'ticket.solved'
+    | 'ticket.reopened'
+    | 'sla.warning'
+    | 'sla.breached'
+    | 'chat.started'
+    | 'chat.agent_joined'
+    | 'chat.ended'
+    | 'user.created'
+    | 'user.updated'
+    | 'user.erased'
+    | 'organization.created'
+    | 'organization.updated'
+    | 'kb.article_published'
+    | 'webhook.disabled'
+  >;
+  active: boolean;
+  /** Names of the extra headers; values are never shown */
+  header_names: Array<string>;
+  /** Consecutive failed deliveries; at 50 the webhook is disabled */
+  failure_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type WebhookDelivery = {
+  id: string;
+  webhook_id: string;
+  /** The outbox event ID, also sent as X-Helpdesk-Event-Id */
+  event_id: string;
+  attempt: number;
+  /** Null on a timeout */
+  status_code: number | null;
+  latency_ms: number | null;
+  /** The first 2 KB of the response */
+  response_snippet: string | null;
+  /** Null when no retry is planned */
+  next_attempt_at: string | null;
+  created_at: string;
+};
+
+export type WebhookDeliveryListResponse = {
+  deliveries: Array<WebhookDelivery>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type WebhookHeader = {
+  name: string;
+  value: string;
+};
+
+export type WebhookListResponse = {
+  webhooks: Array<Webhook>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type WebhookResponse = {
+  webhook: Webhook;
+};
+
 export type WeeklyInterval = {
   day: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
   /** HH:MM, 24-hour, in the schedule timezone */
@@ -1279,6 +1412,7 @@ export type OperationId =
   | 'createUpload'
   | 'createUser'
   | 'createView'
+  | 'createWebhook'
   | 'createWorkspace'
   | 'deactivateUser'
   | 'deleteAutomation'
@@ -1290,6 +1424,7 @@ export type OperationId =
   | 'deleteOrganization'
   | 'deleteTrigger'
   | 'deleteView'
+  | 'deleteWebhook'
   | 'downloadAttachment'
   | 'endChatSession'
   | 'eraseUser'
@@ -1332,9 +1467,12 @@ export type OperationId =
   | 'listUsers'
   | 'listViewTickets'
   | 'listViews'
+  | 'listWebhookDeliveries'
+  | 'listWebhooks'
   | 'markTicketDuplicate'
   | 'previewAutomation'
   | 'previewView'
+  | 'redeliverWebhookDelivery'
   | 'reorderAutomations'
   | 'reorderTriggers'
   | 'replaceSchedule'
@@ -1354,6 +1492,7 @@ export type OperationId =
   | 'signUp'
   | 'startChatSession'
   | 'summarizeTicket'
+  | 'testWebhook'
   | 'transferChatSession'
   | 'unlinkIdentity'
   | 'updateAutomation'
@@ -1368,6 +1507,7 @@ export type OperationId =
   | 'updateTrigger'
   | 'updateUser'
   | 'updateView'
+  | 'updateWebhook'
   | 'verifySignInTwoFactor';
 
 /** What each operation takes: path params, query, headers and body. */
@@ -1544,6 +1684,14 @@ export interface OperationInputs {
     };
     body: CreateViewRequest;
   };
+  /** Create a webhook */
+  createWebhook: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateWebhookRequest;
+  };
   /** Create a workspace and its owner */
   createWorkspace: {
     headers?: {
@@ -1649,6 +1797,16 @@ export interface OperationInputs {
   };
   /** Delete a view */
   deleteView: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Delete a webhook */
+  deleteWebhook: {
     params: {
       id: string | number;
     };
@@ -2032,6 +2190,27 @@ export interface OperationInputs {
       'page[after]'?: string;
     };
   };
+  /** List the delivery attempts of a webhook */
+  listWebhookDeliveries: {
+    params: {
+      id: string | number;
+    };
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
+  /** List webhooks */
+  listWebhooks: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
   /** Mark a ticket as a duplicate */
   markTicketDuplicate: {
     params: {
@@ -2059,6 +2238,17 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: PreviewViewRequest;
+  };
+  /** Deliver an event again */
+  redeliverWebhookDelivery: {
+    params: {
+      id: string | number;
+      delivery_id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
   };
   /** Set the order of automations */
   reorderAutomations: {
@@ -2241,6 +2431,16 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Send a test event */
+  testWebhook: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
   /** Transfer a chat to a group or an agent */
   transferChatSession: {
     params: {
@@ -2397,6 +2597,17 @@ export interface OperationInputs {
     };
     body: UpdateViewRequest;
   };
+  /** Update a webhook */
+  updateWebhook: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateWebhookRequest;
+  };
   /** Finish sign-in with a TOTP code */
   verifySignInTwoFactor: {
     headers?: {
@@ -2430,6 +2641,7 @@ export interface OperationOutputs {
   createUpload: UploadResponse;
   createUser: UserResponse;
   createView: ViewResponse;
+  createWebhook: CreateWebhookResponse;
   createWorkspace: WorkspaceResponse;
   deactivateUser: undefined;
   deleteAutomation: undefined;
@@ -2441,6 +2653,7 @@ export interface OperationOutputs {
   deleteOrganization: undefined;
   deleteTrigger: undefined;
   deleteView: undefined;
+  deleteWebhook: undefined;
   downloadAttachment: AttachmentDownloadResponse;
   endChatSession: ChatSessionResponse;
   eraseUser: undefined;
@@ -2483,9 +2696,12 @@ export interface OperationOutputs {
   listUsers: UserListResponse;
   listViewTickets: TicketListResponse;
   listViews: ViewListResponse;
+  listWebhookDeliveries: WebhookDeliveryListResponse;
+  listWebhooks: WebhookListResponse;
   markTicketDuplicate: TicketResponse;
   previewAutomation: AutomationPreviewResponse;
   previewView: PreviewViewResponse;
+  redeliverWebhookDelivery: undefined;
   reorderAutomations: undefined;
   reorderTriggers: undefined;
   replaceSchedule: ScheduleResponse;
@@ -2505,6 +2721,7 @@ export interface OperationOutputs {
   signUp: undefined;
   startChatSession: StartChatResponse;
   summarizeTicket: AiSummaryResponse;
+  testWebhook: undefined;
   transferChatSession: ChatSessionResponse;
   unlinkIdentity: undefined;
   updateAutomation: AutomationResponse;
@@ -2519,6 +2736,7 @@ export interface OperationOutputs {
   updateTrigger: TriggerResponse;
   updateUser: UserResponse;
   updateView: ViewResponse;
+  updateWebhook: WebhookResponse;
   verifySignInTwoFactor: SessionResponse;
 }
 
@@ -2570,6 +2788,7 @@ export const OPERATIONS = {
   createUpload: { method: 'POST', path: '/uploads', base: 'api', csrf: true },
   createUser: { method: 'POST', path: '/users', base: 'api', csrf: true },
   createView: { method: 'POST', path: '/views', base: 'api', csrf: true },
+  createWebhook: { method: 'POST', path: '/webhooks', base: 'api', csrf: true },
   createWorkspace: { method: 'POST', path: '/workspaces', base: 'apex', csrf: false },
   deactivateUser: { method: 'DELETE', path: '/users/{id}', base: 'api', csrf: true },
   deleteAutomation: { method: 'DELETE', path: '/automations/{id}', base: 'api', csrf: true },
@@ -2596,6 +2815,7 @@ export const OPERATIONS = {
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
   deleteTrigger: { method: 'DELETE', path: '/triggers/{id}', base: 'api', csrf: true },
   deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true },
+  deleteWebhook: { method: 'DELETE', path: '/webhooks/{id}', base: 'api', csrf: true },
   downloadAttachment: {
     method: 'GET',
     path: '/attachments/{id}/download',
@@ -2698,6 +2918,13 @@ export const OPERATIONS = {
   listUsers: { method: 'GET', path: '/users', base: 'api', csrf: false },
   listViewTickets: { method: 'GET', path: '/views/{id}/tickets', base: 'api', csrf: false },
   listViews: { method: 'GET', path: '/views', base: 'api', csrf: false },
+  listWebhookDeliveries: {
+    method: 'GET',
+    path: '/webhooks/{id}/deliveries',
+    base: 'api',
+    csrf: false,
+  },
+  listWebhooks: { method: 'GET', path: '/webhooks', base: 'api', csrf: false },
   markTicketDuplicate: {
     method: 'POST',
     path: '/tickets/{id}/duplicate_of',
@@ -2706,6 +2933,12 @@ export const OPERATIONS = {
   },
   previewAutomation: { method: 'POST', path: '/automations/preview', base: 'api', csrf: true },
   previewView: { method: 'POST', path: '/views/preview', base: 'api', csrf: true },
+  redeliverWebhookDelivery: {
+    method: 'POST',
+    path: '/webhooks/{id}/deliveries/{delivery_id}/redeliver',
+    base: 'api',
+    csrf: true,
+  },
   reorderAutomations: { method: 'PUT', path: '/automations/reorder', base: 'api', csrf: true },
   reorderTriggers: { method: 'PUT', path: '/triggers/reorder', base: 'api', csrf: true },
   replaceSchedule: { method: 'PUT', path: '/schedule', base: 'api', csrf: true },
@@ -2750,6 +2983,7 @@ export const OPERATIONS = {
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   startChatSession: { method: 'POST', path: '/chat/sessions', base: 'api', csrf: false },
   summarizeTicket: { method: 'POST', path: '/tickets/{id}/ai/summary', base: 'api', csrf: true },
+  testWebhook: { method: 'POST', path: '/webhooks/{id}/test', base: 'api', csrf: true },
   transferChatSession: {
     method: 'POST',
     path: '/chat/sessions/{id}/transfer',
@@ -2784,6 +3018,7 @@ export const OPERATIONS = {
   updateTrigger: { method: 'PATCH', path: '/triggers/{id}', base: 'api', csrf: true },
   updateUser: { method: 'PATCH', path: '/users/{id}', base: 'api', csrf: true },
   updateView: { method: 'PATCH', path: '/views/{id}', base: 'api', csrf: true },
+  updateWebhook: { method: 'PATCH', path: '/webhooks/{id}', base: 'api', csrf: true },
   verifySignInTwoFactor: {
     method: 'POST',
     path: '/auth/sign_in/two_factor',

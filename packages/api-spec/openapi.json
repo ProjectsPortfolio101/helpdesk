@@ -33,7 +33,8 @@
     { "name": "Tickets" },
     { "name": "Triggers" },
     { "name": "Users" },
-    { "name": "Views" }
+    { "name": "Views" },
+    { "name": "Webhooks" }
   ],
   "paths": {
     "/agents/me/presence": {
@@ -9075,6 +9076,613 @@
         "x-capability": "ticket.read"
       }
     },
+    "/webhooks": {
+      "get": {
+        "operationId": "listWebhooks",
+        "summary": "List webhooks",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "page[size]",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 100",
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "page[after]",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from meta.after_cursor of the previous page",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of webhooks",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebhookListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      },
+      "post": {
+        "operationId": "createWebhook",
+        "summary": "Create a webhook",
+        "description": "Returns the signing secret once. An address that is not HTTPS or resolves to a private address is a 422 \"This address isn't allowed\" (INT-01a). Writes an audit event (webhook).",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateWebhookRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The webhook and its secret",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CreateWebhookResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      }
+    },
+    "/webhooks/{id}": {
+      "patch": {
+        "operationId": "updateWebhook",
+        "summary": "Update a webhook",
+        "description": "The same address check as create. Writes an audit event (webhook).",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateWebhookRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated webhook",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WebhookResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      },
+      "delete": {
+        "operationId": "deleteWebhook",
+        "summary": "Delete a webhook",
+        "description": "Writes an audit event (webhook).",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "The webhook is deleted" },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      }
+    },
+    "/webhooks/{id}/deliveries": {
+      "get": {
+        "operationId": "listWebhookDeliveries",
+        "summary": "List the delivery attempts of a webhook",
+        "description": "Newest first; attempts older than 14 days are gone (INT-01b).",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "page[size]",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 100",
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "page[after]",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from meta.after_cursor of the previous page",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of attempts",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebhookDeliveryListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      }
+    },
+    "/webhooks/{id}/deliveries/{delivery_id}/redeliver": {
+      "post": {
+        "operationId": "redeliverWebhookDelivery",
+        "summary": "Deliver an event again",
+        "description": "Queues a new attempt with the same event ID, so the receiver can de-duplicate (INT-01b).",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "responses": {
+          "202": { "description": "The new attempt is queued" },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      }
+    },
+    "/webhooks/{id}/test": {
+      "post": {
+        "operationId": "testWebhook",
+        "summary": "Send a test event",
+        "description": "Queues a sample event to the webhook; the result shows in its delivery list. It is signed like a real delivery.",
+        "tags": ["Webhooks"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "responses": {
+          "202": { "description": "The test event is queued" },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "integrations.manage"
+      }
+    },
     "/workspaces": {
       "post": {
         "operationId": "createWorkspace",
@@ -10431,6 +11039,67 @@
           "sort": { "$ref": "#/components/schemas/ViewSort" }
         },
         "required": ["title", "conditions"],
+        "additionalProperties": false
+      },
+      "CreateWebhookRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https:\\/\\/[^\\s]+$",
+            "description": "An https:// address; private and loopback addresses are refused"
+          },
+          "events": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ticket.created",
+                "ticket.updated",
+                "ticket.comment_added",
+                "ticket.status_changed",
+                "ticket.assigned",
+                "ticket.solved",
+                "ticket.reopened",
+                "sla.warning",
+                "sla.breached",
+                "chat.started",
+                "chat.agent_joined",
+                "chat.ended",
+                "user.created",
+                "user.updated",
+                "user.erased",
+                "organization.created",
+                "organization.updated",
+                "kb.article_published",
+                "webhook.disabled"
+              ]
+            }
+          },
+          "active": { "type": "boolean" },
+          "headers": {
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WebhookHeader" }
+          }
+        },
+        "required": ["url", "events"],
+        "additionalProperties": false
+      },
+      "CreateWebhookResponse": {
+        "type": "object",
+        "properties": {
+          "webhook": { "$ref": "#/components/schemas/Webhook" },
+          "signing_secret": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Used to verify X-Helpdesk-Signature. Shown once: copy it now"
+          }
+        },
+        "required": ["webhook", "signing_secret"],
         "additionalProperties": false
       },
       "CreateWorkspaceRequest": {
@@ -12446,6 +13115,53 @@
         },
         "additionalProperties": false
       },
+      "UpdateWebhookRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https:\\/\\/[^\\s]+$",
+            "description": "An https:// address; private and loopback addresses are refused"
+          },
+          "events": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ticket.created",
+                "ticket.updated",
+                "ticket.comment_added",
+                "ticket.status_changed",
+                "ticket.assigned",
+                "ticket.solved",
+                "ticket.reopened",
+                "sla.warning",
+                "sla.breached",
+                "chat.started",
+                "chat.agent_joined",
+                "chat.ended",
+                "user.created",
+                "user.updated",
+                "user.erased",
+                "organization.created",
+                "organization.updated",
+                "kb.article_published",
+                "webhook.disabled"
+              ]
+            }
+          },
+          "active": { "description": "True also resets failure_count", "type": "boolean" },
+          "headers": {
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WebhookHeader" }
+          }
+        },
+        "additionalProperties": false
+      },
       "Upload": {
         "type": "object",
         "properties": {
@@ -12756,6 +13472,186 @@
           },
           "direction": { "type": "string", "enum": ["asc", "desc"] }
         },
+        "additionalProperties": false
+      },
+      "Webhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "url": { "type": "string" },
+          "events": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ticket.created",
+                "ticket.updated",
+                "ticket.comment_added",
+                "ticket.status_changed",
+                "ticket.assigned",
+                "ticket.solved",
+                "ticket.reopened",
+                "sla.warning",
+                "sla.breached",
+                "chat.started",
+                "chat.agent_joined",
+                "chat.ended",
+                "user.created",
+                "user.updated",
+                "user.erased",
+                "organization.created",
+                "organization.updated",
+                "kb.article_published",
+                "webhook.disabled"
+              ]
+            }
+          },
+          "active": { "type": "boolean" },
+          "header_names": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Names of the extra headers; values are never shown"
+          },
+          "failure_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Consecutive failed deliveries; at 50 the webhook is disabled"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "events",
+          "active",
+          "header_names",
+          "failure_count",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookDelivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "webhook_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The outbox event ID, also sent as X-Helpdesk-Event-Id"
+          },
+          "attempt": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "status_code": {
+            "anyOf": [{ "type": "integer", "minimum": 100, "maximum": 599 }, { "type": "null" }],
+            "description": "Null on a timeout"
+          },
+          "latency_ms": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "response_snippet": {
+            "anyOf": [{ "type": "string", "maxLength": 2048 }, { "type": "null" }],
+            "description": "The first 2 KB of the response"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ],
+            "description": "Null when no retry is planned"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "webhook_id",
+          "event_id",
+          "attempt",
+          "status_code",
+          "latency_ms",
+          "response_snippet",
+          "next_attempt_at",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookDeliveryListResponse": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WebhookDelivery" }
+          },
+          "meta": { "$ref": "#/components/schemas/PageMeta" },
+          "links": { "$ref": "#/components/schemas/PageLinks" }
+        },
+        "required": ["deliveries", "meta", "links"],
+        "additionalProperties": false
+      },
+      "WebhookHeader": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9-]+$"
+          },
+          "value": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        },
+        "required": ["name", "value"],
+        "additionalProperties": false
+      },
+      "WebhookListResponse": {
+        "type": "object",
+        "properties": {
+          "webhooks": { "type": "array", "items": { "$ref": "#/components/schemas/Webhook" } },
+          "meta": { "$ref": "#/components/schemas/PageMeta" },
+          "links": { "$ref": "#/components/schemas/PageLinks" }
+        },
+        "required": ["webhooks", "meta", "links"],
+        "additionalProperties": false
+      },
+      "WebhookResponse": {
+        "type": "object",
+        "properties": { "webhook": { "$ref": "#/components/schemas/Webhook" } },
+        "required": ["webhook"],
         "additionalProperties": false
       },
       "WeeklyInterval": {

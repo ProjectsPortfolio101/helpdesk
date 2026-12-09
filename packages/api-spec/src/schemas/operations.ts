@@ -23,6 +23,7 @@ import { ticketFieldOperations } from './ticket-fields.schema.ts';
 import { ticketOperations } from './tickets.schema.ts';
 import { triggerOperations } from './triggers.schema.ts';
 import { userOperations } from './users.schema.ts';
+import { webhookOperations } from './webhooks.schema.ts';
 
 /** Every operation, grouped by resource. Order does not matter: the output is sorted. */
 export const operations = [
@@ -48,6 +49,7 @@ export const operations = [
   ...helpCenterOperations,
   ...helpCenterArticleOperations,
   ...aiOperations,
+  ...webhookOperations,
 ] as const;
 
 /** Any one operation of the contract. */
