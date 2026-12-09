@@ -101,8 +101,8 @@ Vitest tests sit next to the code (`.test.ts`, `.integration.test.ts`); Playwrig
 
 - API: REST, contract-first (Zod schemas in `packages/api-spec`, OpenAPI generated, CI fails on drift); RFC 9457 errors; cursor pagination; `Idempotency-Key` on unsafe requests;
   `If-Match` on ticket updates; `snake_case` JSON, UTC ISO 8601.
-- Every ticket change is a `ticket_event` with `source` (`agent`, `rule:trigger:<id>`, `automation:<id>`,
-  `macro:<id>`, `ai`, `api`, `system`). Side effects go through the outbox, never inline.
+- Every ticket change is a `ticket_event` with `source` (`agent`, `end_user`, `rule:trigger:<id>`,
+  `automation:<id>`, `macro:<id>`, `ai`, `api`, `system`). Side effects go through the outbox, never inline.
 - Domain logic lives in `packages/domain` and `packages/rules` as pure functions with unit tests.
 - UI strings go through `packages/i18n`; no hard-coded English in components.
 - UI follows `docs/design/DESIGN.md` (tokens in `docs/design/theme.css`): use its colour, spacing, radius, type and component tokens and never invent new values. If a screen needs something DESIGN.md does not cover, stop and ask the orchestrator.
