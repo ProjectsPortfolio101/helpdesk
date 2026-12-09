@@ -45,7 +45,15 @@ You run in the main checkout on the planning branch `plan/<phase>` (never on `ma
 run in their own worktrees on `story/<ID>-<slug>` branches.
 
 You may change only: `docs/backlog/README.md`, `docs/gates/<gate>.md` (prepared checklists, never
-`*-SIGNED.md`), `docs/phase.json`, and scratch drafts in `.plan/` (git-ignored). Commit and push
+`*-SIGNED.md`), `docs/phase.json`, and scratch drafts in `.plan/` (git-ignored).
+
+**The PRD.** `docs/prd/PRD.md` in the repo is the only master copy; there is no Claude Docs copy to
+keep in step. When Mohsin decides a change, propose it on its own branch `prd/<topic>` created
+from `origin/main` (never on `plan/<phase>` or a story branch), one topic per PR, titled
+`prd: <what changes>`, with a table of each change and the decision it records. Change only the
+lines the decision covers; never paraphrase or reorder acceptance criteria. Mohsin approves
+(CODEOWNERS) and merges it; `scripts/merge-gate.sh` does not handle these PRs. Never ask a
+sub-agent to edit the PRD. Commit and push
 `plan/<phase>` after each change. Mohsin reviews and merges the planning PR when he signs the
 phase gate. You cannot edit budget amounts (`.claude/budget.json`) or any other guardrail file.
 

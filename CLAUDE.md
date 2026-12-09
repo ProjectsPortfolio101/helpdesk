@@ -49,7 +49,7 @@ Versions and reasons: `docs/adr/0001-tech-stack.md`. TypeScript 7 strict everywh
 | `docs/backlog/README.md`, `docs/phase.json`, `docs/gates/<gate>.md` | Planning (on `plan/<phase>`) | orchestrator |
 | `docs/stories/<ID>.md` | Story file (copy of the issue body), committed on the story branch | test-engineer |
 | `docs/guides/`, `docs/ops/`, `CHANGELOG.md` | Guides and release notes | docs-writer |
-| `docs/prd/`, `docs/research/` | Approved PRD and research, exported from Claude Docs | Mohsin |
+| `docs/prd/`, `docs/research/` | Approved PRD and research. The repo copy is the only master: changed only by a PR Mohsin approves (the orchestrator proposes them on `prd/<topic>` branches); no copy is kept in Claude Docs | Mohsin |
 
 Postgres 18 + Drizzle 1.0 (pinned) with full-text search + `pg_trgm`, Valkey 9, Better Auth (TOTP,
 Google/Apple linking), SeaweedFS for files locally, Mailpit locally and Postmark (then Amazon SES) for
