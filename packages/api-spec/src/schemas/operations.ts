@@ -4,6 +4,7 @@
 import { automationOperations } from './automations.schema.ts';
 import { aiOperations } from './ai.schema.ts';
 import { attachmentOperations } from './attachments.schema.ts';
+import { auditEventOperations } from './audit-events.schema.ts';
 import { authOperations } from './auth.schema.ts';
 import { chatOperations } from './chat.schema.ts';
 import { commentOperations } from './comments.schema.ts';
@@ -52,6 +53,7 @@ export const operations = [
   ...aiOperations,
   ...webhookOperations,
   ...suspendedEmailOperations,
+  ...auditEventOperations,
 ] as const;
 
 /** Any one operation of the contract. */

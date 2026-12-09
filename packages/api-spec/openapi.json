@@ -15,6 +15,7 @@
   "tags": [
     { "name": "AI" },
     { "name": "Attachments" },
+    { "name": "Audit log" },
     { "name": "Auth" },
     { "name": "Automations" },
     { "name": "Chat" },
@@ -197,6 +198,168 @@
           }
         },
         "x-capability": "ticket.read"
+      }
+    },
+    "/audit_events": {
+      "get": {
+        "operationId": "listAuditEvents",
+        "summary": "List audit events",
+        "description": "Newest first, kept 400 days. Every filter is optional and they combine. `action` is looked up inside its area.",
+        "tags": ["Audit log"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "page[size]",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 100",
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "page[after]",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from meta.after_cursor of the previous page",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["sign_in", "team", "rules", "settings", "data"] }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "session.created",
+                "session.failed",
+                "session.revoked",
+                "two_factor.enabled",
+                "two_factor.disabled",
+                "two_factor.reset",
+                "recovery_codes.regenerated",
+                "identity.linked",
+                "identity.unlinked",
+                "membership.role_changed",
+                "trigger.created",
+                "trigger.updated",
+                "trigger.deleted",
+                "webhook.created",
+                "webhook.updated",
+                "webhook.deleted",
+                "export.requested",
+                "user.erased",
+                "retention.completed"
+              ]
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "target_type",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z_]*$" }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "created_after",
+            "in": "query",
+            "required": false,
+            "description": "Events at or after this instant",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "required": false,
+            "description": "Events before this instant",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "required": false,
+            "description": "An exact address, matched on its salted hash (ADR 0007 section 5)",
+            "schema": { "type": "string", "maxLength": 45 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of audit events",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuditEventListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "audit.view"
       }
     },
     "/auth/password_reset": {
@@ -10393,6 +10556,134 @@
         "type": "object",
         "properties": { "download": { "$ref": "#/components/schemas/AttachmentDownload" } },
         "required": ["download"],
+        "additionalProperties": false
+      },
+      "AuditEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "area": { "type": "string", "enum": ["sign_in", "team", "rules", "settings", "data"] },
+          "action": {
+            "type": "string",
+            "enum": [
+              "session.created",
+              "session.failed",
+              "session.revoked",
+              "two_factor.enabled",
+              "two_factor.disabled",
+              "two_factor.reset",
+              "recovery_codes.regenerated",
+              "identity.linked",
+              "identity.unlinked",
+              "membership.role_changed",
+              "trigger.created",
+              "trigger.updated",
+              "trigger.deleted",
+              "webhook.created",
+              "webhook.updated",
+              "webhook.deleted",
+              "export.requested",
+              "user.erased",
+              "retention.completed"
+            ]
+          },
+          "actor_type": { "type": "string", "enum": ["user", "system", "anonymous"] },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ],
+            "description": "Set only when actor_type is user"
+          },
+          "target_type": {
+            "anyOf": [{ "type": "string", "maxLength": 100 }, { "type": "null" }],
+            "description": "For example user, trigger, webhook"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": { "type": "string", "maxLength": 100 },
+                "additionalProperties": {}
+              },
+              { "type": "null" }
+            ],
+            "description": "The object before a change; null for events"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": { "type": "string", "maxLength": 100 },
+                "additionalProperties": {}
+              },
+              { "type": "null" }
+            ],
+            "description": "The object after a change; null for events"
+          },
+          "details": {
+            "type": "object",
+            "propertyNames": { "type": "string", "maxLength": 100 },
+            "additionalProperties": {},
+            "description": "Facts about the action, for example counts or the sign-in method"
+          },
+          "ip": {
+            "anyOf": [{ "type": "string", "maxLength": 45 }, { "type": "null" }],
+            "description": "The caller address; blank after 30 days and null for worker jobs"
+          },
+          "user_agent": { "anyOf": [{ "type": "string", "maxLength": 512 }, { "type": "null" }] },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "area",
+          "action",
+          "actor_type",
+          "actor_id",
+          "target_type",
+          "target_id",
+          "before",
+          "after",
+          "details",
+          "ip",
+          "user_agent",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "AuditEventListResponse": {
+        "type": "object",
+        "properties": {
+          "audit_events": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AuditEvent" }
+          },
+          "meta": { "$ref": "#/components/schemas/PageMeta" },
+          "links": { "$ref": "#/components/schemas/PageLinks" }
+        },
+        "required": ["audit_events", "meta", "links"],
         "additionalProperties": false
       },
       "Automation": {

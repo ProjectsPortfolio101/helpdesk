@@ -125,6 +125,53 @@ export type AttachmentDownloadResponse = {
   download: AttachmentDownload;
 };
 
+export type AuditEvent = {
+  id: string;
+  area: 'sign_in' | 'team' | 'rules' | 'settings' | 'data';
+  action:
+    | 'session.created'
+    | 'session.failed'
+    | 'session.revoked'
+    | 'two_factor.enabled'
+    | 'two_factor.disabled'
+    | 'two_factor.reset'
+    | 'recovery_codes.regenerated'
+    | 'identity.linked'
+    | 'identity.unlinked'
+    | 'membership.role_changed'
+    | 'trigger.created'
+    | 'trigger.updated'
+    | 'trigger.deleted'
+    | 'webhook.created'
+    | 'webhook.updated'
+    | 'webhook.deleted'
+    | 'export.requested'
+    | 'user.erased'
+    | 'retention.completed';
+  actor_type: 'user' | 'system' | 'anonymous';
+  /** Set only when actor_type is user */
+  actor_id: string | null;
+  /** For example user, trigger, webhook */
+  target_type: string | null;
+  target_id: string | null;
+  /** The object before a change; null for events */
+  before: Record<string, unknown> | null;
+  /** The object after a change; null for events */
+  after: Record<string, unknown> | null;
+  /** Facts about the action, for example counts or the sign-in method */
+  details: Record<string, unknown>;
+  /** The caller address; blank after 30 days and null for worker jobs */
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+};
+
+export type AuditEventListResponse = {
+  audit_events: Array<AuditEvent>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
 export type Automation = {
   id: string;
   title: string;
@@ -1471,6 +1518,7 @@ export type OperationId =
   | 'getView'
   | 'linkIdentity'
   | 'listArticleRevisions'
+  | 'listAuditEvents'
   | 'listAutomations'
   | 'listChatMessages'
   | 'listGroupMemberships'
@@ -2008,6 +2056,45 @@ export interface OperationInputs {
       /** Opaque cursor from meta.after_cursor of the previous page */
       'page[after]'?: string;
       locale?: string;
+    };
+  };
+  /** List audit events */
+  listAuditEvents: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      area?: 'sign_in' | 'team' | 'rules' | 'settings' | 'data';
+      action?:
+        | 'session.created'
+        | 'session.failed'
+        | 'session.revoked'
+        | 'two_factor.enabled'
+        | 'two_factor.disabled'
+        | 'two_factor.reset'
+        | 'recovery_codes.regenerated'
+        | 'identity.linked'
+        | 'identity.unlinked'
+        | 'membership.role_changed'
+        | 'trigger.created'
+        | 'trigger.updated'
+        | 'trigger.deleted'
+        | 'webhook.created'
+        | 'webhook.updated'
+        | 'webhook.deleted'
+        | 'export.requested'
+        | 'user.erased'
+        | 'retention.completed';
+      actor_id?: string;
+      target_type?: string;
+      target_id?: string;
+      /** Events at or after this instant */
+      created_after?: string;
+      /** Events before this instant */
+      created_before?: string;
+      /** An exact address, matched on its salted hash (ADR 0007 section 5) */
+      ip?: string;
     };
   };
   /** List automations */
@@ -2740,6 +2827,7 @@ export interface OperationOutputs {
   getView: ViewResponse;
   linkIdentity: LinkIdentityResponse;
   listArticleRevisions: ArticleRevisionListResponse;
+  listAuditEvents: AuditEventListResponse;
   listAutomations: AutomationListResponse;
   listChatMessages: ChatMessageListResponse;
   listGroupMemberships: GroupMembershipListResponse;
@@ -2950,6 +3038,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: false,
   },
+  listAuditEvents: { method: 'GET', path: '/audit_events', base: 'api', csrf: false },
   listAutomations: { method: 'GET', path: '/automations', base: 'api', csrf: false },
   listChatMessages: {
     method: 'GET',
