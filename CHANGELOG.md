@@ -27,3 +27,8 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-02c Prove the sign-in approach before building accounts. Nothing changes for users yet: the
   team has chosen Better Auth, with a separate account for each workspace (ADR 0005). (Issue #112,
   PR #150)
+- ARCH-01b Ticket history and audit entries cannot be edited or deleted once written. Nothing changes
+  for users yet: the team has agreed how ticket events, side effects and audit entries are recorded
+  (ADRs 0006 and 0007). The database keeps IP addresses in clear for 30 days, then hashes them, and
+  keeps audit entries for 400 days. Migrations 0012 to 0014 add the three tables; the down step for
+  0013 empties the webhook delivery log. (Issue #113, PR #158)

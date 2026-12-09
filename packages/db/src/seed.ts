@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { ROLES } from './roles.ts';
 import { aiCallLogs, intents } from './schema/ai.ts';
+import { auditEvents } from './schema/audit.ts';
 import { chatSessions } from './schema/chat.ts';
 import { allowBlockRules, emailDomains, suspendedEmails } from './schema/email.ts';
 import {
@@ -25,6 +26,7 @@ import {
   kbSections,
   kbTranslations,
 } from './schema/kb.ts';
+import { outboxEvents } from './schema/outbox.ts';
 import { automationFires, automations, macros, triggers, views } from './schema/rules.ts';
 import { holidays, schedules, slaPolicies, ticketSlaTimers } from './schema/sla.ts';
 import { tenantSettings, tenants } from './schema/tenancy.ts';
@@ -32,6 +34,7 @@ import {
   attachments,
   comments,
   ticketCcs,
+  ticketEvents,
   ticketFieldValues,
   ticketFields,
   ticketMetrics,
@@ -169,6 +172,20 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
   await tx.insert(ticketFieldValues).values({ ...t, ticketId, fieldId, valueText: 'ORD-1001' });
   await tx.insert(ticketCcs).values({ ...t, ticketId, userId: ownerId });
   await tx.insert(ticketMetrics).values({ ...t, ticketId });
+  // One step of history (ADR 0006): the agent opened the ticket. seq comes from the trigger.
+  const [firstEvent] = await tx
+    .insert(ticketEvents)
+    .values({
+      ...t,
+      ticketId,
+      source: 'agent',
+      actorId: agentId,
+      payload: { changes: [{ field: 'status', from: 'new', to: 'open' }] },
+    })
+    .returning({ seq: ticketEvents.seq });
+  if (firstEvent?.seq !== 1) {
+    throw new Error(`The first ticket_event must get seq 1; got ${String(firstEvent?.seq)}.`);
+  }
 
   await tx
     .insert(chatSessions)
@@ -254,7 +271,14 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
       })
       .returning({ id: webhooks.id }),
   ).id;
-  await tx.insert(webhookDeliveries).values({ ...t, webhookId, eventId: await newId(tx) });
+  // The outbox event the delivery belongs to (ADR 0006): thin payload, ids only.
+  const eventId = one(
+    await tx
+      .insert(outboxEvents)
+      .values({ ...t, type: 'ticket.created', payload: { ticket_id: ticketId } })
+      .returning({ id: outboxEvents.id }),
+  ).id;
+  await tx.insert(webhookDeliveries).values({ ...t, webhookId, eventId });
   await tx.insert(slackConnections).values({ ...t, channel: '#support' });
 
   await tx.insert(emailDomains).values({ ...t, domain: 'example.com' });
@@ -273,6 +297,22 @@ async function seedTenant(tx: TenantTx, label: 'a' | 'b'): Promise<string> {
     .insert(aiCallLogs)
     .values({ ...t, ticketId, feature: 'draft', model: 'seed-model', templateVersion: 'v1' });
   await tx.insert(intents).values({ ...t, key: 'refund_request', title: 'Refund request' });
+
+  // One audit entry (ADR 0007): the owner created the webhook. Configuration only, kept by the
+  // per-action allowlist: the URL's origin (scheme and host), never the full URL, because a path or
+  // query can carry a secret; never the signing secret. The IP is from the RFC 5737 range.
+  await tx.insert(auditEvents).values({
+    ...t,
+    area: 'settings',
+    action: 'webhook.created',
+    actorType: 'user',
+    actorId: ownerId,
+    targetType: 'webhook',
+    targetId: webhookId,
+    after: { url_origin: 'https://hooks.example.com', events: ['ticket.created'], active: true },
+    ip: '192.0.2.10',
+    userAgent: 'Mozilla/5.0 (seed)',
+  });
 
   return tenantId;
 }

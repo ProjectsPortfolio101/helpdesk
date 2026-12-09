@@ -1,0 +1,351 @@
+# ADR 0006: Ticket history is an append-only log sealed by grants; side effects leave through a transactional outbox
+
+- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
+- Story: ARCH-01b (#113). Builds on ADR 0001 (BullMQ fed by the outbox), ADR 0002 (tenancy) and
+  ADR 0003 (IDs). ADR 0007 covers the audit log.
+- Longer than one page on purpose: it carries the columns and rules that the build run and later
+  stories follow literally.
+
+## Context
+
+Every ticket change must leave a record nobody can rewrite (TKT-02), and every side effect of a
+change (webhook, email, Slack, chat routing) must happen if the change commits and never if it
+rolls back (PRD sections 14 and 15, OPS-03). Erasure (PRV-02) must still be able to remove a
+person's words from history. Three failures to prevent: history edited by a bug or an attacker
+holding the app's database login; a side effect lost or sent for a change that never happened; a
+worker acting on one tenant's event with another tenant's data.
+
+**Forecast.** Prevents rewritten history and lost or phantom side effects. Cost to change later:
+the append-only rule and the `(ticket_id, seq)` order are a one-way door once reports and
+webhooks depend on them; outbox columns, retry numbers and retention are cheap. Revisit on the
+signals under "Revisit when".
+
+## Options
+
+**Keeping history unchangeable**
+
+1. **No UPDATE, DELETE or TRUNCATE privilege for the app roles (chosen).** Postgres refuses the
+   statement itself with error `42501`, before it looks at any row. Nothing in application code
+   can switch it off.
+2. **A trigger that raises on UPDATE and DELETE.** The table owner can disable a trigger,
+   TRUNCATE skips row triggers, and it raises a different error. Rejected.
+3. **A rule in application code only.** One bug or one stolen login rewrites history. Rejected.
+
+**Letting erasure change history anyway**
+
+1. **One fixed SQL function, run with the rights of a dedicated role that cannot log in and may
+   change two columns only (chosen).** The caller picks the ticket, never the statement.
+2. **The same function owned by the migrator.** It would run with owner rights over every table,
+   and in tests the migrator is a superuser, which skips RLS, so tests would not exercise what
+   production runs. Rejected.
+3. **A separate login role for the erasure job.** A third password and connection pool, and its
+   holder can run any UPDATE the grant allows, not one fixed statement. Rejected.
+4. **A role with `BYPASSRLS`.** Banned by ADR 0002.
+
+**Making side effects reliable**
+
+1. **Transactional outbox in Postgres, relayed to BullMQ (chosen).** The event row commits or
+   rolls back with the change. A relay hands it to BullMQ, which already does per-consumer
+   retries, schedules and dashboards.
+2. **Add the BullMQ job straight after COMMIT.** A crash between the two loses the side effect;
+   adding it before COMMIT sends effects for changes that roll back. Rejected.
+3. **Postgres as the only queue.** No hand-over step, but we would rebuild per-consumer retry
+   schedules that BullMQ has. ADR 0001 already chose BullMQ. Rejected.
+
+**Waking the relay.** RLS hides `outbox_event` until a tenant is set, so the relay cannot ask
+"which tenants have work?" in one query. (a) Poll every tenant every second: idle load grows with
+the tenant count. (b) **A `NOTIFY` doorbell carrying the tenant ID, plus a slow sweep (chosen):**
+load follows activity, and the sweep catches a missed doorbell. (c) A BullMQ hint from the API
+after COMMIT: can be lost like option 2, and jobs are never enqueued from a request.
+
+## Decision
+
+### 1. `ticket_event`: one row per step
+
+A row is everything one source changed on one ticket in one go. An agent's submit that sets the
+status and adds a reply is one row. Each trigger, automation or macro that then changes the
+ticket writes its own row with its own `source`. `ticket` stays the source of truth; the log
+explains it. Migration `0012_ticket-events.sql`.
+
+| Column | Type and rule | Meaning |
+| --- | --- | --- |
+| `tenant_id` | `uuid NOT NULL DEFAULT nullif(current_setting('app.tenant_id', true), '')::uuid REFERENCES tenant (id) ON DELETE CASCADE` | ADR 0002. The default lets helpers omit it; the policy still refuses a wrong value. |
+| `id` | `uuid NOT NULL DEFAULT uuidv7()` | ADR 0003. Always made by the database for this table. |
+| `ticket_id` | `uuid NOT NULL` | The ticket. |
+| `seq` | `integer NOT NULL DEFAULT 0 CHECK (seq >= 1)` | Position in the ticket's history: 1, 2, 3, no gaps. Set by the database (below); a supplied value is ignored. The default is a placeholder: if the trigger is ever missing, the CHECK fails the insert. |
+| `source` | `text NOT NULL`, CHECK below | What made the change. |
+| `actor_id` | `uuid` (nullable) | The person whose action it was. NULL when no person acted. |
+| `comment_id` | `uuid` (nullable) | The comment this step added, if any. Bodies stay in `comment`. |
+| `payload` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(payload) = 'object')` | `{"changes":[{"field","from","to"}]}`. IDs, enum values, numbers, booleans and timestamps only. Never changed after insert, by anyone. |
+| `free_text` | `jsonb`, NULL or an object | Text a person typed: old and new subject, text custom fields, keyed by field: `{"subject":{"from":"..","to":".."}}`. The only content erasure removes. |
+| `redacted_at` | `timestamptz`, `CHECK (redacted_at IS NULL OR free_text IS NULL)` | When erasure blanked `free_text`. |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | When it happened. |
+
+- **Payload rule.** `ticket_event.payload` holds only IDs and enum values (plus numbers, booleans
+  and timestamps) under a closed Zod allowlist (ARCH-02a, #12); anything personal (subject, tags,
+  text custom fields, CC addresses, filenames) goes in `free_text`, which erasure can reach.
+- **Keys.** `PRIMARY KEY (tenant_id, id)`; `UNIQUE (tenant_id, ticket_id, seq)`;
+  `FOREIGN KEY (tenant_id, ticket_id) REFERENCES ticket ON DELETE CASCADE`;
+  `FOREIGN KEY (tenant_id, actor_id) REFERENCES "user"` and
+  `FOREIGN KEY (tenant_id, comment_id) REFERENCES comment`, both with no action (never
+  `SET NULL`: that would be an update path into history). Indexes:
+  `(tenant_id, actor_id, created_at)` and `(tenant_id, comment_id) WHERE comment_id IS NOT NULL`,
+  so deleting tickets in bulk (PRV-03) does not scan the log once per comment.
+- **`source`.** Exactly the CLAUDE.md values, enforced by:
+  `CHECK (source ~ '^(agent|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$')`
+  where the ID is the rule's lower-case UUID, and `CHECK (source <> 'agent' OR actor_id IS NOT NULL)`.
+  `macro:<id>` rows carry the agent who applied the macro as `actor_id`. There is no foreign key
+  to the rule: history must outlive a deleted rule. The API shows the rule's current name, or
+  "Deleted trigger" (macro, automation) when it is gone.
+- **Gap: changes made by a customer** (an email reply, a reopen from the portal) have no value
+  in the list. Until Mohsin decides (question 1), record them as `system` with the customer as
+  `actor_id`.
+- **Order.** `seq` is assigned by a `BEFORE INSERT` trigger, `ticket_event_assign_seq()`, the same
+  idea as `next_ticket_number()` in ADR 0003: it locks the ticket row (`FOR NO KEY UPDATE`), then
+  sets `seq` to the ticket's highest `seq` plus 1. Writers to one ticket therefore queue, and the
+  unique key refuses a duplicate whatever the code does. History reads are
+  `ORDER BY seq`. It relies on the default isolation level (READ COMMITTED), which `withTenant`
+  uses. **Lock order:** a transaction that will write a `ticket_event` locks the ticket row
+  before any `chat_session` row (`lockTicket(tx, ticketId)` first in the use case), or two chat
+  flows can deadlock. The function runs as the caller (not `SECURITY DEFINER`), so RLS and the
+  caller's grants apply; its body, as checked by hand:
+
+```sql
+CREATE FUNCTION ticket_event_assign_seq() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  PERFORM 1 FROM public.ticket
+    WHERE tenant_id = NEW.tenant_id AND id = NEW.ticket_id
+    FOR NO KEY UPDATE;
+  SELECT coalesce(max(seq), 0) + 1 INTO NEW.seq
+    FROM public.ticket_event
+    WHERE tenant_id = NEW.tenant_id AND ticket_id = NEW.ticket_id;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ticket_event_assign_seq BEFORE INSERT ON ticket_event
+  FOR EACH ROW EXECUTE FUNCTION ticket_event_assign_seq();
+```
+
+### 2. Append-only by grants
+
+```sql
+REVOKE ALL ON ticket_event FROM PUBLIC, helpdesk_api, helpdesk_worker;
+GRANT SELECT, INSERT ON ticket_event TO helpdesk_api, helpdesk_worker;
+```
+
+UPDATE, DELETE, TRUNCATE, `SELECT ... FOR UPDATE` and `INSERT ... ON CONFLICT DO UPDATE` all raise
+`42501` for both roles, even when they match no row. No trigger is involved. RLS is enabled and
+forced with the exact ADR 0002 policy. No later migration may use `GRANT ... ON ALL TABLES`.
+
+**What append-only does not mean.** Deleting a whole ticket (retention, PRV-03) deletes its
+events through the foreign key, which needs no DELETE grant on `ticket_event`. A ticket's history
+goes only with the ticket, and that deletion is counted in the audit log (ADR 0007).
+
+### 3. Erasure (PRV-02) without UPDATE grants
+
+Arrives with PRV-02a as its own migration (next free number), not in this story's build:
+
+- Role `helpdesk_maintenance`: `NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE`,
+  owns no table. Grants: `USAGE` on the schema, `SELECT` on `ticket_event`,
+  `UPDATE (free_text, redacted_at)` on `ticket_event`. Nothing else here (ADR 0007 adds its own).
+- Function `erase_ticket_event_free_text(p_ticket_id uuid) RETURNS integer`: `SECURITY DEFINER`,
+  `SET search_path = pg_catalog, pg_temp`, every table written as `public.<name>`, owned by
+  `helpdesk_maintenance`. It raises `42501` when `app.tenant_id` is unset, then sets
+  `free_text = NULL, redacted_at = now()` on that ticket's rows in the current tenant and returns
+  the count (for the audit record). `REVOKE ALL ... FROM PUBLIC`; `GRANT EXECUTE` to
+  `helpdesk_worker` only.
+- Because the owner is an ordinary role, RLS applies inside the function: it can only reach the
+  tenant in `app.tenant_id`. Because of the column grant, even a wrong function body could not
+  change `payload`, `source`, `actor_id`, `seq` or `created_at`. Statuses, times and who did what
+  survive erasure, which is what "tickets keep their statistics" needs. `actor_id` keeps
+  pointing at the user row, which erasure turns into "Erased user".
+- To hand the function to the role, a migrator that is not a superuser (managed Postgres, G4)
+  runs, in the same migration: `GRANT helpdesk_maintenance TO CURRENT_USER WITH SET TRUE, INHERIT
+  FALSE`; `GRANT CREATE ON SCHEMA public TO helpdesk_maintenance`; `ALTER FUNCTION ... OWNER TO
+  helpdesk_maintenance`; then revokes both grants.
+
+### 4. `outbox_event`
+
+Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
+
+| Column | Type and rule | Meaning |
+| --- | --- | --- |
+| `tenant_id` | as `ticket_event.tenant_id` | Every row has it; the worker sets `app.tenant_id` from it before acting. |
+| `id` | `uuid NOT NULL DEFAULT uuidv7()` | The event ID. It is the consumer idempotency key and the webhook `X-Helpdesk-Event-Id`. |
+| `type` | `text NOT NULL CHECK (type ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | `resource.action` from PRD section 15, for example `ticket.status_changed`. |
+| `payload` | `jsonb NOT NULL DEFAULT '{}'`, an object | Thin: IDs, enum values and `ticket_event_seq`. No names, email addresses or message text. |
+| `status` | `text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'dead'))` | `sent` = handed to BullMQ. `dead` = the dead-letter state. |
+| `attempts` | `integer NOT NULL DEFAULT 0 CHECK (attempts >= 0)` | Hand-over attempts so far. |
+| `available_at` | `timestamptz NOT NULL DEFAULT now()` | Not claimed before this time (backoff). |
+| `last_error` | `text CHECK (char_length(last_error) <= 200)` | An error code, never payload content. |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | |
+| `published_at` | `timestamptz`, `CHECK ((status = 'sent') = (published_at IS NOT NULL))` | When it was handed over. |
+
+- `PRIMARY KEY (tenant_id, id)`. Indexes: `(tenant_id, available_at, id) WHERE status = 'pending'`
+  and `(tenant_id, id) WHERE status = 'dead'`. RLS enabled and forced, ADR 0002 policy.
+  `GRANT SELECT, INSERT, UPDATE, DELETE` to both roles, like every other table.
+- The same migration adds the foreign key that `0009` left open:
+  `webhook_delivery (tenant_id, event_id) REFERENCES outbox_event (tenant_id, id) ON DELETE CASCADE`,
+  added `NOT VALID`, then `VALIDATE`d, with the index `webhook_delivery_event_idx` on
+  `(tenant_id, event_id)` so the cascade from retention deletes does not scan `webhook_delivery`.
+  Both run in the one migration transaction, so the pair gives no locking benefit; it must not be
+  copied for a large populated table (there, `VALIDATE` goes in a later migration). Checked by
+  hand (Postgres 18.7): a migrator that is the owner but not a superuser validates a foreign key
+  under the table's forced RLS, so with `app.tenant_id` unset it sees no row and accepts orphans.
+  Here that is harmless (demo data only before G4, and the down empties the table); for any later
+  foreign key on a populated tenant table it is not (follow-up for ADR 0002). The two-tenant
+  seed must insert an `outbox_event` row first and use its ID.
+- **Down loses the delivery log.** `0013_outbox.down.sql` empties `webhook_delivery` (with
+  `TRUNCATE`, which RLS does not filter) as well as dropping `outbox_event`: every delivery attempt
+  points at an outbox event, and orphans would fail the `VALIDATE` when `0013` is applied again.
+  Header: `Reversible: yes, loses the webhook delivery log`. Keeping the rows was rejected: the
+  only way back up would be to leave the key `NOT VALID` or to invent outbox rows.
+- **Written in the same transaction.** A use case does all of this inside one `withTenant`: lock
+  and change the ticket, update `ticket_metrics`, `appendTicketEvent(tx, ...)`, then
+  `enqueueOutboxEvent(tx, ...)` once per event name. One COMMIT or one ROLLBACK covers them all.
+  No use case calls BullMQ, sends email or makes an HTTP request.
+- **Doorbell.** An `AFTER INSERT` row trigger runs `pg_notify('outbox_event', NEW.tenant_id::text)`.
+  Postgres delivers it only at COMMIT, once per tenant per transaction, and not at all on
+  ROLLBACK.
+- **Claim.** The relay (`apps/worker/src/outbox/`) holds one direct connection that runs
+  `LISTEN outbox_event`. For each tenant ID it hears, and for every tenant in a sweep every
+  30 seconds (a BullMQ Job Scheduler, which also serves as the retry timer), it runs
+  `drainOutbox(tenantId)`: inside `withTenant(tenantId)`,
+  `SELECT ... FROM outbox_event WHERE status = 'pending' AND available_at <= now() ORDER BY
+  available_at, id LIMIT 100 FOR UPDATE SKIP LOCKED`, so two relays never take the same row and
+  RLS shows only that tenant's rows. For each row it validates `type` and `payload` against
+  `@helpdesk/api-spec/events`, adds one BullMQ job per interested queue with
+  `jobId = outbox_event.id` and data `{ tenantId, eventId }`, then sets `status = 'sent'`,
+  `published_at = now()`, `attempts = attempts + 1`, and commits. It repeats until no row is left.
+- **Delivery is at least once.** If the relay dies after adding jobs and before COMMIT, the rows
+  stay `pending` and are handed over again. So every consumer must be safe to run twice for the
+  same key, **`outbox_event.id` plus the consumer's name**: BullMQ drops a second job with the
+  same `jobId` while the first exists, and the consumer either upserts by event ID, or records
+  `(tenant_id, event_id, target)` under a unique key in the same transaction as its effect, or
+  (for a send it cannot undo) passes the ID to the receiver. Each consumer story names which.
+  Order is best effort: a consumer that needs order compares `ticket_event_seq`.
+- **The consumer sets the tenant.** A job runs `withTenant(job.data.tenantId)` and loads the
+  outbox row by `eventId`. A wrong pair finds no row under RLS and the job fails closed.
+  Consumers read current rows for names and text, so an erased person's data is never re-sent.
+- **Retries and dead letters, two levels.**
+  1. _Hand-over._ A row the relay cannot hand over (unknown `type`, payload fails its schema)
+     gets `attempts + 1`, `last_error`, and a new `available_at`: now plus
+     `least(3600, 10 * 4^(attempts - 1))` seconds, that is 10 s, 40 s, 160 s, 640 s, 2560 s, then
+     hourly. After the 8th failure it becomes `dead`. If Valkey or Postgres is down, the whole
+     batch rolls back and no attempt is counted: an outage never dead-letters events.
+  2. _Side effect._ A failing consumer job is retried by BullMQ with that queue's own backoff
+     (webhooks: the INT-01 schedule) and then stays in the queue's failed set.
+     `dead` rows and failed jobs together are the dead-letter queue of OPS-03; an admin can
+     requeue either, keeping the event ID.
+
+### 5. Retention, growth and partitioning
+
+- **No partitioning now.** `ticket_event` is read by ticket and deleted by ticket, never by age,
+  so time partitions would not help, and a time partition key would have to join every unique
+  key, which breaks `UNIQUE (tenant_id, ticket_id, seq)`. The PRD's largest tenant (100,000
+  tickets, 1 million comments) is about 3 million rows, around 1 GB with indexes. Partitions also
+  appear as tables to the table-list test and the RLS lint. If it is ever needed, partition by
+  `HASH (tenant_id)`: every key already starts with `tenant_id`.
+- `ticket_event` rows live as long as their ticket. `outbox_event`: the nightly retention job
+  deletes `sent` rows after 14 days (the webhook delivery-log window, so redelivery still finds
+  the event) and `dead` rows after 30 days, per tenant.
+
+### 6. Where the code goes
+
+| What | Where | Built by |
+| --- | --- | --- |
+| `appendTicketEvent(tx, { ticketId, source, actorId, commentId?, payload, freeText? })`, returning `{ id, seq }`; `lockTicket(tx, ticketId)` | `packages/services/src/events/` | backend-dev, with TKT-01 and TKT-02 |
+| `enqueueOutboxEvent(tx, { type, payload })`, `drainOutbox(tenantId, publish)` | `packages/services/src/outbox/` | backend-dev |
+| The relay: listener, sweep scheduler, event-to-queue routing | `apps/worker/src/outbox/`, `apps/worker/src/schedulers/` | backend-dev |
+| Zod schemas: `ticket_event` payload and free text, each outbox event | `packages/api-spec/src/events/` | ARCH-02a (#12) |
+| Typed mirror | `packages/db/src/schema/tickets.ts` (`ticket_event`), `outbox.ts` | this story's build run |
+
+Helpers take `tx` and never a tenant ID. Only these helpers insert into the two tables.
+
+**Build run for this story.** Three expand migrations, each with a `.down.sql` that drops what it
+added (data lost) and the header `Phase: expand. Reversible: yes` (`0013` adds "loses the webhook
+delivery log", above): `0012_ticket-events.sql`,
+`0013_outbox.sql`, `0014_audit.sql` (ADR 0007). `0001` to `0011` are not edited. In
+`TENANT_TABLES`: `ticket_event` after `ticket_metrics`; `outbox_event` in a new group before
+`webhook` (its seed row must exist before `webhook_delivery`); `audit_event` in a new last group.
+`seedTwoTenants()` inserts one row per tenant in each. Every table and policy gets its comment.
+
+### Differences from PRD section 14
+
+`ticket_event.changes` is `payload` plus `free_text` and `redacted_at`; `seq` is added. "The
+erasure role" is the owner of one function, not a login. `outbox_event` gains `status`,
+`attempts`, `available_at` and `last_error`.
+
+## Consequences
+
+- No story writes ordering, retry or "did it commit?" logic: the database and the relay own it.
+- The ARCH-01a leak test runs `UPDATE` and `DELETE` on every table in `TENANT_TABLES` and expects
+  zero rows. On `ticket_event` and `audit_event` those statements now raise `42501`, which is a
+  stronger refusal, but that test fails until test-engineer lets it accept `42501` for
+  append-only tables. The story's "no change to those tests" cannot hold for that one test;
+  reported to the orchestrator before the build run.
+- `UNIQUE (tenant_id, ticket_id, seq)` exists, but because the trigger replaces any supplied
+  `seq`, copying a row with a new `id` still works (the positive control in the story's test).
+- Webhooks and emails show a record as it is when delivered, not as it was when the event
+  happened. A worker outage delays side effects; it does not lose them.
+- G4: the relay's `LISTEN` needs one direct connection, not a transaction-mode pooler. The
+  migrator needs `CREATEROLE`, as today. Nothing else blocks the move.
+
+## How it is tested (fitness checks)
+
+- `packages/db/src/append-only.integration.test.ts` (this story): UPDATE and DELETE on
+  `ticket_event` raise `42501` as each app role and the row is unchanged; INSERT works.
+- `lintRls()`, the leak test and the table-list test cover both tables once they are in
+  `TENANT_TABLES` and the seed (leak test change above).
+- The constraints (`source` CHECK, the unique `seq`, the `status` and `published_at` CHECK) are
+  in the migrations: the database refuses whatever the code does.
+- **Checked by hand, not yet by a committed test** (throwaway script, Postgres 18.7, migrator
+  without superuser, 9 Dec 2026): every statement in section 2 raises `42501`; 200 inserts from 8
+  parallel writers on one ticket gave `seq` 1 to 201 with no gap and no error; an insert that
+  supplies a duplicate `seq`, or none, gets the next one, and with the trigger dropped the insert
+  fails the CHECK; the erasure function changed 1 row in its own tenant and none for a ticket of
+  the other tenant, a variant with no tenant filter of its own still could not reach the other
+  tenant (RLS), and a variant that tried to update `source` got `42501`; the owner hand-over in
+  section 3 worked as written; deleting a ticket removed its events; the doorbell fired once
+  after COMMIT and not after ROLLBACK; the claim query returned one tenant's rows. The script is
+  thrown away; these become the committed tests listed next.
+- **Round trip, checked by hand** (fix round 1, Postgres 18.7, migrator both superuser and
+  non-superuser owner): migrate, `seedTwoTenants()`, run the `0014`, `0013`, `0012` downs, migrate
+  again. It succeeds, `webhook_delivery` is empty, and the key is valid with its index. With the
+  old down (rows kept), the superuser migrator fails the `VALIDATE` and the non-superuser one
+  accepts the 2 orphan rows (above).
+- **Tests later stories must add:** a catalog test that the app roles hold no UPDATE, DELETE,
+  TRUNCATE, REFERENCES or TRIGGER privilege and no column-level UPDATE on `ticket_event` and
+  `audit_event` (test-engineer, with the build run); parallel writers stay gapless (TKT-02); a
+  relay killed between enqueue and COMMIT produces one effect, two relays never claim one row,
+  and a rolled-back change leaves no outbox row (the outbox helper story); erasure in tenant A
+  leaves tenant B unchanged (PRV-02a); a boundary rule that `apps/api` does not import `bullmq`.
+
+## Revisit when
+
+`ticket_event` passes 500 million rows or its vacuum time hurts; the oldest `pending` outbox row
+is regularly older than 60 seconds; there are more than about 5,000 tenants (sweep cost); p95 of
+a ticket write shows waits on the ticket row lock; or a consumer needs strict ordering.
+
+## Questions Mohsin checks at G0
+
+1. Changes made by a customer have no `source` value. Add `end_user` to the CLAUDE.md list
+   (recommended), or keep recording them as `system` with the customer as actor?
+2. Is it acceptable that deleting a ticket under retention (PRV-03) deletes its history too, with
+   only the count kept in the audit log?
+3. Erasure removes typed text (old and new subjects, text fields) from history and keeps
+   statuses, times and who acted. Is that the right line?
+4. Webhooks and emails carry the record as it is at delivery time, because outbox events hold IDs
+   only. Acceptable, including for redelivery?
+5. Is the role name `helpdesk_maintenance` final? Role names are hard to change later.
+6. Keep handed-over outbox rows 14 days and dead ones 30 days? The two numbers are linked: the
+   foreign key cascades, so the webhook delivery log shown to admins is also kept 14 days.
+   Changing one changes the other.
+7. History shows a rule's current name, or "Deleted trigger" once it is gone. Acceptable, or
+   should each event keep the name as it was?
+8. Build the erasure role and function with PRV-02a in P6 (recommended, with their own tests), or
+   earlier so they are proven under CI before G0?
+9. Is every difference from PRD section 14 listed above acceptable?
