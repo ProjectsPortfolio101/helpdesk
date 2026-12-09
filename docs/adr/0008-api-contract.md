@@ -196,17 +196,80 @@ Copy `tickets.schema.ts` (full resource), `comments.schema.ts` (nested resource)
    `src/client/api-client.ts` with the schema change. If it prints `spec lint:` lines or throws,
    fix the schema it names; never edit the generated files or the lint.
 9. Run `pnpm --filter @helpdesk/api-spec test` and `typecheck`.
+10. Two resources reuse lists from `src/events/event-payloads.ts` (import them, never retype
+    them): a webhook's `events` items are `WebhookEventType`; an audit event's `area` is
+    `z.enum(AUDIT_AREAS)` and its `action` filter is one of the keys of `auditActions`.
 
-### 10. Webhook payload envelope (INT-01)
+### 10. Event catalogue and webhook envelope (PRD section 15, INT-01)
 
-A delivery is a JSON POST of `{ id, type, created_at, tenant_id, data }`: `id` is the
-`outbox_event.id` (also sent as `X-Helpdesk-Event-Id`, stable across redelivery), `type` is the
-`resource.action` name, `data` is that event's payload schema from `src/events/`. `data` is thin
-(IDs, enum values, numbers, booleans, timestamps; ADR 0006): a receiver that needs a subject or
-a name calls the API with its own credentials, so a webhook can never carry more than its owner
-may read. Signature: `X-Helpdesk-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, 5-minute
-replay window. The event catalogue and the envelope schema are written in this story's second
-run, in `src/events/`.
+The events live in `src/events/event-payloads.ts` (`@helpdesk/api-spec/events`):
+`OUTBOX_EVENT_TYPES` (the 20 names), `outboxEventSchemas` (one closed payload schema each) and
+`webhookEnvelopeSchema(type)`. A use case calls `enqueueOutboxEvent(tx, { type, payload })`
+(ADR 0006) once for **each** row below that applies to the step, so one PATCH that solves and
+reassigns a ticket raises `ticket.updated`, `ticket.status_changed`, `ticket.solved` and
+`ticket.assigned`. The relay dead-letters a type or payload that is not in this file.
+
+| Event | Raised when | Payload keys | Webhook |
+| --- | --- | --- | --- |
+| `ticket.created` | a ticket is created (history step 1) | `ticket_id`, `ticket_event_seq` | yes |
+| `ticket.updated` | a later step changed at least one field | those two, `changes` (the step's history payload; text fields appear without values) | yes |
+| `ticket.comment_added` | a step added a comment | those two, `comment_id`, `public` | yes |
+| `ticket.status_changed` | the status changed | those two, `from`, `to` | yes |
+| `ticket.assigned` | the assignee or the group changed, including to nobody | those two, `assignee_id`, `group_id`, `previous_assignee_id`, `previous_group_id` | yes |
+| `ticket.solved` | the status became `solved` | those two | yes |
+| `ticket.reopened` | the status went from `solved` back to `open` | those two | yes |
+| `sla.warning` | a clock reached 75% of its target (SLA-01) | `ticket_id`, `timer_id`, `metric`, `due_at` | yes |
+| `sla.breached` | a clock passed its target | those four, `breached_at` | yes |
+| `chat.started` | a visitor started a chat | `chat_session_id`, `ticket_id` | yes |
+| `chat.agent_joined` | an agent accepted or was transferred the chat | those two, `agent_id` | yes |
+| `chat.message_created` | a chat message was saved | those two, `comment_id`, `chat_seq` | **never** |
+| `chat.ended` | the chat closed | those two, `state` (`ended` or `visitor_left`) | yes |
+| `user.created` | a user row was created | `user_id`, `role` | yes |
+| `user.updated` | a profile field changed (not presence) | `user_id`, `changed_fields` (names only) | yes |
+| `user.erased` | the erasure job finished (PRV-02a) | `user_id` | yes |
+| `organization.created` | an organisation was created | `organization_id` | yes |
+| `organization.updated` | an organisation or its domains changed | `organization_id`, `changed_fields` (names only) | yes |
+| `kb.article_published` | a revision was published | `article_id`, `revision_id` | yes |
+| `webhook.disabled` | 50 deliveries in a row failed (INT-01b) | `webhook_id`, `reason`, `failure_count` | yes |
+
+- **Webhooks receive every event except `chat.message_created`** (too chatty; a V1 option).
+  `WebhookEventType` is that list: `webhook.events` and the `/webhooks` request schemas must use
+  it, so subscribing to `chat.message_created` is a 400. The delivery job also skips it.
+- **Envelope.** A delivery is a JSON POST of `{ id, type, created_at, tenant_id, data }`: `id` is
+  the `outbox_event.id` (also sent as `X-Helpdesk-Event-Id`, the same on redelivery), `type` is the
+  event name, `created_at` is `outbox_event.created_at`, `data` is the stored payload, unchanged.
+  Signature: `X-Helpdesk-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, 5-minute replay
+  window. Receivers must ignore keys they do not know: new keys are additive changes.
+- `data` is thin, so a receiver learns that ticket X was solved, not its subject. The MVP has no
+  API keys (V1), so a receiver cannot yet fetch the rest. Whether INT-01b adds the current record
+  next to `data` is G0 question 13; either answer leaves `data` and the stored payloads as they are.
+
+### 11. What is stored about an event (`src/events/`, ADR 0006 and 0007)
+
+- **Closed payloads.** `eventPayloadSchemas` holds the `ticket_event.payload` schema and the 20
+  outbox schemas. Every object is `z.strictObject`; every string is an enum, a literal, a UUID or a
+  timestamp. No name, address, subject, tag or message can be written, because no key accepts one.
+- **`ticket_event.payload`** is `{ changes: [...] }`, one entry per changed field, told apart by
+  `field`. Fields whose values are IDs, enum values or timestamps carry `from` and `to` (`status`,
+  `priority`, `type`, `due_at`, `requester_id`, `assignee_id`, `group_id`, `organization_id`,
+  `cc` as user IDs). Text fields carry no value: `{ field: 'subject' }`, `{ field: 'tags' }`,
+  `{ field: 'custom_field', field_id }`.
+- **`ticket_event.free_text`** (`freeTextSchema`) holds those values:
+  `{ subject: { from, to }, tags: { from, to }, custom_fields: { <field_id>: { from, to } } }`.
+  **Every custom field value goes here, whatever the field's type**: a workspace decides what a
+  field means, so an integer can be a customer number. Erasure sets the column to NULL (ADR 0006).
+- **`GET /tickets/{id}/events`** builds each `TicketChange` from both: `field` is the payload's
+  `field` (`custom_field:<field_id>` for a custom field); `from` and `to` come from the payload,
+  or from `free_text` for a text field, and are null once `redacted_at` is set.
+- **`TICKET_FIELD_HISTORY`** classifies every field of the `Ticket` record as `payload`,
+  `free_text` or `not_recorded`. A field added to `Ticket` and not classified is a type error.
+- **`auditActions`** is the ADR 0007 list: each action as `thing.verb` with its `area` and the keys
+  `recordAuditEvent` keeps in `before`, `after` and `details`. Any other key is dropped; an action
+  not on the list cannot be recorded. A webhook address is `url_origin` only. The list lives here,
+  next to the other stored-event shapes, not in `packages/domain` as ADR 0007 first said.
+- **To add** a history field, an event or an audit action: edit `event-payloads.ts` in a PR with
+  the `security` label, following the header comment of that file. When unsure whether a value is
+  text, it is `free_text`: text can move into the payload later; a payload row can never be cleaned.
 
 ## Consequences
 
@@ -219,6 +282,11 @@ run, in `src/events/`.
   apps/api must use the same `fastify` range (a pnpm catalog entry when devops adds one).
 - The capability list lives in `api-spec` until IAM-05 moves it to
   `packages/domain/src/permissions` and re-exports it here; the names must not change.
+- **Stored payloads are erasure-safe by construction.** `ticket_event.payload` and
+  `outbox_event.payload` cannot be edited (ADR 0006), and their schemas have no key that accepts
+  free text, so erasure (PRV-02) never has to reach them: blanking `free_text` is enough. The cost:
+  history of an erased person's tickets shows that a subject, tag or custom field changed, not to
+  what; and a webhook says what happened, not the record's content.
 - **G4 cloud move:** nothing here blocks it. The contract has no host, disk or process state;
   server URLs are variables.
 
@@ -233,9 +301,15 @@ run, in `src/events/`.
 | Client compiles | `src/generate/client.test.ts` (`tsc`, TypeScript 7, strict) | the client has a type error |
 | Capability named | `tsc` | `access` names a capability outside the section 17 list |
 | Strict requests, snake_case paths, unique IDs, stale public entries, unsupported client keywords | the generator throws, so the drift test and `generate` fail | any of them is broken |
+| No free text in a stored payload | `src/events/event-payloads.test.ts` walks every schema in `eventPayloadSchemas` | a payload has a free string or an object that accepts unknown keys |
+| Every ticket field classified; every event name has a schema | `tsc` (`TICKET_FIELD_HISTORY`, `outboxEventSchemas`) | a `Ticket` field or an event name is added without one |
+| Audit actions are an allowlist | same test file | an action is not `thing.verb`, a key is not snake_case, or a key names a secret, token, password or reset link |
 
 Follow-up checks owned by later stories: TEN-01 adds an apps/api test that every contract
-operation has a route and no route exists outside the contract; IAM-05 tests the public list.
+operation has a route and no route exists outside the contract; IAM-05 tests the public list;
+the outbox helper story tests that `enqueueOutboxEvent` and `appendTicketEvent` refuse a payload
+that fails its schema; the first IAM story with `recordAuditEvent` tests that it keeps only the
+listed keys and throws on an unlisted action (ADR 0007).
 
 ## Revisit when
 
@@ -275,3 +349,19 @@ operation has a route and no route exists outside the contract; IAM-05 tests the
     `/requests` resource to PRD section 15 (Zendesk's name) with a customer-safe record, built
     with the portal stories, and keep `/tickets` for staff. Until you decide, the exemplars
     describe the staff view only.
+12. Every custom field value is kept in `free_text`, so erasing a person also removes the old
+    and new values of drop-downs, checkboxes and numbers from that ticket's history (the history
+    still shows which field changed and when). Recommended, because a payload row can never be
+    cleaned and a workspace can put anything in a field. Accept, or keep non-text types in the
+    payload?
+13. A webhook body carries IDs and enum values only, and the MVP has no API keys for a receiver to
+    fetch the rest (V1). Options: (a) thin only in the MVP; (b) INT-01b adds the current record
+    (`ticket`, `user` or `organization`, as the API returns it at delivery time) next to `data`,
+    never stored in the outbox. Recommendation: (b), decided before INT-01b; it matches ADR 0006
+    question 4 and is an additive change to the envelope.
+14. The audit action list lives in `packages/api-spec/src/events/` (this story's rule), not in
+    `packages/domain/src/audit/` as ADR 0007 first said. ADR 0007 is updated. Accept?
+15. The audit list holds the nine ADR 0007 actions plus ten the PRD names (two-factor disabled and
+    reset, recovery codes, identity unlinked, trigger created and deleted, webhook created,
+    updated and deleted, the retention run). Automations, macros, views, SLA policy and settings
+    changes are added by their own stories. Is that the right starting list?

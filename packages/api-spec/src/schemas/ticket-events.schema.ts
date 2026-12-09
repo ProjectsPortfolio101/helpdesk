@@ -21,8 +21,11 @@ export const EventSource = z
 const ChangeValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);
 
 /**
- * One field change. Text values (subject, text custom fields) come from `free_text` (ADR 0006) and
- * read null once erasure has redacted them; `redacted_at` on the event says so.
+ * One field change, built from the stored `payload` and `free_text` of the event (ADR 0008
+ * section 11; schemas in `../events/event-payloads.ts`). `field` is the payload's `field`, or
+ * `custom_field:<ticket_field id>` for a custom field. Values of text fields (subject, tags, every
+ * custom field) come from `free_text` and read null once erasure has redacted them; `redacted_at`
+ * on the event says so.
  */
 export const TicketChange = named(
   'TicketChange',

@@ -75,7 +75,7 @@ Migration `0014_audit.sql`.
 | `target_type` | `text CHECK (target_type ~ '^[a-z][a-z_]*$')` | The object: `user`, `trigger`, `sla_policy`, `tenant_settings`, `session`. |
 | `target_id` | `uuid`, `CHECK (target_id IS NULL OR target_type IS NOT NULL)` | Its ID. No foreign key: the log outlives a deleted rule. |
 | `before`, `after` | `jsonb` (nullable) | The object before and after, for changes to roles, rules, settings and identities. NULL for sign-ins. |
-| `details` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(details) = 'object')` | Facts about the action with no personal data: counts for an erasure or a retention run, the reason a sign-in failed, the provider linked. |
+| `details` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(details) = 'object')` | Facts about the action with no personal data: counts for an erasure or a retention run, the reason a sign-in failed, how the person signed in. A linked or unlinked provider is in `after` or `before`. |
 | `ip` | `inet` (nullable) | The caller's address. Personal data: blanked after 30 days. NULL for worker jobs. |
 | `ip_hash` | `text CHECK (ip_hash ~ '^[0-9a-f]{64}$')` | HMAC-SHA-256 of the tenant ID and the address, hex, with the key `AUDIT_IP_HASH_KEY` from the environment (a secrets manager at G4). Differs per workspace. Kept for the row's life. |
 | `user_agent` | `text CHECK (char_length(user_agent) <= 512)` | The browser string, cut to 512 characters by the helper. Kept for the row's life. |
@@ -106,7 +106,8 @@ database seals the workspace, not the role within it.
 `recordAuditEvent(tx, { action, actor, target?, before?, after?, details?, request? })` lives in
 `packages/services/src/privacy/record-audit-event.ts` (security-reviewed lane). The list of
 actions, each with its area and the keys it may keep in `before`, `after` and `details`, is pure
-data in `packages/domain/src/audit/`. The helper looks up the area, computes `ip_hash`, cuts the
+data: `auditActions` in `@helpdesk/api-spec/events` (ARCH-02a, ADR 0008 section 11; first planned
+for `packages/domain/src/audit/`). The helper looks up the area, computes `ip_hash`, cuts the
 user agent, and **keeps only the allowed keys** of that action: an allowlist, never a denylist, so
 a field nobody classified (a credential column a later story adds) is dropped by default. Full
 webhook URLs, secrets, tokens and password-reset links are never on any action's list.

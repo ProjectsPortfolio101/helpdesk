@@ -77,14 +77,17 @@ explains it. Migration `0012_ticket-events.sql`.
 | `source` | `text NOT NULL`, CHECK below | What made the change. |
 | `actor_id` | `uuid` (nullable) | The person whose action it was. NULL when no person acted. |
 | `comment_id` | `uuid` (nullable) | The comment this step added, if any. Bodies stay in `comment`. |
-| `payload` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(payload) = 'object')` | `{"changes":[{"field","from","to"}]}`. IDs, enum values, numbers, booleans and timestamps only. Never changed after insert, by anyone. |
-| `free_text` | `jsonb`, NULL or an object | Text a person typed: old and new subject, text custom fields, keyed by field: `{"subject":{"from":"..","to":".."}}`. The only content erasure removes. |
+| `payload` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(payload) = 'object')` | `{"changes":[{"field","from","to"}]}`. IDs, enum values, numbers, booleans and timestamps only. A text field appears as `{"field":"subject"}`, with no value. Never changed after insert, by anyone. |
+| `free_text` | `jsonb`, NULL or an object | Text a person typed, keyed by field: `{"subject":{"from":"..","to":".."},"tags":{"from":[..],"to":[..]},"custom_fields":{"<ticket_field id>":{"from":..,"to":..}}}`. The only content erasure removes. |
 | `redacted_at` | `timestamptz`, `CHECK (redacted_at IS NULL OR free_text IS NULL)` | When erasure blanked `free_text`. |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | When it happened. |
 
 - **Payload rule.** `ticket_event.payload` holds only IDs and enum values (plus numbers, booleans
   and timestamps) under a closed Zod allowlist (ARCH-02a, #12); anything personal (subject, tags,
-  text custom fields, CC addresses, filenames) goes in `free_text`, which erasure can reach.
+  every custom field value, filenames) goes in `free_text`, which erasure can reach. People copied
+  in are recorded as user IDs, never as addresses. The schemas are `ticketEventPayloadSchema` and
+  `freeTextSchema` in `@helpdesk/api-spec/events` (ADR 0008 section 11); `appendTicketEvent`
+  parses both and refuses a row that fails.
 - **Keys.** `PRIMARY KEY (tenant_id, id)`; `UNIQUE (tenant_id, ticket_id, seq)`;
   `FOREIGN KEY (tenant_id, ticket_id) REFERENCES ticket ON DELETE CASCADE`;
   `FOREIGN KEY (tenant_id, actor_id) REFERENCES "user"` and

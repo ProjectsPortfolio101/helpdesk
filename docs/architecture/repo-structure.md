@@ -108,7 +108,7 @@ helpdesk/
 │   │       ├── rules/                      The spec lint, lintSpec (ADR 0008)
 │   │       ├── fastify/                    registerContract and the RFC 9457 error handler (ADR 0008)
 │   │       ├── public-operations/          The named public list (security-reviewed; IAM-05 tests against it)
-│   │       ├── events/                     Outbox and webhook event payloads (resource.action)
+│   │       ├── events/                     Stored event shapes: ticket_event payload and free_text, outbox and webhook payloads (resource.action), audit actions
 │   │       ├── problems/                   RFC 9457 problem types and error codes
 │   │       ├── client/                     Generated typed client (do not edit)
 │   │       └── generate/                   Script that writes openapi.json and the client
