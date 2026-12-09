@@ -17,6 +17,7 @@
     { "name": "Auth" },
     { "name": "Comments" },
     { "name": "Health" },
+    { "name": "Search" },
     { "name": "Ticket events" },
     { "name": "Tickets" }
   ],
@@ -693,6 +694,90 @@
           }
         },
         "x-protection": "returns_no_data"
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "search",
+        "summary": "Search tickets, customers and organisations",
+        "description": "Free text plus operators such as `status:open assignee:me`; an unknown operator is searched as plain words. Ticket results follow the ticket scope of the caller (IAM-06); user and organisation results are left out unless the caller may read them (TKT-08).",
+        "tags": ["Search"],
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "page[size]",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 100",
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "page[after]",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from meta.after_cursor of the previous page",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "description": "Search words and operators",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 500 }
+          },
+          {
+            "name": "result_type",
+            "in": "query",
+            "required": false,
+            "description": "Return only this kind of result",
+            "schema": { "type": "string", "enum": ["ticket", "user", "organization"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of results",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SearchResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "ticket.read"
       }
     },
     "/tickets": {
@@ -2154,6 +2239,20 @@
         "required": ["original_id"],
         "additionalProperties": false
       },
+      "OrganizationSearchResult": {
+        "type": "object",
+        "properties": {
+          "result_type": { "type": "string", "const": "organization" },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string" }
+        },
+        "required": ["result_type", "id", "name"],
+        "additionalProperties": false
+      },
       "PageLinks": {
         "type": "object",
         "properties": {
@@ -2239,6 +2338,23 @@
         },
         "required": ["field", "code", "message"],
         "additionalProperties": false
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "results": { "type": "array", "items": { "$ref": "#/components/schemas/SearchResult" } },
+          "meta": { "$ref": "#/components/schemas/PageMeta" },
+          "links": { "$ref": "#/components/schemas/PageLinks" }
+        },
+        "required": ["results", "meta", "links"],
+        "additionalProperties": false
+      },
+      "SearchResult": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/TicketSearchResult" },
+          { "$ref": "#/components/schemas/UserSearchResult" },
+          { "$ref": "#/components/schemas/OrganizationSearchResult" }
+        ]
       },
       "SessionResponse": {
         "type": "object",
@@ -2727,6 +2843,25 @@
         "required": ["ticket"],
         "additionalProperties": false
       },
+      "TicketSearchResult": {
+        "type": "object",
+        "properties": {
+          "result_type": { "type": "string", "const": "ticket" },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "subject": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["new", "open", "pending", "on_hold", "solved", "closed"]
+          }
+        },
+        "required": ["result_type", "id", "number", "subject", "status"],
+        "additionalProperties": false
+      },
       "UpdateTicketRequest": {
         "type": "object",
         "properties": {
@@ -2834,6 +2969,21 @@
         "type": "object",
         "properties": { "upload": { "$ref": "#/components/schemas/Upload" } },
         "required": ["upload"],
+        "additionalProperties": false
+      },
+      "UserSearchResult": {
+        "type": "object",
+        "properties": {
+          "result_type": { "type": "string", "const": "user" },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string" },
+          "role": { "type": "string", "enum": ["end_user", "agent", "admin", "owner"] }
+        },
+        "required": ["result_type", "id", "name", "role"],
         "additionalProperties": false
       },
       "WorkspaceResponse": {

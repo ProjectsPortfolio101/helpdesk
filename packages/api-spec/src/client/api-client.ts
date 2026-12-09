@@ -137,6 +137,12 @@ export type MarkTicketDuplicateRequest = {
   original_id: string;
 };
 
+export type OrganizationSearchResult = {
+  result_type: 'organization';
+  id: string;
+  name: string;
+};
+
 export type PageLinks = {
   /** URL of the next page, or null on the last page */
   next: string | null;
@@ -179,6 +185,14 @@ export type ProblemFieldError = {
   /** English explanation for developers; never shown to end users */
   message: string;
 };
+
+export type SearchResponse = {
+  results: Array<SearchResult>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type SearchResult = TicketSearchResult | UserSearchResult | OrganizationSearchResult;
 
 export type SessionResponse = {
   user: SessionUser;
@@ -320,6 +334,14 @@ export type TicketResponse = {
   organizations?: Array<SideloadedOrganization>;
 };
 
+export type TicketSearchResult = {
+  result_type: 'ticket';
+  id: string;
+  number: number;
+  subject: string;
+  status: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
+};
+
 export type UpdateTicketRequest = {
   subject?: string;
   status?: 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
@@ -345,6 +367,13 @@ export type Upload = {
 
 export type UploadResponse = {
   upload: Upload;
+};
+
+export type UserSearchResult = {
+  result_type: 'user';
+  id: string;
+  name: string;
+  role: 'end_user' | 'agent' | 'admin' | 'owner';
 };
 
 export type WorkspaceResponse = {
@@ -374,6 +403,7 @@ export type OperationId =
   | 'listTickets'
   | 'markTicketDuplicate'
   | 'requestPasswordReset'
+  | 'search'
   | 'signIn'
   | 'signOut'
   | 'signUp'
@@ -529,6 +559,19 @@ export interface OperationInputs {
     };
     body: PasswordResetRequest;
   };
+  /** Search tickets, customers and organisations */
+  search: {
+    query: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+      /** Search words and operators */
+      query: string;
+      /** Return only this kind of result */
+      result_type?: 'ticket' | 'user' | 'organization';
+    };
+  };
   /** Sign in with email and password */
   signIn: {
     headers?: {
@@ -595,6 +638,7 @@ export interface OperationOutputs {
   listTickets: TicketListResponse;
   markTicketDuplicate: TicketResponse;
   requestPasswordReset: undefined;
+  search: SearchResponse;
   signIn: SignInResponse;
   signOut: undefined;
   signUp: undefined;
@@ -636,6 +680,7 @@ export const OPERATIONS = {
     csrf: true,
   },
   requestPasswordReset: { method: 'POST', path: '/auth/password_reset', base: 'api', csrf: false },
+  search: { method: 'GET', path: '/search', base: 'api', csrf: false },
   signIn: { method: 'POST', path: '/auth/sign_in', base: 'api', csrf: false },
   signOut: { method: 'POST', path: '/auth/sign_out', base: 'api', csrf: true },
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
