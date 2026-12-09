@@ -6,7 +6,14 @@ import type pg from 'pg';
 import { migrate } from '@helpdesk/db/migrate';
 import { ROLES } from '@helpdesk/db/roles';
 import { seedTwoTenants } from '@helpdesk/db/seed';
-import { asRole, startPostgres, table, type TestPostgres } from './__fixtures__/postgres';
+import { APPEND_ONLY_TABLES } from '@helpdesk/db/tables';
+import {
+  asRole,
+  startPostgres,
+  table,
+  withClient,
+  type TestPostgres,
+} from './__fixtures__/postgres';
 
 let pgc: TestPostgres;
 let url: string;
@@ -125,3 +132,65 @@ describe.each(roles)('@ARCH-01b History and audit are append-only (%s role)', (_
     });
   });
 });
+
+/**
+ * Catalog check (Mohsin, 9 Dec 2026): the privileges are absent, not just refused in the cases
+ * above. Covers table and column level, so a column-level UPDATE grant cannot slip in.
+ */
+describe.each(roles)(
+  '@ARCH-01b App role privileges on append-only tables (%s role)',
+  (_label, getRole) => {
+    test('@ARCH-01b the append-only list is exactly ticket_event and audit_event', () => {
+      expect([...APPEND_ONLY_TABLES]).toEqual(['ticket_event', 'audit_event']);
+    });
+
+    test.each(['UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'])(
+      '@ARCH-01b holds no table-level %s privilege on any append-only table',
+      async (privilege) => {
+        await withClient(url, async (c) => {
+          for (const name of APPEND_ONLY_TABLES) {
+            const { rows } = await c.query<{ has: boolean }>(
+              `SELECT has_table_privilege($1::name, $2::regclass, $3::text) AS has`,
+              [getRole(), table(c, name), privilege],
+            );
+            expect(rows[0]?.has, `${getRole()} has ${privilege} on ${name}`).toBe(false);
+          }
+        });
+      },
+    );
+
+    test('@ARCH-01b holds no column-level UPDATE privilege on any append-only table', async () => {
+      await withClient(url, async (c) => {
+        for (const name of APPEND_ONLY_TABLES) {
+          // True if any column (or the whole table) is updatable, so false covers both levels.
+          const any = await c.query<{ has: boolean }>(
+            `SELECT has_any_column_privilege($1::name, $2::regclass, 'UPDATE') AS has`,
+            [getRole(), table(c, name)],
+          );
+          expect(any.rows[0]?.has, `${getRole()} has a column UPDATE on ${name}`).toBe(false);
+          const listed = await c.query(
+            `SELECT column_name FROM information_schema.column_privileges
+             WHERE grantee = $1 AND table_schema = 'public' AND table_name = $2
+               AND privilege_type = 'UPDATE'`,
+            [getRole(), name],
+          );
+          expect(listed.rows, `${getRole()} column UPDATE grants on ${name}`).toHaveLength(0);
+        }
+      });
+    });
+
+    test('@ARCH-01b still holds SELECT and INSERT on every append-only table', async () => {
+      await withClient(url, async (c) => {
+        for (const name of APPEND_ONLY_TABLES) {
+          for (const privilege of ['SELECT', 'INSERT']) {
+            const { rows } = await c.query<{ has: boolean }>(
+              `SELECT has_table_privilege($1::name, $2::regclass, $3::text) AS has`,
+              [getRole(), table(c, name), privilege],
+            );
+            expect(rows[0]?.has, `${getRole()} lacks ${privilege} on ${name}`).toBe(true);
+          }
+        }
+      });
+    });
+  },
+);

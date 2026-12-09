@@ -49,7 +49,7 @@ Scenario Outline: History and audit are append-only
 
 - [ ] Migrations are expand-and-contract and reversible, or explicitly marked (OPS-02) (checked by: review)
 - [ ] `ticket_event`, `audit_event` and the outbox table follow ARCH-01a's tenancy rules (tenant_id, RLS forced, covered by the generated leak test) (checked by: review)
-- [ ] The three tables are in `TENANT_TABLES` and have tenant A and B rows in `seedTwoTenants()`, so `lintRls()`, the leak test and the table-list test cover them with no change to those tests (checked by: CI)
+- [ ] The three tables are in `TENANT_TABLES` and have tenant A and B rows in `seedTwoTenants()`, so `lintRls()`, the leak test and the table-list test cover them. The leak test's update-and-delete check accepts error `42501` as a refusal for the tables in `APPEND_ONLY_TABLES` only; nothing else in those tests changes (Mohsin, 9 Dec 2026) (checked by: CI)
 - [ ] The application roles keep INSERT and SELECT on `ticket_event` and `audit_event` and have no UPDATE, DELETE or TRUNCATE privilege on them (checked by: review and the scenario's positive control)
 - [ ] The ADR names how erasure (PRV-02) changes `ticket_event` rows without UPDATE or DELETE grants on the app roles: a dedicated SECURITY DEFINER function with a fixed `search_path`, or a separate role; never BYPASSRLS (checked by: security review)
 - [ ] The outbox ADR states delivery semantics (at least once, consumer idempotency key), how the worker claims rows (`FOR UPDATE SKIP LOCKED` or equivalent) and that every outbox row carries `tenant_id` so the worker sets `app.tenant_id` before acting (checked by: review)
@@ -61,6 +61,7 @@ Scenario Outline: History and audit are append-only
 
 | Agent | Delivers | Makes these scenarios pass | May touch |
 | --- | --- | --- | --- |
+| test-engineer | the failing tests; then the leak-test change for append-only tables and a catalog test that the app roles hold no UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER privilege (table or column level) on `ticket_event` and `audit_event` | History and audit are append-only (the tests) | `packages/db/src/**/*.integration.test.ts`, `packages/db/src/__fixtures__/**`, `docs/stories/ARCH-01b.md` |
 | architect | ADRs 0006 (ticket event log and outbox) and 0007 (audit log), the event-flow diagram, design answers, then the schema and migrations | History and audit are append-only | `docs/adr/**`, `docs/architecture/**`, and in `packages/db`: `migrations/**` (new migrations only, from `0012`; never edit `0001` to `0011`), `src/schema/**`, `src/tables.ts`, `src/seed.ts`. Not test files or `src/__fixtures__/**` (test-engineer), not other workspaces. |
 
 ## Interfaces
@@ -70,7 +71,7 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 1. Audit log filters: besides Area (Team, Settings, Data...), what should the audit log filter by (actor, action type, object, date range, IP)? What does this audit design make cheap to query?
 3. Reports: which metrics can be computed reliably from the ticket_event log (first reply, resolution, SLA breaches, CSAT, chat wait)?
 - **Tables:** `ticket_event`, `outbox_event`, `audit_event` (PRD section 14), following ADR 0002 (composite keys with `tenant_id`, the exact policy text, FORCE RLS). **Endpoints, socket events, jobs and webhooks:** none built here. **ADRs to read:** 0001, 0002, 0003, 0004, 0005. **ADRs to write:** 0006 ticket event log and outbox; 0007 audit log.
-- **Test interface:** the test uses `migrate`, `ROLES`, `TENANT_TABLES` and `seedTwoTenants` from ARCH-01a's `@helpdesk/db` entry points; no new entry point is needed. Test file: `packages/db/src/append-only.integration.test.ts`.
+- **Test interface:** the test uses `migrate`, `ROLES`, `TENANT_TABLES` and `seedTwoTenants` from ARCH-01a's `@helpdesk/db` entry points, plus one new export: `APPEND_ONLY_TABLES: readonly string[]` from `@helpdesk/db/tables` (`['ticket_event', 'audit_event']`), which the architect adds. Test file: `packages/db/src/append-only.integration.test.ts`.
 - **Repo structure** (approved 9 Dec 2026, `docs/architecture/repo-structure.md` section 8): the ADR places the `ticket_event` and outbox helpers in `packages/services/src/events/` and `packages/services/src/outbox/`, and the event payload schemas in `packages/api-spec/src/events/`. This story designs them and builds only the schema and migrations; the helpers are built by backend-dev in a later story, and the payload schemas are written into `api-spec` by ARCH-02a (#12).
 
 ## Security and privacy
@@ -83,7 +84,8 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 - Design story: most acceptance is in the Checkable rules, reviewed at G0. @api is a Testcontainers integration test (Postgres 18, as ARCH-01a), one test per example per role.
 - Positive control in the same file: each role in tenant A's context can INSERT into `ticket_event` and `audit_event`, so a refusal is about the change, not a missing grant.
 - Each refusal asserts error code `42501`, then re-reads the row and checks it is unchanged.
-- The existing ARCH-01a tests (`lintRls`, leak test, table lists) must keep passing with the three new tables; they need no edits.
+- The existing ARCH-01a tests (`lintRls`, leak test, table lists) must keep passing with the three new tables. The only edit: the leak test's update-and-delete loop accepts `42501` for `APPEND_ONLY_TABLES` (one savepoint per statement), because privilege is checked before any row is matched (Mohsin approved, 9 Dec 2026).
+- A catalog test checks the app roles hold no UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER privilege, table or column level, on the append-only tables.
 - Fixtures and seed data: synthetic people only (`@example.com`, `+44 7700 900xxx`)
 - @perf: none
 - @eval: none
@@ -93,12 +95,14 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 **Depends on:** ARCH-01a (#11) (tenant tables, RLS pattern and migration lint)
 **Open questions:** none blocking. ARCH-01a security-review requirements are folded in above (comment on this issue, 9 Dec 2026).
 **Docs impact:** `docs/adr/` and `docs/architecture/`
-**Test mapping:** all in `packages/db/src/append-only.integration.test.ts`, run once as `ROLES.api` and once as `ROLES.worker` (describe "@ARCH-01b History and audit are append-only (<api|worker> role)"):
+**Test mapping:** in `packages/db/src/append-only.integration.test.ts`, run once as `ROLES.api` and once as `ROLES.worker` (describe "@ARCH-01b History and audit are append-only (<api|worker> role)"):
 - ticket_event / update: "@ARCH-01b the database refuses update on ticket_event with 42501 and the row is unchanged"
 - ticket_event / delete: "@ARCH-01b the database refuses delete on ticket_event with 42501 and the row is unchanged"
 - audit_event / update: "@ARCH-01b the database refuses update on audit_event with 42501 and the row is unchanged"
 - audit_event / delete: "@ARCH-01b the database refuses delete on audit_event with 42501 and the row is unchanged"
 - Positive control: "@ARCH-01b positive control: can INSERT into <ticket_event|audit_event> in its own tenant"
+- Catalog privileges (describe "@ARCH-01b App role privileges on append-only tables (<api|worker> role)"): "the append-only list is exactly ticket_event and audit_event"; "holds no table-level <UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER> privilege on any append-only table"; "holds no column-level UPDATE privilege on any append-only table"; "still holds SELECT and INSERT on every append-only table"
+- Leak test change, `packages/db/src/tenant-isolation.integration.test.ts`: "@ARCH-01a tenant B cannot update or delete tenant A rows" accepts 42501 or zero rows for `APPEND_ONLY_TABLES` only (one savepoint per statement) and checks tenant A's rows are unchanged
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
@@ -116,5 +120,6 @@ Also answer these questions from Mohsin's design review (#110) in `docs/architec
 
 ---
 _Generated by [Claude Code](https://claude.ai/code)_
+
 
 

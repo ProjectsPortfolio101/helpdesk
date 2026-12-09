@@ -2,10 +2,11 @@
 // Acts as the application roles (SET ROLE) against a seeded two-tenant database, so it proves the
 // database itself refuses, not the app's filters.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import type pg from 'pg';
 import { migrate } from '@helpdesk/db/migrate';
 import { ROLES } from '@helpdesk/db/roles';
 import { seedTwoTenants } from '@helpdesk/db/seed';
-import { TENANT_TABLES } from '@helpdesk/db/tables';
+import { APPEND_ONLY_TABLES, TENANT_TABLES } from '@helpdesk/db/tables';
 import {
   asRole,
   startPostgres,
@@ -34,6 +35,53 @@ const roleNames = [
   ['api', () => ROLES.api],
   ['worker', () => ROLES.worker],
 ] as const;
+
+/**
+ * ARCH-01b: on append-only tables the database may refuse an update or delete with 42501 before
+ * any row is matched (privilege is checked first), so each statement runs in its own savepoint.
+ * Either 42501 or zero rows is accepted; tenant A's rows must be unchanged afterwards.
+ * Must run inside an `asRole` transaction as tenant B.
+ */
+async function expectAppendOnlyRefusedOrNoop(
+  c: pg.Client,
+  role: string,
+  name: string,
+): Promise<void> {
+  const snapshot = async (): Promise<string[]> => {
+    await c.query('RESET ROLE'); // back to the session owner, only to read tenant A's rows
+    try {
+      const { rows } = await c.query<{ j: string }>(
+        `SELECT row_to_json(t)::text AS j FROM ${table(c, name)} t WHERE tenant_id = $1 ORDER BY id`,
+        [tenantA],
+      );
+      return rows.map((r) => r.j);
+    } finally {
+      await c.query(`SET LOCAL ROLE ${c.escapeIdentifier(role)}`);
+    }
+  };
+  const before = await snapshot();
+  expect(before.length, `${name}: no tenant A row to protect`).toBeGreaterThan(0);
+  const statements = [
+    ['update', `UPDATE ${table(c, name)} SET tenant_id = tenant_id WHERE tenant_id = $1`],
+    ['delete', `DELETE FROM ${table(c, name)} WHERE tenant_id = $1`],
+  ] as const;
+  for (const [label, sql] of statements) {
+    await c.query('SAVEPOINT append_only_attempt');
+    let outcome: string;
+    try {
+      const res = await c.query(sql, [tenantA]);
+      outcome = `rowCount:${String(res.rowCount)}`;
+    } catch (error) {
+      outcome = `error:${(error as { code?: string }).code ?? 'unknown'}`;
+    }
+    await c.query('ROLLBACK TO SAVEPOINT append_only_attempt');
+    expect(
+      ['error:42501', 'rowCount:0'],
+      `${name}: ${label} on tenant A rows was neither refused nor a no-op`,
+    ).toContain(outcome);
+  }
+  expect(await snapshot(), `${name}: tenant A rows changed`).toEqual(before);
+}
 
 describe('@ARCH-01a Cross-tenant leak test proves isolation', () => {
   test('@ARCH-01a the lists and seed are not empty, so the checks below cannot pass vacuously', () => {
@@ -93,6 +141,10 @@ describe('@ARCH-01a Cross-tenant leak test proves isolation', () => {
     test('@ARCH-01a tenant B cannot update or delete tenant A rows', async () => {
       await asRole(url, getRole(), tenantB, async (c) => {
         for (const name of TENANT_TABLES) {
+          if (APPEND_ONLY_TABLES.includes(name)) {
+            await expectAppendOnlyRefusedOrNoop(c, getRole(), name);
+            continue;
+          }
           const upd = await c.query(
             `UPDATE ${table(c, name)} SET tenant_id = tenant_id WHERE tenant_id = $1`,
             [tenantA],
