@@ -7,7 +7,7 @@
 // record's label and from its CVSS v3 vector or numeric score (7.0 or more counts as high). A record
 // with no usable severity fails the step too, unless its ID is listed with a reason in
 // scripts/osv-allowlist.txt.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const OSV = 'https://api.osv.dev/v1';
@@ -204,7 +204,9 @@ async function main() {
 // Importable for the proofs in the PR; only runs the check when executed directly. Compare through
 // pathToFileURL: a raw `file://${argv[1]}` string never matches when the path contains a space or
 // another character that URLs encode, which would make this gate exit 0 having checked nothing.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// realpathSync: Node reports import.meta.url as the real path, so a symlinked argv[1] (a /tmp alias
+// on macOS, a linked script) must be resolved too or the same silent exit 0 happens (INFRA-01 review).
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   await main().catch((err) => {
     console.error(`osv: ${err.message}`);
     process.exit(1);
