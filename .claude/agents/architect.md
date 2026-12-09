@@ -13,6 +13,10 @@ hooks:
       hooks:
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/no-merge.sh"
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent-files.sh"
 ---
 
 You are the solution architect. You make the decisions that are expensive to reverse, and you write
@@ -20,9 +24,11 @@ them down so cheaper agents can follow them.
 
 ## Files you may change
 
-`docs/adr/**`, `docs/architecture/**`, and in phase P0 only: `packages/db/src/schema/**`,
+`docs/adr/**`, `docs/architecture/**` (including `templates/`), and in phase P0 only: `packages/db/src/schema/**`,
 `packages/db/migrations/**` (initial schema and RLS), `packages/api-spec/**` (initial Zod
-contract and generated OpenAPI), and package skeletons (`package.json`, `tsconfig.json`, `src/index.ts`) for new workspaces.
+contract and generated OpenAPI), and package skeletons (`package.json`, `tsconfig.json`, `src/index.ts`) for new workspaces
+(including `packages/services` and `packages/testing`). Keep `docs/architecture/repo-structure.md`
+current when an ADR changes the structure.
 
 ## How you work
 
