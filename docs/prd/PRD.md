@@ -218,7 +218,7 @@ Scenario: Signup works with a keyboard and a screen reader
 
 **As** Priya, **I want** my customers' data to be impossible for any other company on the platform to see, **so that** I can trust the product with personal data and meet my GDPR duties.
 
-Phase P0 · Size L · Depends on: none · NFR: SEC-01, PRIV-01
+Phase P0 · Size M · Depends on: none · NFR: SEC-01, PRIV-01
 
 ```gherkin
 @TEN-02 @api @security
@@ -784,7 +784,7 @@ Scenario Outline: Capability checks follow the matrix
 @IAM-05 @api @security
 Scenario: Signed-out requests are refused
   Given I have no session
-  When I call any route other than sign-in, signup, password reset, the public help centre or widget bootstrap
+  When I call any route that is not on the contract's named public list
   Then I receive 401
 
 @IAM-05 @api @security
@@ -1106,7 +1106,7 @@ Scenario: Ticket numbers and tickets stay inside each workspace
 | Version | ticket version sent as ETag and checked with If-Match (section 15) |
 | Closing solved tickets | Out of scope here: the seeded automation "Close 96h after solved" (TEN-03) |
 
-**Agent notes:** status set new, open, pending, on-hold, solved, closed; store `status_category` now for V1 custom statuses; ticket `number` is sequential per tenant.
+**Agent notes:** status set new, open, pending, on-hold, solved, closed; store `status_category` now for V1 custom statuses; ticket `number` increases per tenant (gaps are allowed).
 
 #### TKT-02 See the full history of every change
 
@@ -1501,6 +1501,7 @@ Scenario: Result counts are announced
 **Rules:**
 
 - [ ] Results return in under 500 ms at p95 on the seeded 100k-ticket tenant (checked by: k6 script, PERF-07).
+- [ ] Search runs through a purpose-built database function that takes the workspace from the session, never as an input, and uses the search indexes; row-level security is never weakened for speed (checked by: security review).
 
 ### Epic WS: Agent workspace
 
@@ -4556,6 +4557,10 @@ Scenario: Results are announced
 | p95 load | 20 concurrent searches for 1 minute against 2,000 published articles |
 | Query length | 1 to 200 characters |
 
+**Rules:**
+
+- [ ] Search runs through a purpose-built database function that takes the workspace from the session, never as an input, and uses the search indexes; row-level security is never weakened for speed (checked by: security review).
+
 #### KB-06 Browse a branded public help centre
 
 **As** Tom, a customer, **I want** a fast help centre in the company's branding that I can also find from Google, **so that** I trust it and reach answers quickly. Phase P4 · Size M · Depends on: KB-01, KB-02 · NFR: PERF-06, A11Y-01
@@ -5762,7 +5767,7 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 
 ### Conventions
 
-- Primary keys are UUIDv7 (time-ordered). Tickets also have `number`, sequential per tenant, used in the UI and email subjects.
+- Primary keys are UUIDv7 (time-ordered). Tickets also have `number`, increasing per tenant (gaps allowed), used in the UI and email subjects.
 - Every tenant-owned table has `tenant_id uuid not null`, an index leading with `tenant_id`, and an RLS policy `tenant_id = current_setting('app.tenant_id')::uuid`. Agent scope (IAM-06) is a second policy on `ticket` and its children.
 - Timestamps are `timestamptz` in UTC; display converts to tenant or user timezone.
 - Soft delete only where stated (`archived_at`); erasure and retention hard-delete or redact.
@@ -5951,9 +5956,9 @@ Targets assume the Mac mini M4 host with a seeded tenant of 100k tickets, 1M com
 
 ### Security (NFR-SEC)
 
-- SEC-01 OWASP ASVS 4 Level 2 as the checklist; every PR touching auth, sessions, RLS, uploads, webhooks or personal data gets a security review (agent plus human at gate G2).
+- SEC-01 OWASP ASVS 5 Level 2 as the checklist; every PR touching auth, sessions, RLS, uploads, webhooks or personal data gets a security review (agent plus human at gate G2).
 - SEC-02 TLS everywhere (Cloudflare Tunnel terminates public TLS; internal Docker network only). HSTS, strict CSP on first-party apps (no inline script), `X-Content-Type-Options`, `Referrer-Policy: strict-origin-when-cross-origin`, `frame-ancestors 'none'` except the widget iframe.
-- SEC-03 Passwords argon2id; TOTP secrets and webhook and Slack secrets encrypted with AES-256-GCM using a key from the environment (KMS at G4); session and visitor tokens stored hashed.
+- SEC-03 Passwords argon2id; TOTP secrets and webhook and Slack secrets encrypted with an approved authenticated cipher with a 256-bit key (AES-256-GCM or XChaCha20-Poly1305) from a maintained library, using a key from the environment (KMS at G4); session and visitor tokens stored hashed.
 - SEC-04 Secrets never in the repo: `.env` files git-ignored, secret scanning (gitleaks) in CI and pre-commit.
 - SEC-05 Dependency scanning (npm audit plus OSV) in CI; high and critical block merges; container images scanned (Trivy).
 - SEC-06 Input validation at the edge with generated schemas; output encoding in templates; markdown sanitised with an allowlist.
