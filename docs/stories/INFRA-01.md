@@ -109,7 +109,7 @@ Scenario: Lint runs on TypeScript 7
 **Depends on:** none
 **Open questions:** none blocking. After merge Mohsin (1) installs the Renovate GitHub app on the repository, (2) makes `verify` a required check (guide step 7.3).
 **Docs impact:** `docs/ops/` setup steps; `docs/guides/github-projects.md` (it still says INFRA-01 adds a Dependabot npm block; Renovate replaces Dependabot version updates per ADR 0001). Both by docs-writer after merge.
-**Test mapping:** filled on the story branch in `docs/stories/INFRA-01.md`
+**Test mapping:** all in `tests/infra/INFRA-01.sh` (run `bash tests/infra/INFRA-01.sh`): Monorepo skeleton installs and builds = `check_skeleton`; CI runs on every pull request = `check_ci_wiring`; A failing check blocks the pull request = `check_type_error`; Vulnerable dependencies fail the build = `check_vulnerable_dep`; Secrets are caught before they land, row "the pre-commit hook" = `check_secret_precommit`, row "CI gitleaks" = `check_secret_ci`; Lint runs on TypeScript 7 = `check_lint`
 
 ## Definition of Ready (orchestrator ticks before assigning)
 
