@@ -1,0 +1,13 @@
+# pnpm workspace for INFRA-01 (ADR 0001).
+packages:
+  - apps/*
+  - packages/*
+
+# Supply-chain guard (ADR 0001): refuse any package version published less than 7 days ago
+# (value in minutes). renovate.json uses the same age, so both layers agree.
+minimumReleaseAge: 10080
+
+# Dependency build scripts are denied by default; lefthook installs its hooks via the root
+# "prepare" script instead of its own postinstall.
+allowBuilds:
+  lefthook: false

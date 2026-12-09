@@ -4,4 +4,4 @@ scrape_configs:
   # Claude Code exposes its telemetry here while a session runs (OTEL_METRICS_EXPORTER=prometheus).
   - job_name: claude-code
     static_configs:
-      - targets: ["host.docker.internal:9464"]
+      - targets: ['host.docker.internal:9464']

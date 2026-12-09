@@ -1,0 +1,46 @@
+{
+  "name": "helpdesk",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26.14.0 <27",
+    "pnpm": ">=12.26.0 <13"
+  },
+  "scripts": {
+    "verify": "bash scripts/verify.sh",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "oxlint --type-aware --deny-warnings && eslint --max-warnings 0 .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:unit": "turbo run test",
+    "test:integration": "turbo run test:integration",
+    "test:e2e": "bash scripts/e2e.sh e2e",
+    "test:axe": "bash scripts/e2e.sh axe",
+    "bundle-size": "node scripts/bundle-size.mjs",
+    "audit": "pnpm audit --audit-level=high",
+    "osv": "node scripts/osv-check.mjs",
+    "prepare": "lefthook install"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,json,yml,yaml}": "prettier --write",
+    "*.{ts,tsx}": [
+      "oxlint --type-aware --deny-warnings",
+      "eslint --max-warnings 0"
+    ]
+  },
+  "devDependencies": {
+    "@helpdesk/eslint-config": "workspace:*",
+    "@types/node": "^26.0.0",
+    "eslint": "^10.0.0",
+    "lefthook": "^2.0.0",
+    "lint-staged": "^17.0.0",
+    "oxlint": "^1.0.0",
+    "oxlint-tsgolint": "^7.0.0",
+    "prettier": "^3.0.0",
+    "turbo": "^2.0.0",
+    "typescript": "^7.0.0",
+    "vitest": "^5.0.0"
+  }
+}

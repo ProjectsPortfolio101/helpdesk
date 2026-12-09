@@ -1,0 +1,21 @@
+{
+  "name": "@helpdesk/eslint-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./eslint": "./eslint.js"
+  },
+  "dependencies": {
+    "typescript": "npm:@typescript/typescript6@^6.0.0",
+    "typescript-eslint": "^8.0.0"
+  },
+  "devDependencies": {
+    "@helpdesk/typescript-config": "workspace:*"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run --passWithNoTests integration.test"
+  }
+}
