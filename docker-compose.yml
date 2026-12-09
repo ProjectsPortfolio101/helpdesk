@@ -1,0 +1,184 @@
+# Shared local infrastructure (INFRA-02a; ADR 0001). `pnpm stack:up` starts it and waits for health.
+# INFRA-02b adds api, worker and web to this file. Local only: demo data, every published port bound to
+# 127.0.0.1 so nothing is exposed on the LAN. Secrets come from .env (see .env.example), never from here.
+#
+# Rules this file keeps (checked by tests/infra/INFRA-02a.static.test.mjs):
+#   - every image is name:version@sha256:digest, multi-arch (arm64 and amd64); Renovate bumps both parts
+#   - every service has a health check
+#   - one Prometheus only: the one inside grafana/otel-lgtm, on host port 9090 (budget-gate reads it)
+# Memory limits add up to 6.75 GiB (postgres 1, valkey 0.25, seaweedfs 0.75, mailpit 0.125, ollama 2,
+# otel-lgtm 2.5, backup 0.125), inside the 8 GB Docker Desktop allowance on the Mac mini and leaving
+# 1.25 GiB for the api, worker and web that INFRA-02b adds. Limits are ceilings, not use: measured use is
+# about 1 GiB. otel-lgtm has the biggest margin because QA saw 1.77 GiB just after a start.
+
+services:
+  postgres:
+    image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - '127.0.0.1:5432:5432'
+    # Postgres 18 images keep PGDATA under /var/lib/postgresql/18/docker, so the volume mounts one level up.
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    # AOF on, so BullMQ jobs and Socket.IO streams survive a restart. Password via the environment.
+    command: ['sh', '-c', 'exec valkey-server --requirepass "$$VALKEY_PASSWORD" --appendonly yes']
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env} # lets valkey-cli in the health check authenticate without a flag
+    ports:
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'valkey-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    # One process: master, volume server, filer and the S3 gateway. The S3 identity comes from the AWS_*
+    # variables below (no config file, so no secret is written to disk). Telemetry to the vendor is off.
+    command:
+      - server
+      - -dir=/data
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=256
+      - -volume.max=0
+      - -master.telemetry=false
+      - -s3
+      - -s3.port=8333
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+    ports:
+      - '127.0.0.1:8333:8333'
+    volumes:
+      - seaweedfs-data:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'wget -q --spider http://127.0.0.1:8333/healthz && wget -q --spider http://127.0.0.1:9333/cluster/status',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    mem_limit: 768m
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    ports:
+      - '127.0.0.1:8025:8025' # web UI
+      - '127.0.0.1:1025:1025' # SMTP
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    # No model is pulled here: a first pull is large and is not part of the 3 minute health budget.
+    # Pull one by hand, for example `docker compose exec ollama ollama pull <model>` (docs/ops).
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    ports:
+      - '127.0.0.1:11434:11434'
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    mem_limit: 2g
+    restart: unless-stopped
+
+  # The only Prometheus in the stack lives inside this image (dev and demo image, never production).
+  # Our prometheus.yaml replaces the image's so it also scrapes Claude Code on the host (:9464).
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      # The image defaults to anonymous Admin, which would make the password pointless. Viewer keeps the
+      # "Build spend" dashboard readable without signing in; changing anything needs the admin login.
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Keep build-spend history for the whole MVP (the old Prometheus kept 180 days too).
+      PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=180d
+    extra_hosts:
+      - 'host.docker.internal:host-gateway' # Linux; Docker Desktop already provides the name
+    ports:
+      - '127.0.0.1:3001:3000' # Grafana (3000 is for the web app)
+      - '127.0.0.1:9090:9090' # Prometheus: budget-gate reads it here
+      - '127.0.0.1:4317:4317' # OTLP gRPC
+      - '127.0.0.1:4318:4318' # OTLP HTTP
+    volumes:
+      - lgtm-data:/data
+      - ./infra/otel-lgtm/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./infra/otel-lgtm/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/helpdesk.yaml:ro
+      - ./infra/grafana/dashboards:/otel-lgtm/helpdesk-dashboards:ro
+    healthcheck:
+      test: ['CMD', '/otel-lgtm/docker/healthcheck.sh']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+    mem_limit: 2560m
+    restart: unless-stopped
+
+  # Nightly encrypted pg_dump (SEC-09). Built once from infra/backup/Dockerfile (pg_dump 18 matching the
+  # server, and `age`), so the first `docker compose up` needs the network to build and later starts do not. Runs
+  # backup-run.sh at 02:00 in BACKUP_TZ. Only the PUBLIC key is here; the private key never
+  # lives in this container except for the few seconds of a restore (scripts/restore.sh).
+  backup:
+    build: infra/backup
+    image: helpdesk/backup:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      TZ: ${BACKUP_TZ:-Europe/London}
+    volumes:
+      - ${BACKUP_DIR:-./.backups}:/backups
+    healthcheck:
+      test: ['CMD-SHELL', 'age --version >/dev/null && pidof crond >/dev/null && pg_isready -q']
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 5s
+    mem_limit: 128m
+    restart: unless-stopped
+
+volumes:
+  postgres-data: {}
+  valkey-data: {}
+  seaweedfs-data: {}
+  ollama-data: {}
+  lgtm-data: {}

@@ -1,0 +1,50 @@
+# Prometheus config for the Prometheus inside grafana/otel-lgtm (INFRA-02a, OBS-02). It replaces the
+# image's own /otel-lgtm/prometheus.yaml, so the `otlp` and `storage` blocks below are copied from the
+# image (grafana/otel-lgtm 0.42.0) and must be re-checked when Renovate bumps it.
+# This is the ONLY Prometheus in the stack (port 9090); the old infra/observability one is retired.
+global:
+  scrape_native_histograms: true
+  scrape_interval: 15s
+
+scrape_configs:
+  # Claude Code's own exporter (OTEL_METRICS_EXPORTER=prometheus) on the host. .claude/hooks/budget-gate.sh
+  # reads claude_code_cost_usage_total from here. It only exists while a Claude Code session runs, so
+  # this target is "down" when no session is open; that is expected.
+  - job_name: claude-code
+    static_configs:
+      - targets: ['host.docker.internal:9464']
+
+otlp:
+  keep_identifying_resource_attributes: true
+  promote_resource_attributes:
+    - service.instance.id
+    - service.name
+    - service.namespace
+    - service.version
+    - cloud.availability_zone
+    - cloud.region
+    - container.name
+    - deployment.environment
+    - deployment.environment.name
+    - k8s.cluster.name
+    - k8s.container.name
+    - k8s.cronjob.name
+    - k8s.daemonset.name
+    - k8s.deployment.name
+    - k8s.job.name
+    - k8s.namespace.name
+    - k8s.node.name
+    - k8s.pod.name
+    - k8s.replicaset.name
+    - k8s.statefulset.name
+    - host.name
+    - postgresql.database.name
+    - postgresql.schema.name
+    - postgresql.table.name
+    - postgresql.index.name
+    - database
+    - kafka.cluster.alias
+
+storage:
+  tsdb:
+    out_of_order_time_window: 10m

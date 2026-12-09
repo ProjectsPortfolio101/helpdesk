@@ -12,3 +12,6 @@ playwright-report/
 dist/
 *.tsbuildinfo
 .claude/worktrees/
+
+# Encrypted Postgres backups (scripts/backup.sh); BACKUP_DIR in .env can point elsewhere.
+.backups/

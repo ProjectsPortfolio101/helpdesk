@@ -21,6 +21,10 @@
     "bundle-size": "node scripts/bundle-size.mjs",
     "audit": "pnpm audit --audit-level=high",
     "osv": "node scripts/osv-check.mjs",
+    "stack:up": "docker compose up -d --wait --wait-timeout 180",
+    "stack:down": "docker compose down",
+    "test:stack": "node --test tests/infra/INFRA-02a.stack.test.mjs",
+    "test:infra-static": "node --test tests/infra/INFRA-02a.static.test.mjs",
     "prepare": "lefthook install"
   },
   "lint-staged": {

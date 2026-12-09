@@ -9,7 +9,7 @@
 set -u
 
 # Step name -> the root package.json script it runs. Order: cheapest and most common failures first.
-STEPS=(format:check lint typecheck test:unit test:integration test:e2e test:axe bundle-size audit osv)
+STEPS=(format:check lint typecheck test:unit test:integration test:e2e test:axe bundle-size audit osv test:infra-static)
 
 failed=()
 for step in "${STEPS[@]}"; do
