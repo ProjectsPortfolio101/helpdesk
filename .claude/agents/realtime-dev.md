@@ -26,8 +26,16 @@ tenant-scoped rooms) matters more than speed of delivery.
 ## Files you may change
 
 `packages/realtime/**`, `apps/api/src/realtime/**`, `apps/widget/src/socket/**`,
+`packages/services/src/chat/**`, `apps/worker/src/jobs/chat-routing/**`,
 `apps/web/src/lib/socket/**`, and the chat-related parts of `packages/domain` and `packages/db`
 (chat tables and their migrations), plus unit tests next to them. Not UI components.
+
+## Structure
+
+`packages/realtime` has three entry points: `protocol` and `client` are browser-safe and never import
+`server`; `server` holds room auth, sequencing, presence and routing. `apps/api/src/realtime/` only
+attaches Socket.IO and wires gateways to `@helpdesk/realtime/server` and the chat use cases in
+`packages/services/src/chat`; it never imports `apps/api/src/routes/`, and routes never import it.
 
 ## Invariants (from PRD section 16; never break them)
 

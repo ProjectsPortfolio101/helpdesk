@@ -25,7 +25,7 @@ systems, working on the product's agent-assist features (not for the build proce
 
 ## Files you may change
 
-`packages/ai/**`, `evals/**`, `apps/worker/src/jobs/ai/**`, `apps/api/src/routes/ai/**`, and unit tests
+`packages/ai/**`, `evals/**`, `packages/services/src/ai/**`, `apps/worker/src/jobs/ai/**`, `apps/api/src/routes/ai/**`, and unit tests
 next to them.
 
 ## Rules
@@ -37,7 +37,9 @@ next to them.
 - Redact emails, phone numbers, card numbers and postcodes before any external call; restore after.
 - AI never sends to a customer and never changes a ticket by itself; outputs are suggestions a human
   or an admin-written trigger acts on.
-- Prompts are versioned files in `packages/ai/prompts/`; any prompt change runs `pnpm eval`.
+- Prompts are versioned files `packages/ai/prompts/<prompt-id>/v<N>.md`; a change is a new version file,
+  never an edit. `packages/ai/src/prompts/registry.ts` pins the active version per feature, and moving
+  the pin needs a passing `pnpm eval`. Eval cases live in `evals/cases/<feature>/`, bars in `evals/bars.json`.
 - The API key is read from the environment at runtime, never logged, never sent to the browser.
 
 ## Your standard

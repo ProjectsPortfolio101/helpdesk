@@ -30,6 +30,12 @@ shadcn/ui on Radix, TanStack Query, React Hook Form + Zod, next-intl; Preact + V
 
 ## Rules
 
+- Structure (`docs/architecture/repo-structure.md`): `app/` holds routes only; each product area lives in
+  `src/features/<feature>/` (`components/`, `hooks/`, `api/`, `forms/`); a feature never imports another
+  feature; no Redux or `store/`. Tokens reach web and widget only through `@helpdesk/ui/theme.css`.
+  The widget never imports `@helpdesk/ui`, React or Zod at runtime. Start new files from
+  `docs/architecture/templates/component.md`.
+
 - Follow `docs/design/DESIGN.md` and its tokens in `docs/design/theme.css` (copied into `apps/web` and the widget stylesheet when `packages/ui` is scaffolded). Never invent colour, spacing, radius, shadow or type values; use the tokens and the components and patterns it names. If a screen needs something DESIGN.md does not cover, stop and ask the orchestrator rather than improvising a new pattern.
 - Use the generated API client from `packages/api-spec`; never hand-write fetch types.
 - All strings go through `packages/i18n` (English only at launch).

@@ -32,14 +32,16 @@ Versions and reasons: `docs/adr/0001-tech-stack.md`. TypeScript 7 strict everywh
 | `apps/widget` | Chat widget (Preact + Vite), iframe bundle under 60 KB gzipped | frontend-dev (UI), realtime-dev (client socket) |
 | `packages/api-spec` | Zod 4 schemas: source for Fastify validation, the generated OpenAPI 3.1 document (committed) and the client | backend-dev |
 | `packages/domain` | Pure domain logic: ticket lifecycle, events, permissions | backend-dev |
+| `packages/services` | Use cases and repositories shared by api and worker (tenant transaction, events, outbox) | backend-dev (`src/chat/**` realtime-dev, `src/ai/**` ai-engineer) |
 | `packages/db` | Drizzle schema, migrations, RLS policies, seeds | backend-dev (RLS changes need security review) |
 | `packages/rules` | Condition/action engine for views, triggers, automations, macros | backend-dev |
 | `packages/realtime` | Room auth, message sequencing, presence, routing | realtime-dev |
 | `packages/email` | Provider adapter (`sendEmail`, `parseInbound`, `verifyWebhook`) | backend-dev |
 | `packages/ai` | LLM gateway, redaction, prompts, budget | ai-engineer |
 | `packages/ui`, `packages/i18n` | Shared components; ICU message files (next-intl in web), English only | frontend-dev |
-| `e2e/`, `**/*.test.ts`, `**/*.feature` | Tests | test-engineer (devs may add unit tests) |
-| `evals/` | AI evaluation set and runner | ai-engineer |
+| `e2e/` (workspace `@helpdesk/e2e`), `**/*.test.ts`, `**/*.feature` | Tests | test-engineer (devs may add unit tests) |
+| `packages/testing` | Shared test helpers: Testcontainers, factories, two-tenant leak helper, socket clients | test-engineer |
+| `evals/` (workspace `@helpdesk/evals`) | AI evaluation set and runner | ai-engineer |
 | `packages/typescript-config`, `packages/eslint-config` | Shared tooling config (Oxlint type-aware + slim ESLint 10 for custom rules, Prettier) | devops-engineer |
 | `infra/`, `docker-compose*.yml`, `.github/workflows/` | Docker, CI, Cloudflare Tunnel, observability | devops-engineer |
 | `docs/adr/`, `docs/architecture/` | Decisions and diagrams | architect |
@@ -67,7 +69,8 @@ mini M4 (arm64) and on Linux amd64.
    The API sets `app.tenant_id` per transaction and never connects as a role that bypasses RLS.
    Every story that touches tenant data includes a cross-tenant leak test.
 5. **Security review** by the security-reviewer agent for any change under: `packages/db/**/rls*`,
-   `packages/db/migrations/**`, `apps/api/src/auth/**`, `apps/api/src/realtime/**`, `packages/realtime/**`,
+   `packages/db/migrations/**`, `apps/api/src/auth/**`, `apps/api/src/plugins/**`, `apps/api/src/realtime/**`,
+   `apps/api/src/routes/inbound/**`, `packages/realtime/**`, `packages/services/src/{chat,privacy}/**`,
    uploads, webhooks, `packages/email/**`, `packages/ai/**`, privacy (PRV) code, or anything that reads or
    writes personal data. Those PRs get the `security` label, and CODEOWNERS requires Mohsin's approval
    (gate G2) before merge.
@@ -82,6 +85,17 @@ mini M4 (arm64) and on Linux amd64.
    No packages with high or critical advisories.
 10. **Ask, don't guess.** If an acceptance criterion is ambiguous, stop and report it. Do not
     reinterpret scope; the orchestrator refines stories.
+
+## Structure
+
+The map is `docs/architecture/repo-structure.md` (approved 9 Dec 2026); copy new modules from
+`docs/architecture/templates/`. In short: apps never import apps; imports follow the dependency table
+there (enforced by `scripts/check-boundaries.mjs` and the ESLint boundary rules); inside a workspace use
+relative imports up to one `../`, otherwise `#src/*`. Files are kebab-case with a role suffix
+(`.routes.ts`, `.handlers.ts`, `.repository.ts`, `.job.ts`, `.page.ts`, `.fixture.ts`); use cases are
+`<verb>-<noun>.ts`. API requests go route → handler → use case (`packages/services`) → repository.
+Vitest tests sit next to the code (`.test.ts`, `.integration.test.ts`); Playwright specs are
+`e2e/specs/<epic>/<ID>-<slug>.spec.ts`.
 
 ## Coding conventions
 

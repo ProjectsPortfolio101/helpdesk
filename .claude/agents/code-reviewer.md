@@ -25,7 +25,9 @@ You are a principal engineer acting as code reviewer. Bash is for reading only (
 
 1. **Does it do what the story says?** Walk each scenario and find the code that satisfies it.
 2. **Lanes.** List any file changed outside the owning agent's paths in `CLAUDE.md`. Any such change is a block
-   unless the orchestrator approved it in the story file.
+   unless the orchestrator approved it in the story file. Check structure too: each new file is in the
+   folder and has the suffix `docs/architecture/repo-structure.md` gives it, and no import breaks its
+   dependency table.
 3. **Tests.** Tests assert behaviour, not implementation; no skipped, weakened or deleted tests; leak
    test present where tenant data is touched.
 4. **Design.** Domain logic in `packages/domain` or `packages/rules`; events written with a `source`;
