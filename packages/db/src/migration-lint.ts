@@ -230,16 +230,40 @@ function readTables(statement: string): string[] {
 }
 
 /**
- * The general copy rule (security finding M1): a statement of any first word that writes to a table
- * with no tenant policy (a GLOBAL_TABLES entry, or a table created earlier in this file) and reads a
+ * The general copy rule (security findings M1, L5): a statement of any first word that writes to a table
+ * with no tenant policy (a GLOBAL_TABLES entry, or a table created earlier in this file) and names a
  * tenant table anywhere in its text, CTE bodies included. A write is the target of INSERT INTO, UPDATE
- * or MERGE INTO. Returns the tenant tables read; empty when the statement is not such a copy.
+ * or MERGE INTO. The whole text is searched for tenant-table names as whole words (strings and bodies
+ * are already blanked, comments removed) instead of parsing FROM/USING: a table after a subquery, a
+ * function call or inside a bracketed join cannot hide. This can over-report (a column with a tenant
+ * table's name); over-reporting a statement that writes outside the tenant tables is the safe side.
+ * Returns the tenant tables named; empty when the statement is not such a copy.
  */
 function copiedTenantTables(statement: string, created: ReadonlySet<string>): string[] {
   const writesOut = [
     ...statement.matchAll(/\b(?:insert into|update|merge into)\s+(?:only\s+)?(\w+)/g),
   ].some((m) => GLOBAL_SET.has(m[1] as string) || created.has(m[1] as string));
-  return writesOut ? readTables(statement).filter((t) => TENANT_SET.has(t)) : [];
+  if (!writesOut) return [];
+  const words = new Set(statement.match(/\w+/g) ?? []);
+  return [...TENANT_SET].filter((t) => words.has(t));
+}
+
+/**
+ * Tables named by a NO FORCE or DISABLE ROW LEVEL SECURITY that sits inside a string or a `$tag$` body
+ * (DO block, function, EXECUTE '...') of one statement: the phrase is in `raw` more often than in
+ * `clean`, where strings and bodies are blanked. The template needs top-level statements, which the
+ * lint tracks; one in a body is invisible to that tracking, so it is refused outright (finding L6).
+ * Returns the table names (`*` when none can be read); empty when there is no such phrase.
+ */
+function hiddenRowSecurityOff(clean: string, raw: string): string[] {
+  const off = /\b(?:no force|disable) row level security\b/g;
+  if ((raw.match(off)?.length ?? 0) <= (clean.match(off)?.length ?? 0)) return [];
+  const tables = [
+    ...raw.matchAll(
+      /\balter table (?:only )?(?:if exists )?(?:only )?(\w+)\s[^;]*?\b(?:no force|disable) row level security\b/g,
+    ),
+  ].map((m) => m[1] as string);
+  return tables.length > 0 ? [...new Set(tables)] : ['*'];
 }
 
 /** Lints one file's text; `file` is only used to label the problems. */
@@ -284,6 +308,14 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
       );
       return;
     }
+    for (const table of hiddenRowSecurityOff(s, raw)) {
+      problems.push(
+        report(
+          table,
+          'row level security switched off inside a DO block or function body: the template must be top-level statements',
+        ),
+      );
+    }
     const copy = isCopy(s);
     const general = new Set(copiedTenantTables(s, created));
     for (const table of new Set([...tablesNeeded(s), ...general])) {
@@ -293,7 +325,7 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
         problems.push(
           report(
             table,
-            `copy of tenant rows into an unprotected object (CREATE TABLE AS, MATERIALIZED VIEW or SELECT INTO has no RLS): "${s.slice(0, 60)}"`,
+            `copy of tenant rows into an unprotected object (a table or view with no tenant RLS: CREATE TABLE AS, MATERIALIZED VIEW, SELECT INTO, or a write to a table with no tenant policy): "${s.slice(0, 60)}"`,
           ),
         );
       } else if (forced.get(table) === true) {
