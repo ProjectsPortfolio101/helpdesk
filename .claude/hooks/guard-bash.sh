@@ -43,6 +43,21 @@ has 'echo[[:space:]]+"?\$\{?[A-Z_]*(KEY|SECRET|TOKEN|PASSWORD)' && block "printi
 # 6. Destructive operations need a human
 has 'docker[[:space:]]+(compose[[:space:]]+down[^|;&]*(-v|--volumes)|volume[[:space:]]+(rm|prune)|system[[:space:]]+prune)' && block "deleting Docker volumes needs Mohsin"
 has 'git[[:space:]]+reset[[:space:]]+--hard[[:space:]]+origin/main|git[[:space:]]+clean[[:space:]]+-[a-zA-Z]*f' && block "destructive git command"
-has 'DROP[[:space:]]+(DATABASE|SCHEMA)|TRUNCATE[[:space:]]' && block "destructive SQL outside migrations"
+# Destructive SQL is blocked when the command runs SQL: a Postgres client or docker exec (in command
+# position, so a comment or PR body that only mentions them does not count), or inline code for an
+# interpreter. Text that merely discusses these statements, such as a review comment, is allowed.
+# Quoted strings are removed first when looking for those commands, so text inside quotes is never
+# mistaken for a command. The destructive words are still searched for in the full command.
+uq=$(printf '%s' "$cmd" | perl -0pe 's/\x27[^\x27]*\x27//g; s/"(?:[^"\\]|\\.)*"//g')
+has_uq() { printf '%s' "$uq" | grep -Eq -- "$1"; }
+cmdpos='(^|[;&|(]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|bash|sh|zsh|env|exec|time|command|nohup|xargs|sudo|\.)[[:space:]]+)*'
+runs_sql=no
+has_uq "${cmdpos}([^[:space:];&|()]*/)?(psql|pgcli|pg_restore)([[:space:]]|$)" && runs_sql=yes
+has_uq "${cmdpos}docker[[:space:]]+([^|;&]*[[:space:]])?exec[[:space:]]" && runs_sql=yes
+has_uq "${cmdpos}(eval|ssh|kubectl[[:space:]]+([^|;&]*[[:space:]])?exec)([[:space:]]|$)" && runs_sql=yes
+has_uq "${cmdpos}([^[:space:];&|()]*/)?(node|tsx|bun|deno|python3?|bash|sh|zsh|dash|ksh)[[:space:]]+([^|;&]*[[:space:]])?(-e|--eval|-p|--print|-c|eval)([[:space:]]|$)" && runs_sql=yes
+if [ "$runs_sql" = yes ] && has '([Dd][Rr][Oo][Pp][[:space:]]+([Dd][Aa][Tt][Aa][Bb][Aa][Ss][Ee]|[Ss][Cc][Hh][Ee][Mm][Aa])|[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee][[:space:]])'; then
+  block "destructive SQL outside migrations"
+fi
 
 exit 0
