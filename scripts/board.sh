@@ -4,7 +4,7 @@
 #   scripts/board.sh <issue-number> "<Status>"
 #       Status: Backlog, Ready, In progress, In review, Needs Mohsin, Done
 #   scripts/board.sh <issue-number> --dates <start YYYY-MM-DD> <target YYYY-MM-DD>
-#       Sets the "Start date" and "Target date" fields that the Roadmap view uses.
+#       Sets the "Start date" and "Target date" issue fields (org level) that the Roadmap uses.
 # Needs gh with the `project` scope (gh auth refresh -s project) and jq.
 # Set BOARD_NUMBER if the board is not project number 1 in the organisation.
 set -euo pipefail
@@ -36,10 +36,25 @@ item=$(gh project item-list "$NUM" --owner "$OWNER" --format json --limit 1000 \
 [ -n "$item" ] || item=$(gh project item-add "$NUM" --owner "$OWNER" --url "$url" --format json --jq .id)
 
 if [ "$mode" = "--dates" ]; then
+  # "Start date" and "Target date" are org-level issue fields, not project fields:
+  # updateProjectV2ItemFieldValue (and so `gh project item-edit`) rejects them.
+  nodeid=$(gh issue view "$issue" --json id --jq .id) || fail "issue #$issue not found"
+  # shellcheck disable=SC2016 # $owner is a GraphQL variable, not a shell one
+  ifields=$(gh api graphql -f owner="$OWNER" -f query='
+    query($owner: String!) { organization(login: $owner) { issueFields(first: 50) {
+      nodes { ... on IssueFieldDate { id name } } } } }') \
+    || fail "cannot read issue fields of $OWNER"
   for pair in "Start date=$start" "Target date=$target"; do
-    name=${pair%%=*}; value=${pair#*=}; id=$(fid "$name")
-    [ -n "$id" ] || fail "board has no '$name' field (see docs/guides/github-projects.md)"
-    gh project item-edit --id "$item" --project-id "$pid" --field-id "$id" --date "$value" >/dev/null
+    name=${pair%%=*}; value=${pair#*=}
+    id=$(printf '%s' "$ifields" | jq -r --arg n "$name" \
+      '.data.organization.issueFields.nodes[] | select(.name == $n) | .id')
+    [ -n "$id" ] || fail "organisation $OWNER has no '$name' issue field (see docs/guides/github-projects.md)"
+    # shellcheck disable=SC2016 # $issueId etc. are GraphQL variables
+    gh api graphql -f issueId="$nodeid" -f fieldId="$id" -f value="$value" -f query='
+      mutation($issueId: ID!, $fieldId: ID!, $value: String!) {
+        updateIssueFieldValue(input: {issueId: $issueId,
+          issueField: {fieldId: $fieldId, dateValue: $value}}) { issue { id } } }' \
+      >/dev/null || fail "could not set '$name' on #$issue"
   done
   echo "BOARD: #$issue dates $start to $target"
   exit 0
