@@ -15,6 +15,7 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-01a | #11 | Tenancy and RLS model, initial schema, migration lint, leak test; ADRs 0002 to 0004 | #151 | Merged |
 | ARCH-02c | #112 | Auth spike, ADR 0005 (Better Auth or fallback) | #150 | Merged |
 | ARCH-01b | #113 | Event log, outbox and audit design; ADRs 0006 and 0007, migrations 0012 to 0014 | #158 | Merged |
+| ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | | Ready |
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Unblocked, not started |
 | ARCH-02b | #114 | Real-time chat design | | Unblocked, not started |
 
@@ -111,6 +112,7 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | ARCH-01a | 4 | 4 (PR #151) |
 | ARCH-02c | 3 | 3 (PR #150) |
 | ARCH-01b | 1 outline, 4 examples | 4 of 4 (PR #158) |
+| ARCH-01c | 9 (4 scenarios, 1 outline with 5 examples) | |
 | ARCH-02a | | |
 | ARCH-02b | 0 (design only) | |
 
@@ -128,6 +130,8 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
   TEN-02 size M, ticket numbers increasing (gaps allowed), search through a database function.
 - 9 Dec 2026: ARCH-01a and ARCH-02c review follow-ups recorded on #13, #14, #19, #20, #21, #22,
   #25, #96, #113, #117 and #141.
+- 9 Dec 2026: ARCH-01c (#162) added to P0 (Mohsin, G0 question 1, option A): migrations under
+  forced RLS, from ARCH-01b security finding A. Closes open risk 5 when merged.
 
 ## Cuts
 
