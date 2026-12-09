@@ -101,11 +101,33 @@ Fable design review (commit 748df8a).
 3. Tests in the production shape: a small test-engineer story so every database test migrates as a
    login that is not a superuser? Recommended: yes, before the first P1 migration.
 
-### ARCH-02a: API contract
+### ARCH-02a: API contract (ADR 0008, PR #166)
 
-_Pending._ Also check that the named public list matches the decision of 9 Dec 2026 (sign-in,
-signup, password reset, invite acceptance, help centre, web form, widget bootstrap and chat,
-inbound email webhook, health checks), each with its non-session protection.
+From ADR 0008 "Questions Mohsin checks at G0" (Fable, commit 9e50c29). Draft until the PR is reviewed.
+
+1. Our own OpenAPI document builder (on Zod's own schema conversion) and our own client generator,
+   rather than an OpenAPI library? The maintained client generators do not run on TypeScript 7.
+2. Better Auth's own HTTP handler is never mounted; every auth route is a contract operation that
+   calls Better Auth's server API. The ARCH-02c spike did not prove this. Accept?
+3. The public list's "sign-in, signup and password reset" also covers the TOTP step of sign-in and
+   workspace creation (`POST /workspaces` on the apex domain). Confirm or remove.
+4. Is signing in with an already linked Google or Apple identity in the MVP? If yes, add
+   `GET /auth/callback/{provider}` to the public list (protection: OAuth state and PKCE).
+5. Widget bootstrap issues the visitor token, so it cannot be protected by it. Recommended:
+   bootstrap is rate limit plus widget key and origin check; only widget chat uses the visitor token.
+6. Side-loads are summaries (`id`, `name`, `role`), not full records. Accept?
+7. `Idempotency-Key` is accepted on every unsafe operation, but public and Better Auth responses
+   are never stored or replayed. Accept?
+8. `If-Match` only on `PATCH /tickets/{id}` (428 when missing); users, organisations and settings
+   are last-write-wins in the MVP. ETag from the ticket's highest event `seq` (recommended) or
+   `updated_at` as PRD section 15 says?
+9. The spec lint lives in `src/rules`; the rule-builder's condition and action schemas move to
+   `src/schemas/`. Accept the `repo-structure.md` change?
+10. Problem `type` values are URNs (`urn:helpdesk:problem:validation_failed`) until a domain exists.
+    Accept, knowing integrators will branch on them?
+11. End users can read their own tickets, but the ticket record holds staff fields. Recommended: a
+    customer-safe `/requests` resource in PRD section 15, built with the portal stories; `/tickets`
+    stays staff-only. (A PRD change.)
 
 ### ARCH-02b: real-time design
 
