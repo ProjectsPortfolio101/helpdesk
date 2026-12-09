@@ -8,6 +8,23 @@ export type AcceptInvitationRequest = {
   password: string;
 };
 
+export type Action = {
+  /** The action name, for example set_status */
+  type: string;
+  /** A custom field as field:<key>, for set_custom_field */
+  field?: string;
+  /** The value to set, or the tags to add or remove */
+  value?: (string | number | boolean | Array<string>) | null;
+  /** Who a notification goes to, for example requester or group */
+  target?: string;
+  /** The agent, webhook or Slack connection the action uses */
+  resource_id?: string;
+  /** Notification subject, with placeholders */
+  subject?: string;
+  /** Message, note or webhook body template */
+  body?: string;
+};
+
 export type AttachmentDownload = {
   /** Presigned download URL */
   url: string;
@@ -107,6 +124,15 @@ export type CreateGroupMembershipRequest = {
 
 export type CreateGroupRequest = {
   name: string;
+};
+
+export type CreateMacroRequest = {
+  title: string;
+  active?: boolean;
+  position?: number;
+  visibility?: 'all' | 'groups' | 'user';
+  visibility_group_ids?: Array<string>;
+  actions: Array<Action>;
 };
 
 export type CreateOrganizationRequest = {
@@ -248,6 +274,43 @@ export type LinkIdentityRequest = {
 export type LinkIdentityResponse = {
   /** Redirect the browser here to approve */
   authorization_url: string;
+};
+
+export type Macro = {
+  id: string;
+  title: string;
+  active: boolean;
+  position: number;
+  visibility: 'all' | 'groups' | 'user';
+  visibility_group_ids: Array<string>;
+  visibility_user_id: string | null;
+  actions: Array<Action>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MacroListResponse = {
+  macros: Array<Macro>;
+  meta: PageMeta;
+  links: PageLinks;
+};
+
+export type MacroPreview = {
+  changes: Array<TicketChange>;
+  comment: MacroPreviewComment | null;
+};
+
+export type MacroPreviewComment = {
+  body_md: string;
+  public: boolean;
+};
+
+export type MacroPreviewResponse = {
+  preview: MacroPreview;
+};
+
+export type MacroResponse = {
+  macro: Macro;
 };
 
 export type MarkTicketDuplicateRequest = {
@@ -542,6 +605,15 @@ export type UpdateGroupRequest = {
   name: string;
 };
 
+export type UpdateMacroRequest = {
+  title?: string;
+  active?: boolean;
+  position?: number;
+  visibility?: 'all' | 'groups' | 'user';
+  visibility_group_ids?: Array<string>;
+  actions?: Array<Action>;
+};
+
 export type UpdateOrganizationRequest = {
   name?: string;
   tier?: string | null;
@@ -718,12 +790,14 @@ export type WorkspaceResponse = {
 /** Every operationId in the contract. */
 export type OperationId =
   | 'acceptInvitation'
+  | 'applyMacro'
   | 'archiveTicketField'
   | 'bulkUpdateTickets'
   | 'confirmPasswordReset'
   | 'countViewTickets'
   | 'createGroup'
   | 'createGroupMembership'
+  | 'createMacro'
   | 'createOrganization'
   | 'createTicket'
   | 'createTicketComment'
@@ -735,6 +809,7 @@ export type OperationId =
   | 'deactivateUser'
   | 'deleteGroup'
   | 'deleteGroupMembership'
+  | 'deleteMacro'
   | 'deleteOrganization'
   | 'deleteView'
   | 'downloadAttachment'
@@ -753,6 +828,7 @@ export type OperationId =
   | 'listGroupMemberships'
   | 'listGroups'
   | 'listIdentities'
+  | 'listMacros'
   | 'listOrganizations'
   | 'listSessions'
   | 'listTicketComments'
@@ -773,6 +849,7 @@ export type OperationId =
   | 'signUp'
   | 'unlinkIdentity'
   | 'updateGroup'
+  | 'updateMacro'
   | 'updateOrganization'
   | 'updateTicket'
   | 'updateTicketField'
@@ -789,6 +866,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: AcceptInvitationRequest;
+  };
+  /** Preview a macro on a ticket */
+  applyMacro: {
+    params: {
+      /** The ticket UUID or its number, for example 101 */
+      id: string | number;
+      macro_id: string | number;
+    };
   };
   /** Archive a custom field */
   archiveTicketField: {
@@ -837,6 +922,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: CreateGroupMembershipRequest;
+  };
+  /** Create a macro */
+  createMacro: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: CreateMacroRequest;
   };
   /** Create an organisation */
   createOrganization: {
@@ -935,6 +1028,16 @@ export interface OperationInputs {
     params: {
       group_id: string | number;
       user_id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+  };
+  /** Delete a macro */
+  deleteMacro: {
+    params: {
+      id: string | number;
     };
     headers?: {
       /** Client-chosen key; a retry with the same key and body returns the first result */
@@ -1073,6 +1176,15 @@ export interface OperationInputs {
   };
   /** List my linked sign-in providers */
   listIdentities: {
+    query?: {
+      /** Items per page, 1 to 100 */
+      'page[size]'?: number;
+      /** Opaque cursor from meta.after_cursor of the previous page */
+      'page[after]'?: string;
+    };
+  };
+  /** List macros */
+  listMacros: {
     query?: {
       /** Items per page, 1 to 100 */
       'page[size]'?: number;
@@ -1298,6 +1410,17 @@ export interface OperationInputs {
     };
     body: UpdateGroupRequest;
   };
+  /** Update a macro */
+  updateMacro: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateMacroRequest;
+  };
   /** Update an organisation */
   updateOrganization: {
     params: {
@@ -1369,12 +1492,14 @@ export interface OperationInputs {
 /** What each operation returns on success. */
 export interface OperationOutputs {
   acceptInvitation: SessionResponse;
+  applyMacro: MacroPreviewResponse;
   archiveTicketField: undefined;
   bulkUpdateTickets: BulkUpdateTicketsResponse;
   confirmPasswordReset: undefined;
   countViewTickets: ViewCountResponse;
   createGroup: GroupResponse;
   createGroupMembership: GroupMembershipResponse;
+  createMacro: MacroResponse;
   createOrganization: OrganizationResponse;
   createTicket: TicketResponse;
   createTicketComment: CommentResponse;
@@ -1386,6 +1511,7 @@ export interface OperationOutputs {
   deactivateUser: undefined;
   deleteGroup: undefined;
   deleteGroupMembership: undefined;
+  deleteMacro: undefined;
   deleteOrganization: undefined;
   deleteView: undefined;
   downloadAttachment: AttachmentDownloadResponse;
@@ -1404,6 +1530,7 @@ export interface OperationOutputs {
   listGroupMemberships: GroupMembershipListResponse;
   listGroups: GroupListResponse;
   listIdentities: IdentityListResponse;
+  listMacros: MacroListResponse;
   listOrganizations: OrganizationListResponse;
   listSessions: UserSessionListResponse;
   listTicketComments: CommentListResponse;
@@ -1424,6 +1551,7 @@ export interface OperationOutputs {
   signUp: undefined;
   unlinkIdentity: undefined;
   updateGroup: GroupResponse;
+  updateMacro: MacroResponse;
   updateOrganization: OrganizationResponse;
   updateTicket: TicketResponse;
   updateTicketField: TicketFieldResponse;
@@ -1435,6 +1563,12 @@ export interface OperationOutputs {
 /** Method, path, server and CSRF need of each operation. */
 export const OPERATIONS = {
   acceptInvitation: { method: 'POST', path: '/invitations/accept', base: 'api', csrf: false },
+  applyMacro: {
+    method: 'GET',
+    path: '/tickets/{id}/macros/{macro_id}/apply',
+    base: 'api',
+    csrf: false,
+  },
   archiveTicketField: { method: 'DELETE', path: '/ticket_fields/{id}', base: 'api', csrf: true },
   bulkUpdateTickets: { method: 'POST', path: '/tickets/bulk_update', base: 'api', csrf: true },
   confirmPasswordReset: {
@@ -1446,6 +1580,7 @@ export const OPERATIONS = {
   countViewTickets: { method: 'GET', path: '/views/{id}/count', base: 'api', csrf: false },
   createGroup: { method: 'POST', path: '/groups', base: 'api', csrf: true },
   createGroupMembership: { method: 'POST', path: '/group_memberships', base: 'api', csrf: true },
+  createMacro: { method: 'POST', path: '/macros', base: 'api', csrf: true },
   createOrganization: { method: 'POST', path: '/organizations', base: 'api', csrf: true },
   createTicket: { method: 'POST', path: '/tickets', base: 'api', csrf: true },
   createTicketComment: { method: 'POST', path: '/tickets/{id}/comments', base: 'api', csrf: true },
@@ -1462,6 +1597,7 @@ export const OPERATIONS = {
     base: 'api',
     csrf: true,
   },
+  deleteMacro: { method: 'DELETE', path: '/macros/{id}', base: 'api', csrf: true },
   deleteOrganization: { method: 'DELETE', path: '/organizations/{id}', base: 'api', csrf: true },
   deleteView: { method: 'DELETE', path: '/views/{id}', base: 'api', csrf: true },
   downloadAttachment: {
@@ -1490,6 +1626,7 @@ export const OPERATIONS = {
   listGroupMemberships: { method: 'GET', path: '/group_memberships', base: 'api', csrf: false },
   listGroups: { method: 'GET', path: '/groups', base: 'api', csrf: false },
   listIdentities: { method: 'GET', path: '/users/me/identities', base: 'api', csrf: false },
+  listMacros: { method: 'GET', path: '/macros', base: 'api', csrf: false },
   listOrganizations: { method: 'GET', path: '/organizations', base: 'api', csrf: false },
   listSessions: { method: 'GET', path: '/users/me/sessions', base: 'api', csrf: false },
   listTicketComments: { method: 'GET', path: '/tickets/{id}/comments', base: 'api', csrf: false },
@@ -1520,6 +1657,7 @@ export const OPERATIONS = {
   signUp: { method: 'POST', path: '/auth/sign_up', base: 'api', csrf: false },
   unlinkIdentity: { method: 'DELETE', path: '/users/me/identities/{id}', base: 'api', csrf: true },
   updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true },
+  updateMacro: { method: 'PATCH', path: '/macros/{id}', base: 'api', csrf: true },
   updateOrganization: { method: 'PATCH', path: '/organizations/{id}', base: 'api', csrf: true },
   updateTicket: { method: 'PATCH', path: '/tickets/{id}', base: 'api', csrf: true },
   updateTicketField: { method: 'PATCH', path: '/ticket_fields/{id}', base: 'api', csrf: true },
