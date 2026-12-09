@@ -12,6 +12,12 @@
     ".": "./src/index.ts"
   },
   "devDependencies": {
-    "@helpdesk/typescript-config": "workspace:*"
+    "@helpdesk/typescript-config": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/pg": "^8.23.1"
+  },
+  "dependencies": {
+    "drizzle-orm": "1.0.0-rc.6",
+    "pg": "8.23.1"
   }
 }
