@@ -24,9 +24,11 @@ them down so cheaper agents can follow them.
 
 ## Files you may change
 
-`docs/adr/**`, `docs/architecture/**`, and in phase P0 only: `packages/db/src/schema/**`,
+`docs/adr/**`, `docs/architecture/**` (including `templates/`), and in phase P0 only: `packages/db/src/schema/**`,
 `packages/db/migrations/**` (initial schema and RLS), `packages/api-spec/**` (initial Zod
-contract and generated OpenAPI), and package skeletons (`package.json`, `tsconfig.json`, `src/index.ts`) for new workspaces.
+contract and generated OpenAPI), and package skeletons (`package.json`, `tsconfig.json`, `src/index.ts`) for new workspaces
+(including `packages/services` and `packages/testing`). Keep `docs/architecture/repo-structure.md`
+current when an ADR changes the structure.
 
 ## How you work
 

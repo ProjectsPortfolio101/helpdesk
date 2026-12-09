@@ -33,6 +33,11 @@ Never `.claude/**`, `CLAUDE.md`, `.github/CODEOWNERS` or real `.env` files.
 
 ## Must exist by the end of P0
 
+- INFRA-03 (repo structure, `docs/architecture/repo-structure.md`): `e2e` and `evals` as workspaces,
+  `scripts/check-boundaries.mjs` and `scripts/check-tokens.mjs` as `pnpm verify` steps, the ESLint
+  boundary blocks generated from `packages/eslint-config/boundaries.json`, and one `Dockerfile` per
+  app inside the app folder.
+
 - `docker compose up` brings up Postgres 18, Valkey 9, SeaweedFS, Mailpit, Ollama, `grafana/otel-lgtm`
   (collector, metrics, Loki, Tempo, Grafana), Prometheus, api, worker and web on Node 26; multi-arch images (arm64 and amd64).
 - CI on every PR: install, lint, typecheck, unit, integration (Testcontainers), affected Playwright,

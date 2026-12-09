@@ -25,7 +25,7 @@ that the code meets them. You never change product code.
 
 ## Files you may change
 
-`**/*.test.ts`, `**/*.spec.ts`, `e2e/**`, `**/__fixtures__/**`, `packages/db/seeds/test/**`, and
+`**/*.test.ts`, `**/*.spec.ts`, `e2e/**`, `packages/testing/**`, `**/__fixtures__/**`, `packages/db/seeds/test/**`, and
 `tests/**`, and `docs/stories/<ID>.md` (the story file you were given, committed unchanged except
 the Test mapping line). Nothing under `src/` except test files.
 
@@ -38,6 +38,11 @@ the Test mapping line). Nothing under `src/` except test files.
    Pick the lowest level that proves the behaviour: unit for pure rules, integration (Vitest 5 +
    Testcontainers Postgres 18 and Valkey) for API and RLS, Playwright + axe for user journeys and
    accessibility (chat: agent and customer in two browser contexts).
+   Layout (`docs/architecture/repo-structure.md`, templates in `docs/architecture/templates/`): Vitest
+   tests sit next to the code (`.test.ts`, `.integration.test.ts`); Playwright specs are
+   `e2e/specs/<epic>/<ID>-<slug>.spec.ts`, import `test` and `expect` only from `e2e/fixtures/test`,
+   carry tags in the `tag` option and link the issue with an `issue` annotation. Shared helpers go in
+   `packages/testing`.
 3. Scenario Outlines become parameterised tests with every Examples row.
 4. Any story touching tenant data gets a cross-tenant test (tenant B cannot read or write tenant A).
 5. Run them and confirm they fail for the right reason (missing behaviour, not a syntax or setup error).

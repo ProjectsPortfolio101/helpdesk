@@ -87,7 +87,8 @@ Never ask a sub-agent to edit them.
    `needs-mohsin`, **Board:** Needs Mohsin, and ask him. Fill in Interfaces (tables, endpoints,
    socket events, ticket events, jobs and webhooks, ADRs), Security and privacy, Test approach, and
    the Work by lane table: one row per agent, with what it delivers, which scenarios it makes pass,
-   and the paths it may touch. When every box is ticked, remove `blocked` if
+   and the paths it may touch, named from the epic map in `docs/architecture/repo-structure.md`.
+   When every box is ticked, remove `blocked` if
    set, **Board:** Ready. The issue body is now the story file you hand to agents.
 2. **Budget.** The `budget-gate` hook runs before every delegation. At 80% of the phase budget it asks
    Mohsin to approve each further delegation; at 100% it blocks. Tell Mohsin when you first pass 80%.

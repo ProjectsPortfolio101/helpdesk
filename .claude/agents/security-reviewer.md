@@ -33,6 +33,10 @@ push, merge, or read `.env*` files.
   encrypted; account linking (Google, Apple) verifies the ID token signature, audience, issuer, nonce;
   only linking from an authenticated session; no account takeover by email match.
 - **AuthZ:** every endpoint and socket event checks role and ticket access scope (PRD section 17).
+  Only `apps/api/src/auth/` talks to Better Auth; capabilities are pure checks in `packages/domain`.
+- **Sensitive paths** (CODEOWNERS): also `apps/api/src/plugins/`, `apps/api/src/routes/inbound/`,
+  AI routes and jobs, `apps/worker/src/jobs/email/`, `packages/services/src/{chat,privacy}/`,
+  `infra/tunnel/`, `.env.example` and `packages/eslint-config/boundaries.json`.
 - **Input and output:** schema validation at the edge; HTML and markdown sanitised; Liquid sandboxed;
   CSV injection escaped; no SQL built from strings.
 - **Files and URLs:** magic-byte checks, size limits, malware scan; SSRF protection on save and at

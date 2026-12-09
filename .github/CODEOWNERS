@@ -20,3 +20,15 @@
 /packages/realtime/                 @mhussain101
 /packages/email/                    @mhussain101
 /packages/ai/                       @mhussain101
+
+# Added by the repo structure plan (docs/architecture/repo-structure.md, approved 9 Dec 2026).
+/apps/api/src/plugins/              @mhussain101
+/apps/api/src/routes/inbound/       @mhussain101
+/apps/api/src/routes/ai/            @mhussain101
+/apps/worker/src/jobs/ai/           @mhussain101
+/apps/worker/src/jobs/email/        @mhussain101
+/packages/services/src/privacy/     @mhussain101
+/packages/services/src/chat/        @mhussain101
+/infra/tunnel/                      @mhussain101
+/.env.example                       @mhussain101
+/packages/eslint-config/boundaries.json @mhussain101
