@@ -1,4 +1,7 @@
 {
-  "extends": "@helpdesk/typescript-config/base.json",
+  "extends": "@helpdesk/typescript-config/node.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true
+  },
   "include": ["src"]
 }
