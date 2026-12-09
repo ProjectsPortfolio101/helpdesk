@@ -1,0 +1,23 @@
+// The list of every operation in the contract. ARCH-02a, ADR 0008 section 2.
+// The generator and `registerContract` read only this list: an operation not added here does not
+// exist. backend-dev adds one line per new resource file (ADR 0008 section 9, step 5).
+import { authOperations } from './auth.schema.ts';
+import { commentOperations } from './comments.schema.ts';
+import { healthOperations } from './health.schema.ts';
+import { ticketEventOperations } from './ticket-events.schema.ts';
+import { ticketOperations } from './tickets.schema.ts';
+
+/** Every operation, grouped by resource. Order does not matter: the output is sorted. */
+export const operations = [
+  ...healthOperations,
+  ...authOperations,
+  ...ticketOperations,
+  ...ticketEventOperations,
+  ...commentOperations,
+] as const;
+
+/** Any one operation of the contract. */
+export type ContractOperation = (typeof operations)[number];
+
+/** Every operationId in the contract. */
+export type OperationId = ContractOperation['operationId'];

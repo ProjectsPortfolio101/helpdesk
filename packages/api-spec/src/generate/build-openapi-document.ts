@@ -1,0 +1,397 @@
+// Builds the OpenAPI 3.1 document from the Zod contract, in memory, with no file writes.
+// ARCH-02a, ADR 0008 section 1. Generator: Zod 4's own `z.toJSONSchema` (JSON Schema 2020-12, the
+// dialect OpenAPI 3.1 uses) plus this file; no third-party OpenAPI library.
+// Output is deterministic (sorted paths, methods and components; no timestamps), so the committed
+// openapi.json only changes when the contract does, and the drift test can compare them.
+import { z } from 'zod';
+import { PROBLEM_MEDIA_TYPE, Problem } from '../problems/problem.ts';
+import { publicOperations } from '../public-operations/public-operations.ts';
+import type { OperationDefinition, SuccessStatus } from '../schemas/operation.ts';
+import { operations } from '../schemas/operations.ts';
+import { contractRegistry } from '../schemas/registry.ts';
+
+type Json = Record<string, unknown>;
+
+/** The OpenAPI version written to the document. */
+export const OPENAPI_VERSION = '3.1.0';
+
+const COMPONENT_PREFIX = '#/components/schemas/';
+const METHOD_ORDER = ['get', 'post', 'put', 'patch', 'delete'] as const;
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** Descriptions of the error statuses, in the document. */
+const ERROR_DESCRIPTIONS: Record<number, string> = {
+  400: 'The request breaks the contract; errors[] names each invalid field',
+  401: 'No valid session or token',
+  403: 'The caller lacks the capability',
+  404: "Not found, or outside the caller's workspace or scope",
+  409: 'The record is in a state that does not allow this change',
+  412: 'If-Match does not match the current ETag',
+  413: 'The request body is too large',
+  415: 'The body is not application/json',
+  422: 'The request breaks a business rule',
+  428: 'If-Match is required',
+  429: 'Rate limit exceeded; retry after Retry-After seconds',
+  503: 'A dependency is unavailable',
+};
+
+const SERVER_VARIABLES = {
+  subdomain: { default: 'demo', description: 'The workspace subdomain' },
+  domain: { default: 'example.com', description: 'The product domain' },
+};
+
+/** The component name of a named schema, or a clear error naming the operation. */
+function componentRef(schema: z.ZodType, where: string): { $ref: string; id: string } {
+  const id = contractRegistry.get(schema)?.id;
+  if (id === undefined) {
+    throw new Error(`${where}: register the schema with named('<Name>', ...) (ADR 0008).`);
+  }
+  return { $ref: `${COMPONENT_PREFIX}${id}`, id };
+}
+
+/** Removes the keywords Zod stamps on a root schema that do not belong inside a document. */
+function stripRoot(schema: Json): Json {
+  const { $schema: _schema, $id: _id, id: _legacyId, ...rest } = schema;
+  return rest;
+}
+
+/** Header names as written in the document: `idempotency-key` becomes `Idempotency-Key`. */
+export function canonicalHeaderName(name: string): string {
+  return name
+    .split('-')
+    .map((part) => (part === '' ? part : part[0]?.toUpperCase() + part.slice(1)))
+    .join('-');
+}
+
+/** OpenAPI parameters for one location, from a Zod object (request side, so `io: 'input'`). */
+function parametersFor(
+  location: 'path' | 'query' | 'header',
+  object: z.ZodObject | undefined,
+): Json[] {
+  if (object === undefined) return [];
+  const json = z.toJSONSchema(object, {
+    target: 'draft-2020-12',
+    io: 'input',
+    unrepresentable: 'throw',
+  }) as Json;
+  const properties = (json['properties'] ?? {}) as Record<string, Json>;
+  const required = new Set((json['required'] ?? []) as string[]);
+  return Object.entries(properties).map(([name, schema]) => {
+    const { description, ...rest } = schema;
+    return {
+      name: location === 'header' ? canonicalHeaderName(name) : name,
+      in: location,
+      required: location === 'path' ? true : required.has(name),
+      ...(typeof description === 'string' ? { description } : {}),
+      schema: stripRoot(rest),
+    };
+  });
+}
+
+/** The security requirement list for an operation (ADR 0008 section 5). */
+function securityFor(operation: OperationDefinition): Json[] {
+  switch (operation.access.kind) {
+    case 'session':
+      return UNSAFE_METHODS.has(operation.method) ? [{ session: [], csrf: [] }] : [{ session: [] }];
+    case 'visitor_token':
+      return [{ visitor_token: [] }];
+    case 'public':
+      return [];
+  }
+}
+
+/** Error statuses: the standard set for this operation plus its extras, ascending. */
+function errorStatuses(operation: OperationDefinition): number[] {
+  const statuses = new Set<number>([400, 429, ...(operation.errors ?? [])]);
+  if (operation.access.kind !== 'public') {
+    statuses.add(401);
+    statuses.add(403);
+  }
+  if (operation.path.includes('{')) statuses.add(404);
+  return [...statuses].sort((a, b) => a - b);
+}
+
+function problemContent(ref: string): Json {
+  return { [PROBLEM_MEDIA_TYPE]: { schema: { $ref: ref } } };
+}
+
+/** Checks that holds across the whole contract; throws with a message naming what to fix. */
+function assertContractShape(): void {
+  const ids = new Set<string>();
+  const routes = new Set<string>();
+  for (const operation of operations) {
+    const route = `${operation.method} ${operation.path}`;
+    if (!/^[a-z][A-Za-z0-9]*$/.test(operation.operationId)) {
+      throw new Error(`${route}: operationId "${operation.operationId}" must be camelCase.`);
+    }
+    if (ids.has(operation.operationId)) {
+      throw new Error(`operationId "${operation.operationId}" is used twice.`);
+    }
+    if (routes.has(route)) throw new Error(`${route} is declared twice.`);
+    ids.add(operation.operationId);
+    routes.add(route);
+
+    const placeholders = [...operation.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
+    const declared = Object.keys(operation.params?.shape ?? {});
+    if (placeholders.join(',') !== declared.join(',')) {
+      throw new Error(
+        `${route} (${operation.operationId}): params must declare exactly {${placeholders.join(', ')}}.`,
+      );
+    }
+  }
+  for (const entry of publicOperations) {
+    const match = operations.find(
+      (operation) => operation.method === entry.method && operation.path === entry.path,
+    );
+    if (match === undefined) {
+      throw new Error(
+        `Public list entry ${entry.method} ${entry.path} has no operation in the contract: ` +
+          'remove it or add the operation (ADR 0008 section 5).',
+      );
+    }
+    if (match.access.kind !== 'public' && match.access.kind !== 'visitor_token') {
+      throw new Error(
+        `Public list entry ${entry.method} ${entry.path} names an operation that needs a session.`,
+      );
+    }
+  }
+}
+
+/** All `$ref` component IDs used anywhere inside `node`. */
+function referencedIds(node: unknown, into: Set<string>): Set<string> {
+  if (Array.isArray(node)) {
+    for (const item of node) referencedIds(item, into);
+  } else if (typeof node === 'object' && node !== null) {
+    for (const [key, value] of Object.entries(node)) {
+      if (key === '$ref' && typeof value === 'string' && value.startsWith(COMPONENT_PREFIX)) {
+        into.add(value.slice(COMPONENT_PREFIX.length));
+      } else {
+        referencedIds(value, into);
+      }
+    }
+  }
+  return into;
+}
+
+/** The components reachable from `roots` in one conversion. */
+function closure(roots: Set<string>, schemas: Record<string, Json>): Set<string> {
+  const reached = new Set<string>();
+  const queue = [...roots];
+  while (queue.length > 0) {
+    const id = queue.pop() as string;
+    if (reached.has(id)) continue;
+    const schema = schemas[id];
+    if (schema === undefined) throw new Error(`Component "${id}" is referenced but not named.`);
+    reached.add(id);
+    for (const next of referencedIds(schema, new Set())) queue.push(next);
+  }
+  return reached;
+}
+
+/**
+ * Converts the named schemas twice, as requests see them (`io: 'input'`: defaults optional) and as
+ * responses see them (`io: 'output'`), and keeps each component in the form its users need.
+ * A component used on both sides must convert identically, or the build stops.
+ */
+function buildComponents(requestRoots: Set<string>, responseRoots: Set<string>): Json {
+  const convert = (io: 'input' | 'output') =>
+    z.toJSONSchema(contractRegistry, {
+      target: 'draft-2020-12',
+      io,
+      unrepresentable: 'throw',
+      cycles: 'ref',
+      reused: 'inline',
+      uri: (id) => `${COMPONENT_PREFIX}${id}`,
+    }).schemas as Record<string, Json>;
+  const requestSide = convert('input');
+  const responseSide = convert('output');
+  const requestIds = closure(requestRoots, requestSide);
+  const responseIds = closure(responseRoots, responseSide);
+
+  const components: Json = {};
+  for (const id of [...new Set([...requestIds, ...responseIds])].sort()) {
+    const asRequest = requestIds.has(id) ? stripRoot(requestSide[id] as Json) : undefined;
+    const asResponse = responseIds.has(id) ? stripRoot(responseSide[id] as Json) : undefined;
+    if (
+      asRequest !== undefined &&
+      asResponse !== undefined &&
+      JSON.stringify(asRequest) !== JSON.stringify(asResponse)
+    ) {
+      throw new Error(
+        `Component "${id}" is used in a request and a response but differs between them ` +
+          '(defaults, coercion or strictness). Name a separate request schema (ADR 0008).',
+      );
+    }
+    components[id] = asRequest ?? asResponse;
+  }
+  return components;
+}
+
+/** The OpenAPI operation object for one contract operation. */
+function operationObject(
+  operation: OperationDefinition,
+  requestRoots: Set<string>,
+  responseRoots: Set<string>,
+): Json {
+  const where = `${operation.method} ${operation.path} (${operation.operationId})`;
+  const result: Json = {
+    operationId: operation.operationId,
+    summary: operation.summary,
+    ...(operation.description === undefined ? {} : { description: operation.description }),
+    tags: [operation.tag],
+  };
+  if (operation.base === 'root') {
+    result['servers'] = [{ url: 'https://{subdomain}.{domain}', variables: SERVER_VARIABLES }];
+  } else if (operation.base === 'apex') {
+    result['servers'] = [
+      { url: 'https://{domain}/api/v1', variables: { domain: SERVER_VARIABLES.domain } },
+    ];
+  }
+  result['security'] = securityFor(operation);
+
+  const parameters = [
+    ...parametersFor('path', operation.params),
+    ...parametersFor('query', operation.query),
+    ...parametersFor('header', operation.headers),
+  ];
+  if (parameters.length > 0) result['parameters'] = parameters;
+
+  if (operation.body !== undefined) {
+    const body = componentRef(operation.body, `${where} request body`);
+    requestRoots.add(body.id);
+    result['requestBody'] = {
+      required: true,
+      content: { 'application/json': { schema: { $ref: body.$ref } } },
+    };
+  }
+
+  const responses: Json = {};
+  const successStatuses = Object.keys(operation.responses)
+    .map(Number)
+    .sort((a, b) => a - b) as SuccessStatus[];
+  for (const status of successStatuses) {
+    const response = operation.responses[status];
+    if (response === undefined) continue;
+    const entry: Json = { description: response.description };
+    if (response.etag === true) {
+      entry['headers'] = {
+        ETag: {
+          description: 'Strong ETag of the record; send it back in If-Match to change it',
+          schema: { type: 'string' },
+        },
+      };
+    }
+    if (response.schema !== undefined) {
+      const ref = componentRef(response.schema, `${where} response ${status}`);
+      responseRoots.add(ref.id);
+      entry['content'] = { 'application/json': { schema: { $ref: ref.$ref } } };
+    }
+    responses[String(status)] = entry;
+  }
+  const problemRef = componentRef(Problem, 'Problem');
+  responseRoots.add(problemRef.id);
+  for (const status of errorStatuses(operation)) {
+    const override = operation.problemSchemas?.[status as keyof typeof operation.problemSchemas];
+    const ref = override === undefined ? problemRef : componentRef(override, `${where} ${status}`);
+    responseRoots.add(ref.id);
+    const entry: Json = {
+      description: ERROR_DESCRIPTIONS[status] ?? 'Error',
+      content: problemContent(ref.$ref),
+    };
+    if (status === 429) {
+      entry['headers'] = {
+        'Retry-After': { description: 'Seconds to wait', schema: { type: 'integer', minimum: 0 } },
+      };
+    }
+    responses[String(status)] = entry;
+  }
+  responses['default'] = {
+    description: 'Unexpected error',
+    content: problemContent(problemRef.$ref),
+  };
+  result['responses'] = responses;
+
+  if (operation.access.kind !== 'public') result['x-capability'] = operation.access.capability;
+  if (operation.servedBy !== undefined) result['x-served-by'] = operation.servedBy;
+  const listed = publicOperations.find(
+    (entry) => entry.method === operation.method && entry.path === operation.path,
+  );
+  if (listed !== undefined) result['x-protection'] = listed.protection;
+  return result;
+}
+
+/**
+ * Builds the OpenAPI 3.1 document from the contract. Pure: no file writes, same output for the
+ * same contract. Throws, naming the operation, when the contract breaks a rule that the spec lint
+ * cannot see (unnamed body schemas, duplicate IDs, stale public list entries).
+ */
+export function buildOpenApiDocument(): Record<string, unknown> {
+  assertContractShape();
+  const requestRoots = new Set<string>();
+  const responseRoots = new Set<string>();
+
+  const byPath = new Map<string, OperationDefinition[]>();
+  for (const operation of operations) {
+    byPath.set(operation.path, [...(byPath.get(operation.path) ?? []), operation]);
+  }
+  const paths: Json = {};
+  for (const path of [...byPath.keys()].sort()) {
+    const item: Json = {};
+    const sameMethods = byPath.get(path) ?? [];
+    for (const method of METHOD_ORDER) {
+      const operation = sameMethods.find((candidate) => candidate.method.toLowerCase() === method);
+      if (operation !== undefined)
+        item[method] = operationObject(operation, requestRoots, responseRoots);
+    }
+    paths[path] = item;
+  }
+
+  const tags = [...new Set(operations.map((operation) => operation.tag))]
+    .sort()
+    .map((name) => ({ name }));
+
+  return {
+    openapi: OPENAPI_VERSION,
+    info: {
+      title: 'Helpdesk API',
+      version: '1.0.0',
+      description:
+        'Generated from the Zod contract in packages/api-spec (ADR 0008); do not edit by hand. ' +
+        'Conventions: PRD section 15.',
+    },
+    servers: [
+      {
+        url: 'https://{subdomain}.{domain}/api/v1',
+        description: 'The workspace API; the tenant comes from the host',
+        variables: SERVER_VARIABLES,
+      },
+    ],
+    tags,
+    paths,
+    components: {
+      schemas: buildComponents(requestRoots, responseRoots),
+      securitySchemes: {
+        session: {
+          type: 'apiKey',
+          in: 'cookie',
+          name: 'helpdesk.session_token',
+          description:
+            'HTTP-only session cookie set by sign-in (Better Auth, ADR 0005). Served as ' +
+            '__Secure-helpdesk.session_token over HTTPS.',
+        },
+        csrf: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-CSRF-Token',
+          description: 'Double-submit CSRF token, required with the session on unsafe methods',
+        },
+        visitor_token: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'The chat widget visitor token (15 minutes, refreshed)',
+        },
+      },
+    },
+  };
+}
