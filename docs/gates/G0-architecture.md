@@ -68,6 +68,8 @@ ADR 0006, ticket event log and outbox:
 - [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
 - [ ] Keep handed-over outbox rows 14 days and dead ones 30 days. Note: deleting an outbox row also
   deletes its `webhook_delivery` records (cascade), so this is also the webhook delivery log's lifetime.
+- [x] ADM-01 group deletion: tickets moved by deleting a group are recorded with source `agent` and
+  the admin as actor, not a new `admin` source. **Mohsin, 9 Dec 2026: A** (PRD PR #169).
 - [ ] History shows a rule's current name, or "Deleted trigger" once it is gone.
 - [ ] Build the erasure role and function with PRV-02a in P6 (recommended), or earlier.
 - [ ] Differences from PRD section 14 (the audit trail is written in the same transaction, not
