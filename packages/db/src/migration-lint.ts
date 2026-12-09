@@ -4,7 +4,7 @@
 // It is a text check with known limits (DO blocks, called functions, triggers): the guard catches those.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TENANT_TABLES } from './tables.ts';
+import { GLOBAL_TABLES, TENANT_TABLES } from './tables.ts';
 
 /** One problem in one migration file. `table` is `*` for a problem with the whole file. */
 export interface MigrationProblem {
@@ -49,6 +49,7 @@ const ALTER_TABLE = /^alter table (?:only )?(?:if exists )?(?:only )?(\w+)\s*(.*
 const RESERVED =
   'using|join|on|where|set|from|inner|left|right|full|cross|natural|outer|lateral|group|order|having|limit|offset|fetch|union|intersect|except|returning|window|for|values|select|when|then|and|or|with|as|into|tablesample';
 const TENANT_SET: ReadonlySet<string> = new Set(TENANT_TABLES);
+const GLOBAL_SET: ReadonlySet<string> = new Set(GLOBAL_TABLES.map((t) => t.name));
 
 /** One top-level statement in two forms: `clean` for the rules, `raw` for the row_security check. */
 interface Statement {
@@ -201,8 +202,17 @@ function tablesNeeded(statement: string): string[] {
     const target = /^insert into (\w+)/.exec(statement)?.[1];
     if (target !== undefined) found.push(target);
   }
-  // Every table directly after FROM, JOIN or USING, including each name of a comma list. An alias is
-  // optional and never a reserved word, so `DELETE FROM a USING b` and `a JOIN b ON ..` both see b.
+  found.push(...readTables(statement));
+  return found;
+}
+
+/**
+ * Every table directly after FROM, JOIN or USING, including each name of a comma list and any
+ * inside a CTE body. An alias is optional and never a reserved word, so `DELETE FROM a USING b` and
+ * `a JOIN b ON ..` both see b.
+ */
+function readTables(statement: string): string[] {
+  const found: string[] = [];
   const alias = String.raw`(?:as\s+)?(?!(?:${RESERVED})\b)\w+`;
   const item = String.raw`(?:only\s+)?\w+(?:\s+${alias})?`;
   const reads = new RegExp(String.raw`\b(?:from|join|using)\s+(${item}(?:\s*,\s*${item})*)`, 'g');
@@ -217,6 +227,19 @@ function tablesNeeded(statement: string): string[] {
     }
   }
   return found;
+}
+
+/**
+ * The general copy rule (security finding M1): a statement of any first word that writes to a table
+ * with no tenant policy (a GLOBAL_TABLES entry, or a table created earlier in this file) and reads a
+ * tenant table anywhere in its text, CTE bodies included. A write is the target of INSERT INTO, UPDATE
+ * or MERGE INTO. Returns the tenant tables read; empty when the statement is not such a copy.
+ */
+function copiedTenantTables(statement: string, created: ReadonlySet<string>): string[] {
+  const writesOut = [
+    ...statement.matchAll(/\b(?:insert into|update|merge into)\s+(?:only\s+)?(\w+)/g),
+  ].some((m) => GLOBAL_SET.has(m[1] as string) || created.has(m[1] as string));
+  return writesOut ? readTables(statement).filter((t) => TENANT_SET.has(t)) : [];
 }
 
 /** Lints one file's text; `file` is only used to label the problems. */
@@ -262,9 +285,10 @@ function lintFile(file: string, sql: string): MigrationProblem[] {
       return;
     }
     const copy = isCopy(s);
-    for (const table of new Set(tablesNeeded(s))) {
+    const general = new Set(copiedTenantTables(s, created));
+    for (const table of new Set([...tablesNeeded(s), ...general])) {
       if (!forced.has(table)) continue;
-      if (copy) {
+      if (copy || general.has(table)) {
         // Reported inside the template too: the copy is a table or view with no tenant policy.
         problems.push(
           report(
