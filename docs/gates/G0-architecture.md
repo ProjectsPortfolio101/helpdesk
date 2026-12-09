@@ -58,7 +58,9 @@ Not yet answered; asked one at a time.
 ADR 0006, ticket event log and outbox:
 - [ ] Changes made by a customer have no `source` value: add `end_user` to the CLAUDE.md list
   (recommended), or keep `system` with the customer as actor?
-- [ ] Deleting a ticket under retention deletes its history, with only the count in the audit log.
+- [ ] Deleting a ticket under retention deletes its history, with only the count in the audit log. Security review
+  recommends: agents soft-delete; only the retention purge (a definer function that writes its own
+  audit row) really deletes (PRV-03, #98).
 - [ ] Erasure removes typed text from history and keeps statuses, times and who acted.
 - [ ] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
 - [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
@@ -80,6 +82,8 @@ ADR 0007, audit log:
 - [ ] A failed sign-in for an unknown email stores no address.
 - [ ] The log is safe from the application but not from a database administrator until G4.
 - [ ] The audit entry is written in the same transaction as the action, not through the outbox.
+- [ ] IP blanking at 30 days ships with PRV-04 in P6, but sign-in stories store IPs from P1. Make "the
+  purge runs before the first real tenant" a G4 gate item (recommended), or build it earlier?
 - [ ] Differences from PRD section 14.
 
 ### ARCH-02a: API contract
