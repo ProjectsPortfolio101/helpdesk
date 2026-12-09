@@ -3,7 +3,7 @@
 // (IAM-06) and at most 10,000 tickets (RUL-01). Personal views need `view.manage_personal`;
 // sharing one with everyone or a group also needs `view.manage_shared`, checked by the use case.
 import { z } from 'zod';
-import { ConditionSet } from './conditions.schema.ts';
+import { ConditionSet } from './rule-conditions.schema.ts';
 import { listResponse, listQuery, Timestamp, unsafeHeaders, Uuid } from './conventions.ts';
 import { defineOperation } from './operation.ts';
 import { named } from './registry.ts';

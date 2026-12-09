@@ -2,7 +2,9 @@
 // jsonb", RUL section "Rule engine"). ARCH-02a, ADR 0008. Shape only: the wire format of ALL and ANY
 // lists. Which fields and operators are valid together (the families in the PRD condition table) is
 // decided by the rule engine in packages/rules (RUL-01), which validates before saving; this file
-// does not list them, so the engine can add a condition without a contract change.
+// does not list them, so the engine can add a condition without a contract change. This is the
+// file ADR 0008 section 8 names for RUL-01, which may tighten it; action JSON goes in
+// rule-actions.schema.ts (batch 2).
 import { z } from 'zod';
 import { named } from './registry.ts';
 
