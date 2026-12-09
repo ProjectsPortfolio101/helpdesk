@@ -4497,23 +4497,33 @@ Scenario: Ranked results
 
 @KB-05 @api
 Scenario: Language-aware search
+  Given French articles "Retourner un article" and "Délais de livraison"
   When a French visitor searches "retours"
   Then French articles are searched with the French text configuration
 
 @KB-05 @api @perf
 Scenario: Speed
   Given 2,000 published articles
+  When 20 visitors search at the same time for 1 minute
   Then results return in under 200 ms at p95
 
 @KB-05 @api
 Scenario: Failed search recorded
-  When a search returns no results
+  Given no article mentions "warranty"
+  When Tom searches "warranty"
+  And the search returns no results
   Then the term is stored for the failed searches report
 
-@KB-05 @api
-Scenario: Visibility respected
-  When an anonymous visitor searches
-  Then agents-only and signed-in-only articles never appear
+@KB-05 @api @security
+Scenario Outline: Visibility respected
+  Given a published article "Refund rules" in a <visibility> section
+  When an anonymous visitor searches "refund"
+  Then "Refund rules" is not returned
+
+  Examples:
+    | visibility     |
+    | agents-only    |
+    | signed-in-only |
 
 @KB-05 @api @security
 Scenario: Search never crosses workspaces
@@ -4521,10 +4531,16 @@ Scenario: Search never crosses workspaces
   When Tom searches "return" on workspace A's help centre
   Then workspace B's article is not returned
 
-@KB-05 @ui
-Scenario: Very long or empty search
-  When Tom searches with an empty query, or one longer than 200 characters
-  Then he sees "Enter up to 200 characters" and no search runs
+@KB-05 @api
+Scenario Outline: Very long or empty search
+  Given Tom is on the help centre
+  When Tom searches with <query>
+  Then the request is refused with "Enter up to 200 characters" and no search runs
+
+  Examples:
+    | query                  |
+    | an empty query         |
+    | 201 characters of text |
 
 @KB-05 @ui @a11y
 Scenario: Results are announced
@@ -4533,6 +4549,13 @@ Scenario: Results are announced
   Then the number of results is announced without moving focus
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| p95 load | 20 concurrent searches for 1 minute against 2,000 published articles |
+| Query length | 1 to 200 characters |
+
 #### KB-06 Browse a branded public help centre
 
 **As** Tom, a customer, **I want** a fast help centre in the company's branding that I can also find from Google, **so that** I trust it and reach answers quickly. Phase P4 · Size M · Depends on: KB-01, KB-02 · NFR: PERF-06, A11Y-01
@@ -4540,33 +4563,52 @@ Scenario: Results are announced
 ```gherkin
 @KB-06 @ui
 Scenario: Pages
+  Given workspace A has a logo, a brand colour and published articles in two categories
   When Tom opens the help centre
   Then he sees home with categories, section pages, article pages and search, with the workspace logo and colour
 
 @KB-06 @ui
 Scenario: SEO
+  Given a published article in a public section
   When a crawler requests a published article
   Then the page has a canonical URL and meta description and is listed in /sitemap.xml
 
-@KB-06 @ui
+@KB-06 @ui @perf
 Scenario: Speed
-  Then an article page reaches LCP under 1.5 seconds
+  Given a published article with two images
+  When Tom opens the article on the "Slow 4G" mobile profile
+  Then the page reaches LCP under 1.5 seconds
 
 @KB-06 @api
-Scenario: Unknown or unpublished page
-  When Tom opens the URL of a draft article or a slug that does not exist
-  Then he sees a not found page with a search box and the response is 404
+Scenario Outline: Unknown or unpublished page
+  Given <page>
+  When Tom opens its URL
+  Then the response is 404 with the not found page and a search box
+
+  Examples:
+    | page                         |
+    | a draft article              |
+    | a slug that does not exist   |
+    | an article in workspace B    |
 
 @KB-06 @api
 Scenario: Only published public articles reach the sitemap
+  Given workspace A has published, draft, agents-only and signed-in-only articles, and workspace B has published articles
   When a crawler requests /sitemap.xml
   Then it lists only published articles in public sections of this workspace
 
 @KB-06 @ui @a11y
 Scenario: Help centre is accessible
+  Given a help centre with a category, a section and an article
   When Tom browses home, a section and an article with a keyboard and screen reader
   Then there is a skip link, headings are in order, and axe reports no serious or critical violations
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| LCP budget | 1.5 s on the Lighthouse Slow 4G mobile profile |
 
 #### KB-07 Tell us if an article helped
 
@@ -4575,26 +4617,37 @@ Scenario: Help centre is accessible
 ```gherkin
 @KB-07 @api
 Scenario: Vote
-  When Tom clicks "Yes" on "Was this helpful?"
+  Given Tom is reading a published article
+  When Tom votes "Yes" on "Was this helpful?"
   Then the article's helpful count goes up by one and editors see it
 
 @KB-07 @api
 Scenario: Comment on No
-  When Tom clicks "No"
-  Then he can add an optional comment that editors see
+  Given Tom voted "No" on a published article
+  When he submits the comment "The steps are out of date"
+  Then editors see the comment with the "No" vote
 
 @KB-07 @api
 Scenario: One vote per visitor
+  Given Tom voted "Yes" on an article today
   When Tom votes twice on the same article in one day
   Then only his last vote counts
 
+@KB-07 @api
+Scenario: Feedback comment is limited
+  Given Tom voted "No" on a published article
+  When he submits a comment of 1,001 characters
+  Then the comment is refused with "Keep it under 1,000 characters"
+
 @KB-07 @api @security
-Scenario: Feedback comment is limited and plain text
-  When Tom submits a comment longer than 1,000 characters, or containing HTML
-  Then a comment over the limit is refused with "Keep it under 1,000 characters" and HTML is stored as plain text
+Scenario: Feedback comment is plain text
+  Given Tom voted "No" on a published article
+  When he submits the comment "<b>broken</b><script>x</script>"
+  Then the comment is stored and shown to editors as plain text, never as HTML
 
 @KB-07 @api @security
 Scenario: Votes are counted per workspace article
+  Given workspaces A and B each have an article "Return an item"
   When a visitor votes on an article in workspace B
   Then no count changes in workspace A
 
@@ -4605,6 +4658,13 @@ Scenario: Voting is accessible
   Then the Yes and No controls are labelled and "Thanks for your feedback" is announced
 ```
 
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| One vote per visitor | per article per visitor cookie per calendar day (UTC); the last vote replaces earlier ones |
+| Comment limit | 1,000 characters, plain text |
+
 #### KB-08 Use articles while replying
 
 **As** Aisha, an agent, **I want** to search articles from the reply box and insert a link or the text, **so that** I answer faster and point customers to self-service. Phase P4 · Size S · Depends on: KB-05, TKT-03
@@ -4612,39 +4672,51 @@ Scenario: Voting is accessible
 ```gherkin
 @KB-08 @ui
 Scenario: Insert a link
+  Given a published article "Return an item" in English and French, and a ticket from a French requester
   When Aisha searches "returns" in the composer and inserts the article as a link
   Then the link to the article in the requester's language is added to her reply
 
 @KB-08 @api
 Scenario: Insert the body
+  Given Aisha has found "Return an item" in the composer
   When she inserts the article body
   Then the body is added as editable text
 
 @KB-08 @api
 Scenario: Insert is recorded
+  Given Aisha inserted "Return an item" into a reply
   When the reply is sent
   Then an event records which article was used, for reporting
 
 @KB-08 @api @security
 Scenario: Agents-only article in a public reply
+  Given a published agents-only article "Refund overrides"
   When Aisha inserts a link to an agents-only article in a public reply
   Then she is warned that the customer cannot open it
 
 @KB-08 @ui
 Scenario: No matching articles
+  Given no article matches "zzzz"
   When Aisha searches "zzzz" in the composer
   Then she sees "No articles found"
 
 @KB-08 @ui @security
 Scenario: Draft articles cannot be linked
+  Given the only article about "gift wrap" is a draft
   When Aisha searches the composer for a topic covered only by a draft article
   Then the draft is not offered for a public reply
 
-@KB-08 @ui @security
+@KB-08 @api @security
 Scenario: Only my workspace's articles
   Given workspace B has a published article about returns
   When Aisha searches "returns" in the composer in workspace A
   Then workspace B's article is not offered
+
+@KB-08 @ui @a11y
+Scenario: Article search in the composer is accessible
+  Given Aisha uses only a keyboard and a screen reader
+  When she searches "returns" in the composer and moves through the results
+  Then the number of results is announced, each result is reachable with arrow keys, and Enter inserts it
 ```
 
 ## 12. User stories: AI assist and LLM gateway (AI)
