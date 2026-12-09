@@ -20,8 +20,8 @@ SET LOCAL lock_timeout = '5s';
 -- app.tenant_id, the key check would see no row on either side and accept orphans. NO FORCE
 -- exempts only the owner, takes an ACCESS EXCLUSIVE lock held until commit, and is undone below in
 -- this same transaction, so no committed state and no other session ever sees it off.
--- Both sides of the key, parents first (the order of TENANT_TABLES): with only one side lifted the
--- guard stops the migration with 42501.
+-- Both sides of the key, parents first ("user" is referenced, so it comes before view): with only
+-- one side lifted the guard stops the migration with 42501.
 ALTER TABLE "user" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE view NO FORCE ROW LEVEL SECURITY;
 

@@ -7,8 +7,9 @@ as a migrator that is **not** a superuser). A new tenant table also needs its li
 **Rules:** ADR 0002 (tenancy, and its section "Migrations under forced RLS"). Hand-written SQL, never
 edited after merge, run by `migrate()` in **one transaction per file**, so no file has `BEGIN`,
 `COMMIT` or `ROLLBACK`. Every file is security-reviewed (CLAUDE.md rule 5).
-**Checked by:** `pnpm --filter @helpdesk/db lint:migrations` (in `pnpm verify`), `lintRls()`, and the
-guard line at run time.
+**Checked by:** `pnpm --filter @helpdesk/db lint:migrations` (in `pnpm verify`), `lintRls()`, the
+guard line at run time, and the reviewer. The lint reads text and has limits (section 5); rules 11
+and 12 depend on review (section 6).
 
 ## 1. The header and the guard (every up and down file)
 
@@ -24,7 +25,8 @@ SET LOCAL row_security = off; -- guard: a filtered statement raises 42501
 ```
 
 - **The guard is the first statement of every file numbered `0015` or later**, up and down, also
-  when the file is schema only. Copy the line exactly. It gives no access. From that line to the
+  when the file is schema only. (The lint goes by file name, not by number: it reads every file
+  except the 14 that exist today.) Copy the line exactly. It gives no access. From that line to the
   commit, Postgres raises error `42501` ("query would be affected by row-level security policy for
   table ...") for any statement that forced RLS would filter, instead of silently returning no
   rows. Never switch it back on and never write `row_security` a second time in the file.
@@ -60,7 +62,7 @@ these on a tenant table (`TENANT_TABLES`) that this file does not create:
 | `ALTER TABLE ... VALIDATE CONSTRAINT` | the table, and the referenced table if it is a foreign key |
 | `UPDATE`, `DELETE`, `MERGE` | the table, and every tenant table in `FROM`, `USING`, `JOIN` or a subquery |
 | `INSERT ... SELECT` | the target and every tenant table the `SELECT` reads |
-| `SELECT` and `CREATE TABLE ... AS SELECT` | every tenant table read |
+| `SELECT` | every tenant table read |
 | any of the above after `WITH` | the same |
 | a trigger that fires on a row the statement changes and reads a tenant table | that table too. Example: any `INSERT` into `ticket_event` fires `ticket_event_assign_seq()`, which reads `ticket` |
 | any of the above inside a `DO` block or a function the migration calls | the same. The lint cannot see these or the trigger case; the guard and the reviewer can |
@@ -69,6 +71,10 @@ Not required, because Postgres reads the table directly or checks one row at a t
 `SET NOT NULL`, `CREATE INDEX`, `ADD UNIQUE`, `ADD COLUMN` without `REFERENCES`, `ALTER COLUMN ...
 TYPE`, `TRUNCATE`, `CREATE VIEW`, `CREATE POLICY`, and the foreign-key checks and cascades that an
 `UPDATE` or `DELETE` sets off in **other** tables. Down files follow the same rules.
+
+Never allowed when it reads a tenant table, with or without the block, because the copy has no RLS
+(rule 12): `CREATE TABLE ... AS`, `SELECT ... INTO`, `CREATE MATERIALIZED VIEW`, and `INSERT ...
+SELECT` into a table that is not in `TENANT_TABLES`.
 
 **The block, in this order, with nothing else between its parts:**
 
@@ -91,13 +97,15 @@ ALTER TABLE <child_table> FORCE ROW LEVEL SECURITY;
 
 Rules for the block, followed literally:
 
-1. One `NO FORCE` line and one `FORCE` line per listed table, in the order of `TENANT_TABLES`
-   (parents first). Write each name as in the statement (`"user"`, `view`); the lint ignores
-   `public.` and double quotes.
+1. One `NO FORCE` line and one `FORCE` line per listed table, parents first (a referenced table
+   before the table that references it). Write each name as in the statement (`"user"`, `view`);
+   the lint ignores `public.` and double quotes.
 2. Every `FORCE` line is in the **same file** as its `NO FORCE` line, after the statement. A file
    never contains `BEGIN`, `COMMIT` or `ROLLBACK`: one would end the transaction with `FORCE` off.
 3. If the migration fails with `42501` naming a table, that table is missing from the block. Add
-   its two lines. Never remove the guard and never give the migrator `BYPASSRLS`.
+   its two lines. Never remove the guard and never give the migrator `BYPASSRLS`: for a role with
+   `BYPASSRLS` the guard line stops raising `42501` and becomes a real bypass of every policy, with
+   no error.
 4. While `FORCE` is off the policy's `WITH CHECK` does not apply to the migrator. **Never change
    `tenant_id`**, and an `INSERT ... SELECT` copies `tenant_id` from the row it reads, never a literal.
 5. Triggers fire as usual (for example `set_updated_at`). Say so in the header if it matters.
@@ -115,9 +123,58 @@ Rules for the block, followed literally:
    `psql --single-transaction -v ON_ERROR_STOP=1 -f <file>`, then `pnpm --filter @helpdesk/db lint:rls`.
    Outside a transaction `SET LOCAL` only prints a warning, and a failure after `NO FORCE` leaves
    the table unforced.
-10. Large tables: the block stops the app's reads and writes on every listed table until commit.
-    `lock_timeout` limits the wait for the lock, not the time it is held. If the statement would
-    take more than a few seconds, stop and ask the architect (ADR 0002, "The cost").
+10. **Locks and timeouts.** The block stops the app's reads and writes on every listed table from
+    the `NO FORCE` line until the commit (not until the `FORCE` line), so nothing slow follows the
+    block in the same file. `lock_timeout` limits the wait for the lock, not the time it is held.
+    **The lint does not check the `lock_timeout` line; the reviewer does** (section 6). If a
+    statement would take more than a few seconds, stop and ask the architect (ADR 0002, "The cost").
+    The way to limit the time the lock is held is `SET LOCAL statement_timeout = '<n>s';` directly
+    after the `lock_timeout` line, with `<n>` above 5: Postgres cancels a statement that runs
+    longer (error `57014`) and the file rolls back, FORCE included. The template does **not** set
+    it. Add it only when the story or the architect gives the number: until G4 every migration
+    runs on empty or demo tables, so it would limit nothing, and the right number needs real table
+    sizes (ADR 0002, "The cost").
+11. **Match on `tenant_id`.** Inside the block the migrator sees every tenant's rows in every
+    listed table, and only the text of the statement keeps tenants apart. In a statement that
+    names two tenant tables, or one tenant table twice, tie every pair together on `tenant_id`: in
+    each `JOIN ... ON`, each `FROM` or `USING` list (in its `WHERE`), and each subquery (`IN`,
+    `EXISTS`, a scalar subquery, a `WITH` query), write `a.tenant_id = b.tenant_id`, or compare the
+    composite key: `(a.tenant_id, a.<x>_id) = (b.tenant_id, b.id)`. An `id` alone is not enough: the
+    keys are `(tenant_id, id)`. Every `GROUP BY`, `DISTINCT ON` and window (`OVER`) on a tenant
+    table includes `tenant_id` (`GROUP BY tenant_id, ...`, `PARTITION BY tenant_id`). A foreign key
+    stops a row pointing at another tenant's row; it does not stop a value being copied from one.
+    **The lint cannot check this rule, so the reviewer must** (section 6).
+12. **Tenant rows never leave RLS.** Rows and values read from a tenant table are written only
+    into a table in `TENANT_TABLES`, and each written row carries the `tenant_id` of the row it
+    was read from. Never copy them into anything else: a new table without the policy, a temporary
+    table, a materialized view (it cannot have RLS at all), or a global table such as `tenant`.
+    The lint refuses `CREATE TABLE ... AS`, `SELECT ... INTO`, `CREATE MATERIALIZED VIEW` and
+    `INSERT ... SELECT` into a table that is not in `TENANT_TABLES`, also inside the block. The
+    rule also holds for the forms the lint cannot see (section 5): an `INSERT` after `WITH`, an
+    `UPDATE` or `MERGE` on a non-tenant table, a `DO` block or a function, and `COPY ... TO`. If a
+    migration needs a working copy, create a tenant table the normal way (`tenant_id`, the policy,
+    its line in `tables.ts`; rule 7) and drop it in a later migration.
+
+**Rule 11, wrong and right.** Both statements pass the lint and the guard when `tenant_settings`
+and `ticket` are in the block. Run on Postgres 18.7 with two tenants whose defaults are `de` and `fr`:
+
+```sql
+-- WRONG: nothing ties the two tables together, so every ticket of every tenant takes the default
+-- locale of one tenant_settings row that Postgres picks. Tenant B's tickets got tenant A's 'de'.
+UPDATE ticket t SET locale = s.default_locale
+  FROM tenant_settings s
+ WHERE t.locale IS NULL;
+
+-- RIGHT: each ticket takes its own tenant's default.
+UPDATE ticket t SET locale = s.default_locale
+  FROM tenant_settings s
+ WHERE s.tenant_id = t.tenant_id AND t.locale IS NULL;
+```
+
+**Rule 12, wrong and right.** Wrong, and refused by the lint also inside the block:
+`CREATE TABLE ticket_backup AS SELECT * FROM ticket;` (every tenant's tickets in a table with no
+policy). Right: create `ticket_backup` as a tenant table (rule 7) and fill it with
+`INSERT INTO ticket_backup (tenant_id, ...) SELECT t.tenant_id, ... FROM ticket t;`.
 
 ## 3. Worked example: adding a foreign key
 
@@ -188,4 +245,36 @@ Its down changes no rows (the earlier `NULL`s are not recorded), so it is only:
 -- Down for 0016_<slug>. Leaves 'en' on the backfilled tickets (see the up file's header).
 SET LOCAL row_security = off; -- guard: a filtered statement raises 42501
 DELETE FROM schema_migration WHERE name = '0016_<slug>';
+```
+
+## 5. What the lint cannot see
+
+The lint reads the text of the file. It is an early warning, not proof. This table says what
+covers each gap. "Review only" means no tool stops the mistake.
+
+| The lint does not check | What covers it |
+| --- | --- |
+| The `tenant_id` match of rule 11 (joins, subqueries, `FROM` and `USING` lists, `GROUP BY`, windows) | **Review only** (section 6). |
+| Statements inside a `DO` block, a function the migration calls, or a trigger; a read through a view or `TABLE <t>`; the referenced table of a `VALIDATE CONSTRAINT` | The guard: the migration fails with `42501` naming the table, also on an empty database, so the round-trip test in CI fails. Rules 11 and 12 inside them: **review only**. Never write `NO FORCE` inside a `DO` block; `lintRls()` in the CI round trip catches a table left unforced. |
+| A copy of tenant rows (rule 12) that is not one of the four refused statements: `WITH ... INSERT INTO <non-tenant table> SELECT ...`, an `UPDATE` or `MERGE` on a non-tenant table that reads a tenant table, `COPY ... TO`, or any copy inside a `DO` block or function | **Review only** (section 6). Inside the block the guard does not stop it: the source table is lifted and the target has no policy. Partial net: `tables.integration.test.ts` fails on a new permanent table that is in neither list of `tables.ts`, so a table without RLS needs a `GLOBAL_TABLES` line with a reason, which the reviewer sees. A temporary table and an existing global table have no net. |
+| The `SET LOCAL lock_timeout` line, and a `statement_timeout` line | **Review only** (section 6). |
+| What a `FROM` belongs to. The word after `FROM`, `JOIN` or `USING` is read as a table name, also in `extract(year FROM x)`, `substring(x FROM y)`, `trim(both FROM x)` and `IS DISTINCT FROM x` | No risk, only a false report, and only when that word is the name of a tenant table (a column called `comment`, `view` or `trigger`, for example). Write the column with its table name (`IS DISTINCT FROM note.comment`) or swap the two sides. A function in `FROM` that reads a tenant table is covered by the guard. |
+| How a down file is run. By hand and outside a transaction, `SET LOCAL` only warns, and a failure after `NO FORCE` leaves the table unforced | Rule 9 (the exact command, then `lint:rls`), until TEN-02 (#14) builds the down runner. |
+
+## 6. Review checklist (paste into the PR)
+
+The author pastes this under "Notes for reviewers" in the PR of every migration and ticks it. The
+code-reviewer and the security-reviewer check each line against the SQL, and do not approve while
+a line is open. In a migration with no block, write "no block" after the lines marked (block).
+
+```markdown
+### Migration review (docs/architecture/templates/migration.md)
+
+- [ ] The guard is the first statement of the up file and of the down file, and `row_security` appears nowhere else.
+- [ ] The header has the phase, one reversibility label, and the same tenant tables as the blocks.
+- [ ] (block) Each block starts with `SET LOCAL lock_timeout = '5s';` (the lint does not check this), has one `NO FORCE` and one `FORCE` line per table, parents first, and nothing slow follows it in the file.
+- [ ] (block) **Tenant match (rule 11; the lint cannot check this).** I read every statement inside a block, and every `DO` block and function it runs. Each join, subquery, `FROM` list and `USING` list between tenant tables matches on `tenant_id` or on the composite key, and each `GROUP BY`, `DISTINCT ON` and window includes `tenant_id`.
+- [ ] (block) **No copy out of RLS (rule 12).** Tenant rows and values are written only into tables in `TENANT_TABLES`, with the `tenant_id` of the row they were read from, and no `tenant_id` is changed. This holds after `WITH`, for an `UPDATE` or `MERGE` on a non-tenant table, and inside `DO` blocks and functions.
+- [ ] A change to rows of `ticket_event` or `audit_event` is justified in the header (rule 6), or there is none.
+- [ ] The down file was run as in rule 9, and `pnpm --filter @helpdesk/db lint:rls` is clean afterwards.
 ```
