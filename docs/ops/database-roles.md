@@ -1,0 +1,66 @@
+# Database roles
+
+The application connects to Postgres as one of two roles, never as the owner of the tables:
+
+- `helpdesk_api` runs the API (`apps/api`).
+- `helpdesk_worker` runs background jobs (`apps/worker`).
+
+Both roles are created by migration `0001_roles-and-extensions.sql`. Why they are built this way is
+in [ADR 0002](../adr/0002-tenancy-and-rls.md).
+
+## What the roles must look like
+
+Neither role may be a superuser, have `BYPASSRLS`, own a table, or be a member of any other role.
+Any of these lets the application skip the tenant row-level security policies. When the app starts,
+`connectDatabase()` checks all four and refuses to connect if one is true.
+
+## Never grant a role to the app roles
+
+Do not run `GRANT <any role> TO helpdesk_api` or `GRANT <any role> TO helpdesk_worker`, and do not
+add them to any group. The start-up check only runs when the app starts, so a grant made afterwards
+stays in place until the next restart. Do not rely on the check to catch it.
+
+## Migration fails on a managed Postgres
+
+On a managed Postgres service, the account that runs migrations may not be a superuser. If a role
+already has a membership that the migrator cannot revoke, `0001` stops with:
+
+```text
+Role helpdesk_api is still a member of another role; revoke it by hand (ADR 0002).
+```
+
+(The role name may be `helpdesk_worker`.) To fix it:
+
+1. List the memberships. Run this as a user who can read `pg_auth_members`:
+
+   ```sql
+   SELECT g.rolname  AS granted_role,
+          gr.rolname AS grantor,
+          r.rolname  AS member_role
+     FROM pg_auth_members m
+     JOIN pg_roles g  ON g.oid  = m.roleid
+     JOIN pg_roles gr ON gr.oid = m.grantor
+     JOIN pg_roles r  ON r.oid  = m.member
+    WHERE r.rolname IN ('helpdesk_api', 'helpdesk_worker');
+   ```
+
+2. Revoke each row as its grantor. Connect as the `grantor` role from the list, then run:
+
+   ```sql
+   REVOKE <granted_role> FROM <member_role> CASCADE;
+   ```
+
+   Replace the three names with the values from the row. Repeat for each row.
+
+3. Run the list again. It must return no rows.
+
+4. Rerun the migration: `pnpm db:migrate`.
+
+Do not work around this by making the app role a superuser or giving it `BYPASSRLS`.
+
+## Passwords
+
+The roles are created without a password, so nobody can log in as them until an operator sets one.
+Set the password from an environment variable at deployment time, for example
+`ALTER ROLE helpdesk_api PASSWORD <value from the environment>`. Never write a password into the
+repository, a migration, a seed or this file. INFRA-02b will automate this step.
