@@ -1,0 +1,227 @@
+# ADR 0007: The audit log is an append-only table per tenant, written with the action it records and emptied only by a fixed 400-day function
+
+- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
+- Story: ARCH-01b (#113). Designs PRV-04, which is built in P6. Builds on ADR 0002 (tenancy),
+  ADR 0003 (IDs) and ADR 0006 (append-only by grants, the `helpdesk_maintenance` role).
+- Longer than one page on purpose: it carries the columns the build run follows literally.
+
+## Context
+
+Owners must be able to show who did what and when for 400 days (PRV-04, OBS-04, journey J5), and
+nobody holding the app's database login may edit or remove an entry. Yet two things must still
+leave the table: rows older than 400 days, and IP addresses, which PRIV-01 allows in clear for
+30 days only. The PRD also decided that an action whose audit entry cannot be written is rolled
+back.
+
+**Forecast.** Prevents an attacker or a bug covering its tracks, and prevents us keeping IP
+addresses longer than we said. Cost to change later: the column set and the append-only rule are
+expensive (rows cannot be rewritten to a new shape); indexes, the area list and retention numbers
+are cheap. Revisit on the signals under "Revisit when".
+
+## Options
+
+**Tamper resistance**
+
+1. **No UPDATE, DELETE or TRUNCATE privilege for the app roles (chosen).** As ADR 0006: the
+   statement is refused with `42501`.
+2. **A hash chain** (each row stores a hash of the one before). It would also expose tampering by
+   a database administrator, but every audited action in a workspace would queue behind the
+   previous one, and the 400-day purge cuts off the start of the chain. Rejected for the MVP.
+3. **Copy every event to a write-once store outside Postgres.** Strongest, but it is a second
+   copy of personal data and a new service, and it cannot roll back with the action. Rejected for
+   the MVP; a sensible extra at G4.
+
+**Removing rows after 400 days when nobody may DELETE**
+
+1. **A fixed function with the 400 days written inside it, run with the rights of
+   `helpdesk_maintenance` (chosen).** The worker may call it; it cannot choose what is deleted.
+2. **Monthly partitions dropped by the migrator.** Instant, but the partition key would have to
+   join the primary key (against ADR 0003), partitions appear as extra tables to the RLS lint and
+   the table-list test, a nightly job would need the migrator's login, and the table is small.
+3. **Grant DELETE to the worker.** Then the worker's login can delete yesterday's entries too.
+   Rejected.
+
+**IP addresses**
+
+1. **The address in clear for 30 days, a keyed hash for the row's whole life (chosen).** An admin
+   looking into a suspicious sign-in can see the address while it matters, and can still match
+   "same address" afterwards.
+2. **Hash only** (the PRD table). Nothing to blank later, but the admin never sees an address.
+3. **In clear for 400 days.** Breaks PRIV-01. Rejected.
+
+**Events that belong to no workspace**
+
+1. **Leave them out of `audit_event` (chosen).** See Decision 6.
+2. **Allow `tenant_id` to be NULL.** Breaks ADR 0002 and its lint, and the policy would hide such
+   rows from everyone anyway. Rejected.
+3. **A second, global table.** Needs an entry in `GLOBAL_TABLES` with no RLS, and nothing would
+   write to it yet. Deferred to the ADR that designs a staff console.
+
+## Decision
+
+### 1. `audit_event` columns
+
+Migration `0014_audit.sql`.
+
+| Column | Type and rule | Meaning |
+| --- | --- | --- |
+| `tenant_id` | `uuid NOT NULL DEFAULT nullif(current_setting('app.tenant_id', true), '')::uuid REFERENCES tenant (id) ON DELETE CASCADE` | ADR 0002. |
+| `id` | `uuid NOT NULL DEFAULT uuidv7()` | ADR 0003. |
+| `area` | `text NOT NULL CHECK (area IN ('sign_in', 'team', 'rules', 'settings', 'data'))` | The screen's first filter. Fixed when the row is written. |
+| `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `membership.role_changed`, `trigger.updated`, `export.requested`, `user.erased`. |
+| `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in (a failed sign-in). |
+| `actor_id` | `uuid`, `CHECK ((actor_type = 'user') = (actor_id IS NOT NULL))` | Who did it. No foreign key, on purpose: nothing that happens to a user row may touch the log. |
+| `target_type` | `text CHECK (target_type ~ '^[a-z][a-z_]*$')` | The object: `user`, `trigger`, `sla_policy`, `tenant_settings`, `session`. |
+| `target_id` | `uuid`, `CHECK (target_id IS NULL OR target_type IS NOT NULL)` | Its ID. No foreign key: the log outlives a deleted rule. |
+| `before`, `after` | `jsonb` (nullable) | The object before and after, for changes to roles, rules, settings and identities. NULL for sign-ins. |
+| `details` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(details) = 'object')` | Facts about the action with no personal data: counts for an erasure or a retention run, the reason a sign-in failed, the provider linked. |
+| `ip` | `inet` (nullable) | The caller's address. Personal data: blanked after 30 days. NULL for worker jobs. |
+| `ip_hash` | `text CHECK (ip_hash ~ '^[0-9a-f]{64}$')` | HMAC-SHA-256 of the tenant ID and the address, hex, with the key `AUDIT_IP_HASH_KEY` from the environment (a secrets manager at G4). Differs per workspace. Kept for the row's life. |
+| `user_agent` | `text CHECK (char_length(user_agent) <= 512)` | The browser string, cut to 512 characters by the helper. Kept for the row's life. |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | The time. A `BEFORE INSERT` trigger, `audit_event_stamp()`, always sets it to `now()`: an entry cannot be backdated. |
+
+`PRIMARY KEY (tenant_id, id)`. RLS enabled and forced with the exact ADR 0002 policy.
+
+**What `before`, `after` and `details` may hold.** Configuration, not people: rule JSON, setting
+values, role names, a provider's name. A person is always an ID. Never a password hash, TOTP
+secret, recovery code, session or visitor token, webhook or Slack secret, and never a customer's
+name, email address or message text. A webhook URL is stored as its origin only (`url_origin`:
+scheme and host), never the full URL: a path or query often carries a secret (Slack, Zapier). A
+failed sign-in for an unknown address stores no address at all, only `details.reason`.
+
+### 2. Append-only by grants
+
+```sql
+REVOKE ALL ON audit_event FROM PUBLIC, helpdesk_api, helpdesk_worker;
+GRANT SELECT, INSERT ON audit_event TO helpdesk_api, helpdesk_worker;
+```
+
+Exactly as ADR 0006 section 2: UPDATE, DELETE and TRUNCATE raise `42501` for both app roles. Who
+may read the log (admins and the owner, never agents) is a capability check in the API; the
+database seals the workspace, not the role within it.
+
+### 3. Written in the same transaction as the action
+
+`recordAuditEvent(tx, { action, actor, target?, before?, after?, details?, request? })` lives in
+`packages/services/src/privacy/record-audit-event.ts` (security-reviewed lane). The list of
+actions, each with its area and the keys it may keep in `before`, `after` and `details`, is pure
+data in `packages/domain/src/audit/`. The helper looks up the area, computes `ip_hash`, cuts the
+user agent, and **keeps only the allowed keys** of that action: an allowlist, never a denylist, so
+a field nobody classified (a credential column a later story adds) is dropped by default. Full
+webhook URLs, secrets, tokens and password-reset links are never on any action's list.
+
+- The use case calls it with the same `tx` as the change. If the insert fails, the change rolls
+  back (PRV-04 "Failed audit write blocks the action"). The audit log does **not** go through the
+  outbox, although PRD section 14 says the outbox "feeds the audit trail".
+- An action that fails and rolls back (a failed sign-in, a refused erasure) is recorded in a
+  second, separate `withTenant` after the first has ended, or the entry would roll back with it.
+
+### 4. The 400 days and the 30 days
+
+Arrives with PRV-04 as its own migration (next free number), not in this story's build. It
+follows the pattern of ADR 0006 section 3 and extends the grants of `helpdesk_maintenance` with
+`SELECT` and `DELETE` on `audit_event` and `UPDATE (ip, ip_hash, user_agent)` on `audit_event`.
+Whichever of PRV-02a and PRV-04 is built first creates the role.
+
+- `purge_audit_event() RETURNS integer`: `SECURITY DEFINER`, `SET search_path = pg_catalog,
+  pg_temp`, owned by `helpdesk_maintenance`, `EXECUTE` for `helpdesk_worker` only. No arguments:
+  the numbers are written in the function, so a caller cannot ask for 0 days. It raises `42501`
+  when `app.tenant_id` is unset. In the current tenant it sets `ip = NULL` on rows older than 30
+  days, deletes rows older than 400 days, and returns how many it deleted.
+- The nightly retention job (`apps/worker/src/jobs/retention/`) loops over the tenants and calls
+  it once per tenant inside `withTenant`. RLS applies inside the function, so one call can only
+  ever reach one workspace.
+- **Erasure (PRV-02).** `erase_audit_event_actor(p_actor_id uuid) RETURNS integer`, same pattern,
+  blanks `ip`, `ip_hash` and `user_agent` on the rows where the erased person was the actor. Who,
+  what, object and time stay, and `actor_id` points at the user row that erasure has turned into
+  "Erased user". Rows about the person written by others (an admin's export of their data) are
+  not changed: they hold the person's ID only.
+- A test that needs an old row backdates it through the fixture's migrator connection, because
+  the trigger stamps `created_at` and the app roles cannot update.
+
+### 5. Indexes for the filters (#110 question 1)
+
+Every list is `ORDER BY created_at DESC, id DESC` with a cursor on `(created_at, id)`.
+
+| Index | Serves |
+| --- | --- |
+| `audit_event_time_idx (tenant_id, created_at DESC, id DESC)` | The default list, a date range, the nightly purge |
+| `audit_event_area_idx (tenant_id, area, created_at DESC, id DESC)` | Area, and action type (the API adds the action's area, then filters `action` inside it) |
+| `audit_event_actor_idx (tenant_id, actor_id, created_at DESC, id DESC)` | "Everything Marco did" |
+| `audit_event_target_idx (tenant_id, target_type, target_id, created_at DESC, id DESC)` | "Who changed this rule" (RUL-07, journey J5) |
+
+Filtering by IP is an exact match on `ip_hash` (the API hashes the address typed) inside the date
+range, with no index of its own: a workspace's log is small (a few hundred rows a day at most).
+There is no search inside `before`, `after` or `details`. Equality and ordering on `text`, `uuid`
+and `timestamptz` are leakproof, so these indexes are used under RLS (ADR 0002).
+
+### 6. Events with no workspace are not in this table
+
+The MVP has no staff console, so no person acts across workspaces. What remains is logged, not
+audited: a request for an unknown subdomain, an inbound email that fails its signature before a
+tenant is known, a migration, an operator's own database session (structured logs and Postgres
+logs, OBS-01). Creating a workspace is the first `audit_event` of that workspace. A worker job
+acting for a workspace (retention, erasure) writes to that workspace's log as `system`. When a
+staff console is designed, its ADR adds the global table, and staff actions on a workspace's data
+also go into that workspace's own log.
+
+### Differences from PRD section 14
+
+`audit_event` gains `area`, `actor_type`, `details`, `ip` (in clear for 30 days; the PRD lists
+only `ip_hash`) and `user_agent` (the PRV-04 scenario stores it; the table omitted it).
+
+## Consequences
+
+- Every audited use case costs one extra insert, and fails if that insert fails. Deliberate.
+- The area is stored, so regrouping areas in a later design changes new rows only.
+- Like `ticket_event`, this table makes the ARCH-01a leak test's UPDATE and DELETE raise `42501`
+  where it expects zero rows; test-engineer must adapt that test (ADR 0006, Consequences).
+- No protection against someone with the migrator's or a superuser's login; the grants stop the
+  application, not the database administrator. The nightly encrypted backup (SEC-09) is the
+  second copy until G4.
+- IAM stories must call `recordAuditEvent` inside Better Auth's request transaction (ADR 0005)
+  for sign-in, two-factor, identity and session events.
+- G4: nothing blocks the move. `AUDIT_IP_HASH_KEY` moves to the secrets manager; changing the key
+  stops old and new hashes of one address matching.
+
+## How it is tested (fitness checks)
+
+- `packages/db/src/append-only.integration.test.ts` (this story): UPDATE and DELETE on
+  `audit_event` raise `42501` as each app role and the row is unchanged; INSERT works.
+- `lintRls()`, the leak test and the table-list test, once the table is in `TENANT_TABLES` and
+  the seed (leak test change above). The CHECK constraints are in the migration.
+- **Checked by hand, not yet by a committed test** (throwaway script, Postgres 18.7, migrator
+  without superuser, 9 Dec 2026): an insert with `created_at` 500 days in the past was stored
+  with the current time; with rows backdated to 401, 399, 31 and 29 days, the purge deleted only
+  the 401-day row, blanked `ip` on the 399 and 31-day rows, and left the other tenant's 401-day
+  row alone; the API role was refused `EXECUTE`. `erase_audit_event_actor` was not run; it is the
+  same pattern as the erasure function checked for ADR 0006. The script is thrown away.
+- **Tests PRV-04 must add** (P6): its eight scenarios, including "399 kept, 401 removed", "agents
+  get 403", "failed audit write rolls the action back" and "another workspace's events are never
+  returned"; a unit test that the helper keeps only each action's allowed keys (and one that fails
+  when an action has no list), stores a webhook URL as its origin only, and stores no address for
+  an unknown sign-in; the catalog privilege test named in ADR 0006.
+
+## Revisit when
+
+A customer contract or regulator asks for proof against tampering by our own operators (then
+option 2 or 3 above); one workspace's log passes 5 million rows; a staff console is planned; or
+the design needs a filter this table has no index for.
+
+## Questions Mohsin checks at G0
+
+1. IP addresses: in clear for 30 days, then only a keyed hash until day 400. The PRD table says
+   hash only; the PRV-04 scenario says "IP". Is this the right reading?
+2. The user agent is kept for the full 400 days. Acceptable, or blank it at 30 days with the IP?
+3. Areas are `sign_in`, `team`, `rules`, `settings`, `data`. Do they match the design's Area
+   filter, and is the list complete?
+4. Erasing a person blanks the IP, hash and user agent on their own audit entries and keeps who,
+   what and when. Is that the right line?
+5. Events with no workspace are logged, not audited, until a staff console exists. Acceptable?
+6. A failed sign-in for an unknown email address stores no address. Acceptable?
+7. The log is safe from the application but not from a database administrator (no hash chain,
+   no outside copy) in the MVP. Acceptable until G4?
+8. The audit entry is written in the same transaction as the action, not through the outbox as
+   PRD section 14 words it. Agreed?
+9. Is every difference from PRD section 14 listed above acceptable?
