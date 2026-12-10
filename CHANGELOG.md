@@ -17,6 +17,12 @@ All notable changes to this project are recorded here. The format follows
 
 - The repo is now the only master copy of the product requirements document (PRD). Changes need an
   approved pull request, and the 9 Dec 2026 G0 decisions are recorded in it. (PR #156, PR #155)
+- ARCH-01c Database changes now reach every workspace's data. Migrations written from the new template
+  check and update all tenants' rows, and a migration that would silently skip rows fails with an error.
+  The new lint, `pnpm --filter @helpdesk/db lint:migrations`, refuses migrations that skip the template.
+  Some rare SQL forms are still checked by review only; TEN-02 (#14) must close these before gate G4.
+  Note: #164 was merged by hand, reverted in #170 to pass the merge gate, and re-applied in #171.
+  (Issue #162, PR #171)
 
 ### Decided
 
