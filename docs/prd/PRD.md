@@ -79,7 +79,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 1. Opens the help centre, searches "return label", reads an article, clicks "Not helpful".
 2. Opens the web form; as he types the subject, three articles are suggested. None fit; he submits.
 3. Receives an email confirmation with the ticket reference.
-4. Later opens chat on the store; pre-chat form asks name, email and question; he is placed in the queue and sees his position.
+4. Later opens chat on the store and types his question straight away (if the store has switched on the optional pre-chat form, it first asks his name and email); he is placed in the queue and sees his position.
 5. An agent joins; they chat; he uploads a photo; the tab reloads mid-chat and the conversation resumes with no lost messages.
 6. His question needs a follow-up, so the agent turns the chat into a ticket (CHT-11); Tom asks for the chat transcript by email from the widget (CHT-07).
 7. Tom signs up to the portal, sees both tickets, and later links his Google account from Security settings.
@@ -416,7 +416,7 @@ Scenario Outline: Access mode applies to the portal, web form and chat
     | Restricted | submits the web form           | the request is suspended with reason "Not allowed"            |
     | Closed     | opens the portal sign-in page  | "Create an account" is not shown                              |
     | Closed     | opens the web form             | they are asked to sign in before the form shows               |
-    | Closed     | starts a chat without a signed identity | the pre-chat form is replaced by "Sign in to chat with us" |
+    | Closed     | starts a chat without a signed identity | the widget shows "Sign in to chat with us" instead of starting a chat |
 
 @TEN-05 @api @security
 Scenario: Only the owner and admins change the mode
@@ -2043,6 +2043,83 @@ Scenario: Customer page works with a keyboard and a screen reader
 
 **Out of scope:** merging two customer records (V1); changing a customer's email (support-assisted in MVP).
 
+#### WS-09 See chats and tickets in one inbox
+
+**As** Aisha, **I want** chats and tickets in one list that shows who has each chat, **so that** I work from one place and never answer a chat a colleague already has. Phase P2 · Size M · Depends on: WS-01, CHT-04, CHT-07 · NFR: A11Y-01 · Related: CHT-09
+
+```gherkin
+@WS-09 @ui
+Scenario Outline: One list with a filter by type
+  Given chat 7 is waiting and ticket 101 is unassigned in Aisha's group
+  When Aisha filters her inbox by <type>
+  Then she sees <shown>
+  Examples:
+    | type    | shown                 |
+    | All     | chat 7 and ticket 101 |
+    | Chats   | chat 7 only           |
+    | Tickets | ticket 101 only       |
+
+@WS-09 @realtime
+Scenario Outline: Each open chat shows who has it
+  Given chat 7 is <state>
+  When Aisha looks at her inbox
+  Then chat 7 shows <label>
+  Examples:
+    | state                                      | label                                       |
+    | waiting in the Support queue for 2 minutes | "Waiting", the queue "Support" and "2 min"  |
+    | accepted by Lee                            | "Lee"                                       |
+
+@WS-09 @realtime @perf
+Scenario: An ended chat leaves the open list
+  Given chat 7 is in Aisha's open list
+  When the chat ends
+  Then it leaves the open list within 2 seconds
+  And it is listed under the "Ended" filter
+
+@WS-09 @realtime
+Scenario: A colleague can read a chat and add a note but not reply
+  Given Lee has chat 7 with Tom
+  When Aisha opens chat 7
+  Then she sees the transcript as it happens
+  And she can add an internal note that only agents see
+  And she cannot send Tom a message and sees "Lee has this chat"
+
+@WS-09 @ui
+Scenario: Agents land in the shared inbox
+  Given Aisha has signed in
+  When the agent app opens
+  Then she sees the shared inbox
+
+@WS-09 @realtime @security
+Scenario Outline: Chats outside my scope never reach me
+  Given my scope is My groups
+  When a chat starts in <place>
+  Then no update about it reaches my browser
+  Examples:
+    | place             |
+    | group Escalations |
+    | another workspace |
+
+@WS-09 @ui @a11y
+Scenario: The inbox works with a screen reader
+  Given Aisha uses a screen reader
+  When she moves through the inbox
+  Then each row announces its type, its label and its unread count
+  And a new waiting chat is announced without moving focus
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Shared inbox | The agent's lists (WS-01 views) with conversations and tickets in one list; conversations stay a separate object from tickets. Agents land here after signing in; there is no home dashboard in the MVP (Mohsin, 10 Dec 2026) |
+| Type filter | All, Chats, Tickets |
+| Chat label | "Waiting" with its queue and wait time, or the name of the agent who has it. No other chat statuses and no "on hold" (Mohsin, 10 Dec 2026) |
+| "Ended" filter | Ended conversations, newest first, for as long as conversation retention keeps them |
+| Within 2 seconds | As WS-01 |
+
+**Out of scope:** chat statuses such as "on hold"; a home dashboard; a lead joining, whispering in or taking over a chat (possible later stories, Mohsin, 10 Dec 2026).
+
 ## 7. User stories: email, web form and customer portal
 
 ### Epic EML: Email
@@ -2736,21 +2813,28 @@ Scenario Outline: Widget works with a keyboard and a screen reader
 
 **Rules:** keyboard operable and screen-reader labelled (WCAG 2.2 AA); widget runs in an iframe so host-page CSS cannot leak in (checked by: review); widget bundle under 60 KB gzipped (checked by: CI bundle-size budget, PERF-05). **Out of scope:** mobile SDKs, proactive chat triggers (V1).
 
-#### CHT-02 Start a chat with a pre-chat form
+#### CHT-02 Start a chat
 
-**As** Tom, a customer, **I want** to give my name, my question and, if I choose, my email before chatting, **so that** the agent knows how to address me and I don't repeat myself. Phase P2 · Size S · Depends on: CHT-01, IAM-08 · NFR: PRIV-01
+**As** Tom, a customer, **I want** to start chatting straight away, giving my details only if the business asks for them, **so that** I get help quickly and the agent knows who I am when it matters. Phase P2 · Size M (split CHT-02a, CHT-02b) · Depends on: CHT-01, IAM-08 · NFR: PRIV-01
 
 ```gherkin
-@CHT-02 @realtime
-Scenario: Visitor starts a chat
-  Given the pre-chat form requires name, email and message
-  When Tom submits valid values
-  Then a conversation is started with Tom as the visitor and no ticket is created
-  And Tom's first message appears in the transcript
+@CHT-02a @realtime
+Scenario: Visitor starts a chat with no pre-chat form
+  Given the pre-chat form is off, as it is by default
+  When Tom types "Where is my order?" in the widget and sends it
+  Then a conversation is started with an unnamed visitor and no ticket is created
+  And his message appears in the transcript
 
-@CHT-02 @ui
+@CHT-02a @realtime
+Scenario: Visitor starts a chat through the pre-chat form
+  Given Marco turned the pre-chat form on with name and email required
+  When Tom submits his name, "tom@example.com" and his question
+  Then a conversation is started with Tom as the visitor and no ticket is created
+  And Tom's question appears in the transcript
+
+@CHT-02a @ui
 Scenario Outline: Validation errors
-  Given the pre-chat form requires name, email and message
+  Given the pre-chat form is on with name and email required
   When Tom submits with <field> set to <value>
   Then he sees "<error>" next to the field
   And no conversation is started
@@ -2759,57 +2843,83 @@ Scenario Outline: Validation errors
     | email   | not-email | Enter a valid email       |
     | message | (blank)   | Tell us how we can help   |
 
-@CHT-02 @realtime
+@CHT-02a @realtime
 Scenario: Visitor starts a chat without an email
-  Given the pre-chat form has "Require email" turned off
+  Given the pre-chat form is on with email optional
   When Tom submits his name and message and leaves email blank
   Then a conversation is started with a new visitor named Tom
   And the agent sees that the chat cannot continue by email
 
-@CHT-02 @realtime @security
-Scenario Outline: Only a verified identity links a chat to an existing customer
-  Given a customer with email "tom@example.com" exists in the workspace
-  When a visitor starts a chat <how>
-  Then the chat <result>
-  And the widget shows none of the customer's other tickets
-  Examples:
-    | how                                                    | result                                                                            |
-    | signed in to the portal as tom@example.com             | is linked to the existing customer                                                |
-    | with the website's signed identity for tom@example.com | is linked to the existing customer                                                |
-    | typing "tom@example.com" without signing in            | gets a new, unverified requester, and the response is the same as for a new email |
-
-@CHT-02 @api @security
+@CHT-02a @api @security
 Scenario: Too many chats from one visitor
   Given 5 chats were started from the same IP address in the last minute
-  When the visitor submits the pre-chat form again
+  When the visitor starts another chat
   Then it is refused with 429 and "Too many requests. Try again in a minute."
   And no conversation is started
 
-@CHT-02 @realtime @security
-Scenario: A matched email links only within this workspace
-  Given "tom@example.com" is a customer in workspace B but not in workspace A
-  When Tom starts a chat on workspace A's widget with that email
-  Then a new customer is created in workspace A
-  And nothing from workspace B is linked
-
-@CHT-02 @ui @a11y
+@CHT-02a @ui @a11y
 Scenario: Pre-chat form errors are announced
   Given I use a screen reader
   When I submit the form with an invalid email
   Then the error is announced and focus moves to the email field
+
+@CHT-02b @realtime @security
+Scenario Outline: Only a verified identity links a chat straight away
+  Given a customer with email "tom@example.com" exists in the workspace
+  When a visitor starts a chat <how>
+  Then the conversation <result>
+  And the widget shows none of the customer's tickets or earlier conversations
+  Examples:
+    | how                                                    | result                                                             |
+    | signed in to the portal as tom@example.com             | is linked to the existing customer                                 |
+    | with the website's signed identity for tom@example.com | is linked to the existing customer                                 |
+    | typing "tom@example.com" without signing in            | is not linked, and the response is the same as for a new email     |
+
+@CHT-02b @ui
+Scenario: The agent confirms a suggested match
+  Given Tom typed "tom@example.com", which belongs to the customer Tom Baker
+  And Aisha sees "This email belongs to Tom Baker. Link?" on the conversation
+  When Aisha confirms
+  Then the conversation is linked to Tom Baker
+  And Tom sees no change in the widget
+
+@CHT-02b @ui
+Scenario: The agent adds or corrects a visitor's details
+  Given Tom started a chat without giving his name or email
+  When Aisha enters "Tom" and "tom@example.com" on the conversation
+  Then the conversation shows Tom's name and email
+  And the chat can now continue by email
+
+@CHT-02b @ui
+Scenario: Earlier chats from the same browser are linked only by hand
+  Given Tom's browser had 2 earlier conversations that were never linked
+  When Aisha links the current conversation to Tom Baker
+  Then only the current conversation is linked
+  And she sees "2 earlier chats from this browser"
+  And she can link each of them after opening it
+
+@CHT-02b @realtime @security
+Scenario: A matched email links only within this workspace
+  Given "tom@example.com" is a customer in workspace B but not in workspace A
+  When Tom starts a chat on workspace A's widget with that email
+  Then no match is suggested in workspace A
+  And nothing from workspace B is linked
 ```
 
 **Definitions and values:**
 
 | Term or number | Value |
 | --- | --- |
-| Require email | Workspace setting, off by default. When on, email is a required field of the pre-chat form |
+| Pre-chat form | Workspace setting, off by default; admins choose the fields (name, email) and whether each is required (Mohsin, 10 Dec 2026). With the form off, the visitor types the first message straight away |
+| Unnamed visitor | A visitor who gave no name; agents see "Visitor" and a short number (proposed) |
 | Verified identity | The visitor is signed in to the customer portal, or the website passes the signed identity of IAM-08 |
-| Unverified requester | A requester created from what the visitor typed; it is never merged with an existing customer automatically. An agent can merge it after confirming who it is (decided at G0, Mohsin, 10 Dec 2026) |
+| Suggested match | The email the visitor typed, or the agent entered, belongs to an existing customer in the same workspace. The agent sees the suggestion and links only after confirming; nothing is linked or merged automatically. The visitor never sees the customer's record (Mohsin, 10 Dec 2026; replaces the "unverified requester" rule decided at G0) |
+| Earlier chats | Conversations started before from the same browser. Never linked automatically; the agent sees how many and links each by hand. Unlinked ones follow conversation retention (PRV) (Mohsin, 10 Dec 2026) |
+| Split | CHT-02a start a chat and the pre-chat form (6 scenarios, @CHT-02a); CHT-02b match and link (5, @CHT-02b) |
 
 **Rules:**
 
-- [ ] The privacy notice link is shown on the form; consent text is admin-editable (checked by: Playwright test).
+- [ ] The privacy notice link is shown in the widget before the first message, and on the pre-chat form when it is on; consent text is admin-editable (checked by: Playwright test).
 - [ ] Whether an email already belongs to a customer never changes the response, how long it takes, or what the widget shows (checked by: integration test, security review).
 
 #### CHT-03 Resume my chat after a page change
@@ -3186,7 +3296,7 @@ Scenario: Offline message creates a ticket
 Scenario: Online hours but no agent free
   Given it is within business hours but no agent is Online
   When Tom opens the widget
-  Then he sees the offline form instead of the pre-chat form
+  Then he sees the offline form instead of a new chat
 
 @CHT-08 @ui
 Scenario Outline: Offline form validation
@@ -3270,7 +3380,7 @@ Scenario Outline: A macro's ticket actions apply only to a ticket
 Scenario: Chat tabs work with a keyboard and a screen reader
   Given Aisha uses only a keyboard and a screen reader
   When she moves between chat tabs
-  Then each tab announces the requester and its unread count
+  Then each tab announces the visitor's name and its unread count
 
 @CHT-09 @ui @security
 Scenario: Colleagues' chats are not in my panel
