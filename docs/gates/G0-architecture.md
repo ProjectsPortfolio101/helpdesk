@@ -65,7 +65,8 @@ ADR 0006, ticket event log and outbox:
   audit row) really deletes (PRV-03, #98). **Mohsin, 10 Dec 2026: A.** Agents soft-delete; deleted
   tickets sit in a recoverable "Deleted tickets" view as in Zendesk and are hidden from every other
   view and from search until the real deletion. The deleted state is built in the ticket stories.
-  (Scope and timing of the real deletion: follow-up question.)
+  Real deletion 30 days after deletion, or earlier by an admin (Mohsin, 10 Dec 2026: A); new P1
+  story TKT-09 (PRD PR #173).
 - [ ] Erasure removes typed text from history and keeps statuses, times and who acted.
 - [ ] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
 - [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
