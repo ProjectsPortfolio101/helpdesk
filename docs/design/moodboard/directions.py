@@ -193,3 +193,18 @@ def statuses(d):
         'danger': (t['danger_fg'], t['danger_bg']),
         'info': (t['info_fg'], t['info_bg']),
     }
+
+
+def extra_pairs(d):
+    """Pairs that appear on the screens but have no chip on the board; printed by colour.py."""
+    t = d['t']
+    return [
+        ('Muted text on selected tint', t['muted'], t['accent_soft'], 4.5),
+        ('Muted text on second surface', t['muted'], t['surface2'], 4.5),
+        ('Text on second surface', t['text'], t['surface2'], 4.5),
+        ('Note label on note fill', t['warn_fg'], t['note_bg'], 4.5),
+        ('Neutral badge', t.get('neutral_fg', t['info_fg']), t.get('neutral_bg', t['info_bg']), 4.5),
+        ('Selected bar on surface', t['accent'], t['surface'], 3.0),
+        ('Selected tab border on its track', t['control'], t['bg'] if d['key'] != 'd' else t['accent_soft'], 3.0),
+        ('Field border on background', t['control'], t['bg'], 3.0),
+    ]

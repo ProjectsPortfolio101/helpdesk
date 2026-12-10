@@ -60,6 +60,16 @@ ROWS = [
     dict(id='t97', type='ticket', name='Change delivery address for order 5460', ini='HS', time='09:57',
          meta='#97 · Hana Suzuki · Email'),
 ]
+MORE = [
+    dict(id='t95', type='ticket', name='Invoice shows the wrong VAT number', ini='AT', time='09:40',
+         meta='#95 · Aiko Tanaka · Email', sla='due', sla_text='Due in 3 h', lead=('3 h', 'left')),
+    dict(id='t94', type='ticket', name='Parcel arrived damaged', ini='SO', time='09:22', meta='#94 · Samuel Okoye · Web form'),
+    dict(id='t93', type='ticket', name='Discount code not accepted at checkout', ini='LF', time='09:05',
+         meta='#93 · Lucia Fernández · Email'),
+    dict(id='t92', type='ticket', name='Where can I find my invoice?', ini='NW', time='08:51', meta='#92 · Noah Williams · Email'),
+    dict(id='t91', type='ticket', name='Exchange size M for size L', ini='FK', time='08:30', meta='#91 · Fatima Khan · Web form'),
+    dict(id='t90', type='ticket', name='Gift card balance looks wrong', ini='BC', time='08:12', meta='#90 · Ben Carter · Email'),
+]
 BY_ID = {r['id']: r for r in ROWS}
 
 
@@ -154,20 +164,10 @@ def thread():
     return ''.join(out)
 
 
-def app(d):
-    rail_items = [('inbox', 'Inbox', True), ('users', 'Customers', False), ('book', 'Knowledge base', False),
-                  ('chart', 'Reports', False), ('sliders', 'Settings', False)]
-    rail = ''.join('<span class="rail-item%s" aria-label="%s">%s%s</span>'
-                   % (' on' if on else '', n, ic(i), '<span class="badge count rb2">2</span>' if on else '')
-                   for i, n, on in rail_items)
-    chats = ''.join(row(d, r) for r in ROWS if r['type'] == 'chat')
-    tickets = ''.join(row(d, r) for r in ROWS if r['type'] == 'ticket')
-    return '''
-<div class="app L-%(layout)s">
- <nav class="rail" aria-label="Main">%(rail)s<span class="sp"></span><span class="rail-item" aria-label="Notifications">%(bell)s</span>
-  <span class="me"><span class="av sm">AK</span><span class="me-s"><i class="dot"></i>Online</span></span></nav>
- <div class="work">
-  <section class="list surf" aria-label="Inbox">
+def inbox_list(d, rows):
+    chats = ''.join(row(d, r) for r in rows if r['type'] == 'chat')
+    tickets = ''.join(row(d, r) for r in rows if r['type'] == 'ticket')
+    return '''<section class="list surf" aria-label="Inbox">
    <div class="list-head">
     <div class="title-row"><h2 class="lt ell">Unassigned in my group</h2>%(down)s<span class="grow"></span><span class="btn secondary sm">New ticket</span></div>
     <div class="input">%(search)s<span>Search</span><span class="kbd mono">Ctrl K</span></div>
@@ -177,7 +177,23 @@ def app(d):
    %(chats)s
    <div class="group-h"><h3>Tickets</h3><span>Sort: Updated</span></div>
    %(tickets)s
-  </section>
+  </section>''' % dict(down=ic('down', 's16'), search=ic('search', 's16'),
+                       tabs=tabs([('All', '17'), ('Chats', '5'), ('Tickets', '12'), ('Ended', '')]),
+                       chats=chats, tickets=tickets)
+
+
+def app(d):
+    rail_items = [('inbox', 'Inbox', True), ('users', 'Customers', False), ('book', 'Knowledge base', False),
+                  ('chart', 'Reports', False), ('sliders', 'Settings', False)]
+    rail = ''.join('<span class="rail-item%s" aria-label="%s">%s%s</span>'
+                   % (' on' if on else '', n, ic(i), '<span class="badge count rb2">2</span>' if on else '')
+                   for i, n, on in rail_items)
+    return '''
+<div class="app L-%(layout)s">
+ <nav class="rail" aria-label="Main">%(rail)s<span class="sp"></span><span class="rail-item" aria-label="Notifications">%(bell)s</span>
+  <span class="me"><span class="av sm">AK</span><span class="me-s"><i class="dot"></i>Online</span></span></nav>
+ <div class="work">
+  %(list)s
   <section class="conv" aria-label="Chat with Tom Baker">
    <div class="ctabs" role="tablist"><span class="ctab on" role="tab" aria-selected="true">%(chat)s<span>Tom Baker</span></span><span class="ctab" role="tab" aria-selected="false">%(chat)s<span>Elena Rossi</span><span class="badge count">3<span class="vh"> unread</span></span></span></div>
    <div class="convcard surf">
@@ -193,9 +209,7 @@ def app(d):
    <div class="pcard surf"><h2 class="ph">Earlier chats</h2><p class="sec">2 earlier chats from this browser</p><p class="sec"><a>28 Nov</a> Is the blue one in stock?</p><p class="sec"><a>3 Nov</a> Discount code</p></div>
   </aside>
  </div>
-</div>''' % dict(layout=d['layout'], rail=rail, bell=ic('bell'), down=ic('down', 's16'), search=ic('search', 's16'),
-                 tabs=tabs([('All', '17'), ('Chats', '5'), ('Tickets', '12'), ('Ended', '')]),
-                 chats=chats, tickets=tickets, chat=ic('chat', 's16'), thread=thread())
+</div>''' % dict(layout=d['layout'], rail=rail, bell=ic('bell'), list=inbox_list(d, ROWS), chat=ic('chat', 's16'), thread=thread())
 
 
 def widget(d):
@@ -425,7 +439,7 @@ svg.i.s16{width:16px;height:16px}svg.i.s14{width:14px;height:14px}
 .badge.count{background:var(--accent);color:var(--accent-text);min-width:20px;justify-content:center;padding:2px 6px}
 .tabs{display:flex;background:var(--bg);border-radius:var(--radius);padding:4px;gap:4px}
 .tab{flex:1;height:36px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:500;color:var(--muted);white-space:nowrap;padding:0 8px;border:1px solid transparent}
-.tab.on{background:var(--surface);color:var(--text);border-color:var(--border)}
+.tab.on{background:var(--surface);color:var(--text);border-color:var(--control)}
 .tab .n{font-weight:400}
 .tabs.mode{align-self:flex-start;display:inline-flex}.tabs.mode .tab{flex:none;padding:0 12px}
 /* rows */
@@ -572,7 +586,7 @@ EXTRA = {
 .badge.count{padding:2px 7px;min-width:24px}
 .tabs{border-radius:9999px;padding:4px}
 .tab{border-radius:9999px;height:36px}
-.tab.on{box-shadow:0 1px 2px rgb(70 45 20 / .1);border-color:transparent}
+.tab.on{box-shadow:0 1px 2px rgb(70 45 20 / .1)}
 .list-head{padding:20px 20px 14px}
 .group-h{height:36px;padding:0 20px;font-size:14px}.group-h h3{font-size:14px}
 .row{padding:0 20px;gap:14px}
@@ -607,7 +621,11 @@ EXTRA = {
 .row .l1{gap:6px}
 .row .l2{font-size:13px;line-height:18px;gap:6px}
 .row .time{font-weight:400}
-.row.sel{background:var(--accent-soft);box-shadow:none}
+.list{background:var(--bg)}
+.list.demo{background:var(--bg)}
+.L-panes .panel{background:var(--bg)}
+.row.sel{background:var(--surface);box-shadow:none}
+.group-h{background:var(--accent-soft)}
 .btn{font-size:13px;padding:0 12px}.btn.sm{padding:0 10px}
 .input{font-size:13px;padding:0 8px}
 .thread{gap:6px;padding:10px 16px}
@@ -634,7 +652,7 @@ EXTRA = {
 }
 
 
-def root_vars(d):
+def root_vars(d, scope=None):
     t, ty = d['t'], d['type']
     v = {
         '--bg': t['bg'], '--surface': t['surface'], '--surface2': t['surface2'], '--text': t['text'], '--muted': t['muted'],
@@ -661,7 +679,7 @@ def root_vars(d):
     for k in ('title', 'section', 'body', 'small', 'code'):
         size, line, weight = ty[k]
         v['--fs-' + k], v['--lh-' + k], v['--w-' + k] = '%dpx' % size, '%gpx' % line, str(weight)
-    return ':root{' + ';'.join('%s:%s' % kv for kv in v.items()) + '}'
+    return (scope or ':root') + '{' + ';'.join('%s:%s' % kv for kv in v.items()) + '}'
 
 
 def board(d):
@@ -708,7 +726,62 @@ def board(d):
        link, root_vars(d), css, d['key'], body)
 
 
+def scoped(css, prefix):
+    """Prefix every selector in a flat stylesheet, so four directions can share one page."""
+    out = []
+    for rule in css.split('}'):
+        if '{' not in rule:
+            continue
+        sel, body = rule.split('{', 1)
+        out.append(','.join('%s %s' % (prefix, x.strip()) for x in sel.split(',')) + '{' + body + '}')
+    return '\n'.join(out)
+
+
+def compare():
+    cols, css, links, x = [], [], [], 16
+    for d in DIRECTIONS:
+        pre = '.dir-' + d['key']
+        css.append(root_vars(d, pre))
+        css.append(scoped(EXTRA[d['key']], pre))
+        if d['fonts_link']:
+            links.append('<link rel="stylesheet" href="%s">' % d['fonts_link'])
+        pad = min(d['gap'], 12)
+        cols.append('<section class="cell" style="left:%dpx;top:24px;width:%dpx;height:852px"><div class="lab">%s · rows %d px · list %d px wide</div>'
+                    '<div class="cmp d dir-%s L-%s" style="padding:%dpx %dpx 0">%s</div></section>'
+                    % (x, d['list_w'] + 2 * pad, E(d['name']), d['row_h'], d['list_w'], d['key'], d['layout'], pad, pad,
+                       inbox_list(d, ROWS + MORE)))
+        x += d['list_w'] + 2 * pad + 16
+    page_css = (BOARD_CSS + DIR_CSS).replace('__SYS__', SYSTEM_SANS).replace('__MONO__', 'ui-monospace, Menlo, Consolas, monospace')
+    return '''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mood board comparison: the same inbox list in four directions (ARCH-04a)</title>
+<!--
+  THROWAWAY MOOD BOARD for ARCH-04a (issue #214). Not code to copy. Generated by build_boards.py.
+  The same inbox list, real scale, 830 px of height in each direction: count the rows.
+  Fonts for this mock-up load from fonts.bunny.net; offline it falls back to the system font.
+-->
+%s
+<style>%s
+body{height:900px}
+.cmp{height:830px;overflow:hidden;background:var(--bg);outline:1px solid #c9c9c9;outline-offset:-1px}
+.cmp .list{height:100%%}
+.cmp.L-cards .list{border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+%s</style>
+</head>
+<body>
+%s
+</body>
+</html>
+''' % (''.join(links), page_css, '\n'.join(css), ''.join(cols))
+
+
 if __name__ == '__main__':
+    os.makedirs(os.path.join(HERE, 'compare'), exist_ok=True)
+    with open(os.path.join(HERE, 'compare', 'board.html'), 'w') as f:
+        f.write(compare())
+    print('wrote compare/board.html')
     for d in DIRECTIONS:
         folder = os.path.join(HERE, d['folder'])
         os.makedirs(folder, exist_ok=True)

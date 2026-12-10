@@ -94,10 +94,10 @@ def min_status_distance(statuses, kind):
 
 
 if __name__ == '__main__':
-    from directions import DIRECTIONS, pairs, statuses
+    from directions import DIRECTIONS, pairs, extra_pairs, statuses
     for d in DIRECTIONS:
         print('==', d['key'], d['name'])
-        for label, fg, bg, need in pairs(d):
+        for label, fg, bg, need in pairs(d) + extra_pairs(d):
             r = contrast(fg, bg)
             print('  %-34s %s on %s  %5.2f  %s' % (label, fg, bg, r, 'ok' if r >= need else 'UNDER %.1f' % need))
         for kind in ('normal', 'protanopia', 'deuteranopia', 'tritanopia'):
