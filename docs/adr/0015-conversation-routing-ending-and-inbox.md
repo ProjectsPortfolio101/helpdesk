@@ -330,7 +330,11 @@ message; `at`), `oldest_unanswered_at`, `last_activity_at`, `unread_count` (ADR 
 - **`GET /conversations?state=ended`**: ADR 0014 section 14; each row also has `end_reason`,
   `answered` and `agent` (who had it at the end, else `previous_agent_id`, else null).
 - The tab counts are `counts.open` plus the ticket list's own count, exact up to 999 (shown as
-  "999+" above).
+  "999+" above). Counts come with each read; a poke carries none.
+- `GET /inbox/chats` also returns `chat_installed`: true when chat is switched on and the
+  workspace's allowed-domain list is not empty. It says chat is set up, not that the snippet is
+  on a page: knowing that would need a database write on a page view, which ADR 0008
+  section 14's cost rule forbids.
 
 ### 12. Events
 

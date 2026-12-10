@@ -292,6 +292,10 @@ ADR 0016), a `started` event (`staff_seq` 1), the first message (`seq` 1, `staff
   `off`, `optional` or `required`). The request schema makes `name` and `email` optional; a
   field the settings require and the body lacks is a 422 on that field, and nothing is stored.
   The first message is always required.
+- `current_page_url` is written by `startConversation` and by the bootstrap that resumes a
+  conversation, in the statement that rotates its token (ADR 0009 section 9). When the value
+  changed, that bootstrap enqueues `conversation.changed` (`what: 'page'`). A site that changes
+  its address without loading a page is not followed in the MVP.
 
 ### 8. Who may write what
 
@@ -379,7 +383,7 @@ conversation.
 | 1 The number, 2 The write, 3 The client message ID | **Superseded** by sections 4, 5 and R9 here | |
 | 4 The acknowledgement | Stands | `{ ok, duplicate, message }` in both namespaces; one more error code, `forbidden` with `reason: 'not_assigned'` |
 | 5 Fan-out | Stands | the two room names of section 1; `chat:sync` carries `{ conversation_id, last_seq }` to `/visitor` and `{ conversation_id, last_seq, last_staff_seq }` to `/staff` |
-| 6 The client | Stands | the visitor reads `GET /widget/conversations/{id}/messages?after_seq=`; staff hold `lastStaffSeq` and read `GET /conversations/{id}/messages?after_staff_seq=` and `GET /conversations/{id}/events?after_staff_seq=`; "read the chat session" is `GET /widget/conversations/{id}` or `GET /conversations/{id}` |
+| 6 The client | Stands | the visitor reads `GET /widget/conversations/{id}/messages?after_seq=`; staff hold `lastStaffSeq` and read `GET /conversations/{id}/messages?after_staff_seq=` and `GET /conversations/{id}/events?after_staff_seq=`; "read the chat session" is `GET /widget/conversations/{id}` or `GET /conversations/{id}`. The client library reports two separate facts to the UI: `connected` (the socket is up) and `caught_up` (true once the reads that follow a connect have finished) |
 | 7 The outbox split | Stands | event names of section 13; `chat:seen` updates `conversation` and writes no event of any kind |
 | 8 Publishers, the `realtime` queue, the kick | Stands | `kind: 'visitor_chat'` disconnects `t:<tenant>:conversation:<id>:visitor` |
 | 9 The adapter stream, the realtime Valkey, the four limits | Stands | "under the ticket lock" is "under the conversation lock"; the lease member is `<conversation_id>:<socket_id>` |
@@ -416,7 +420,7 @@ conversation.
 | `chat:send` (client to server) | `conversation_id`, `client_msg_id`, `body`, `attachment_ids` | the same; the ID must be the JWT's conversation |
 | `chat:message` | `conversation_id`, `message` (the staff `ConversationMessage`: `id`, `staff_seq`, `seq`, `public: true`, `sender`, `author_id`, `client_msg_id`, `body`, `attachments`, `created_at`) | `conversation_id`, `message` (the visitor `ChatMessage`: `id`, `seq`, `sender`, `agent` (`id`, `name` as the widget shows it) or null, `client_msg_id` for its own messages only, `body`, `attachments`, `created_at`) |
 | `chat:sync` | `conversation_id`, `last_seq`, `last_staff_seq` | `conversation_id`, `last_seq` |
-| `chat:changed` | `conversation_id`, `what` | never sent |
+| `chat:changed` (from `conversation.changed`, `conversation.ticket_created` and `conversation.rated`) | `conversation_id`, `what` (`details`, `link`, `page`, `ticket`, `rating`); the client then reads the conversation, its events after its last `staff_seq` and the customer panel | never sent |
 | `chat:agent_joined`, `chat:requeued`, `chat:ended`, `chat:offer`, `chat:offer_closed`, `inbox:changed` | ADR 0015 section 12 | there |
 | `chat:typing`, `chat:seen` | ADR 0010 section 10 with `conversation_id` | the same |
 

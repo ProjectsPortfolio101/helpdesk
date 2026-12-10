@@ -189,7 +189,9 @@ the conversation lock:
    workspace's conversations with `transcript_requested_at` in the last 24 hours and either
    that `transcript_email` or this `visitor_id`. Three or more: 429 ("We couldn't send a copy
    this time"), nothing recorded.
-5. Set `transcript_requested_at` and `transcript_email`.
+5. Set `transcript_requested_at` and `transcript_email`. If step 3 stored a new
+   `visitor_email`, enqueue `conversation.changed` (`what: 'details'`), so the agent's panel
+   reads again and may show a suggested match.
 
 - **R16.** The copy is sent once, by the worker, when the conversation has ended and
   `transcript_requested_at` is set and `first_accepted_at IS NOT NULL`: the job sets
