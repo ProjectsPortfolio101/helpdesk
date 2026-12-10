@@ -161,22 +161,23 @@ Rules for the block, followed literally:
     into a table in `TENANT_TABLES`, and each written row carries the `tenant_id` of the row it
     was read from. Never copy them into anything else: a new table without the policy, a temporary
     table, a materialized view (it cannot have RLS at all), or a global table such as `tenant`.
-    The lint refuses these top-level statements, also inside the block, when it finds an existing
-    tenant table in them:
-    - `CREATE TABLE ... AS`, `SELECT ... INTO`, `CREATE MATERIALIZED VIEW`, and `INSERT ... SELECT`
-      into a table that is not in `TENANT_TABLES`;
-    - any statement that contains an `INSERT`, `UPDATE` or `MERGE` whose target is a
-      `GLOBAL_TABLES` entry or a table created in the same file. It does not matter how the
-      statement starts (`WITH ... INSERT`, a `WITH` query that deletes and returns rows) or where
-      the tenant table stands in it (after a subquery or a function in a `FROM` list, inside a
-      bracketed join, in a subquery).
+    The lint refuses these top-level statements, also inside the block, and reports every
+    existing tenant table named anywhere in them. Where the table stands does not matter: after
+    a subquery or a function in a `FROM` list, inside a bracketed join, or in a subquery.
+    - A statement that starts with `CREATE TABLE <name> AS`, `SELECT ... INTO`,
+      `CREATE MATERIALIZED VIEW`, or `INSERT ... SELECT` into a table that is not in
+      `TENANT_TABLES`.
+    - A statement of any first word (`WITH ... INSERT`, a `WITH` query that deletes and returns
+      rows) that contains an `INSERT`, `UPDATE` or `MERGE` whose target is a `GLOBAL_TABLES`
+      entry or a table created in the same file.
 
     The rule also holds for the copies the lint misses (section 5), which only review catches:
-    `COPY ... TO`, a copy inside a `DO` block or a function, and a `CREATE TABLE ... AS`,
-    `SELECT ... INTO` or `CREATE MATERIALIZED VIEW` whose tenant table does not come straight
-    after `FROM`, `JOIN` or `USING`. If a migration needs a working copy, create a tenant table
-    the normal way in one migration (`tenant_id`, the policy, its line in `tables.ts`), fill it
-    in a later migration inside the block (rule 7), and drop it in a later one still.
+    `COPY ... TO`; a copy inside a `DO` block or a function, or through a view;
+    `WITH ... SELECT ... INTO`; and a copy into a table of a schema other than `public`
+    (`CREATE TABLE scratch.x AS ...`, `UPDATE scratch.x ... FROM ticket`). If a migration needs
+    a working copy, create a tenant table the normal way in one migration (`tenant_id`, the
+    policy, its line in `tables.ts`), fill it in a later migration inside the block (rule 7),
+    and drop it in a later one still.
 
 **Rule 11, wrong and right.** Both statements pass the lint and the guard when `tenant_settings`
 and `ticket` are in the block. Run on Postgres 18.7 with two tenants whose defaults are `de` and `fr`:
@@ -276,16 +277,16 @@ DELETE FROM schema_migration WHERE name = '0016_<slug>';
 
 The lint reads the text of the file. It is an early warning, not proof. This table says what
 covers each gap. "Review only" means no tool stops the mistake. Checked against
-`packages/db/src/migration-lint.ts` at commit `627c0a1`; a change to the lint updates this table
+`packages/db/src/migration-lint.ts` at commit `9cf4998`; a change to the lint updates this table
 in the same PR.
 
 | The lint does not check | What covers it |
 | --- | --- |
 | The `tenant_id` match of rule 11 (joins, subqueries, `FROM` and `USING` lists, `GROUP BY`, windows) | **Review only** (section 6). |
-| Statements inside a `DO` block, a function the migration calls, or a trigger; a read through a view or `TABLE <t>`; the referenced table of a `VALIDATE CONSTRAINT`; a tenant table that does not come straight after `FROM`, `JOIN` or `USING` (after a subquery or a function in a `FROM` list, or inside a bracketed join) | The guard, when the table is not lifted: the migration fails with `42501` naming the table, also on an empty database, so the round-trip test in CI fails. Rules 11 and 12 inside them: **review only**. The one thing the lint does read inside a `DO` block, a `$$` body or a string is row security being switched off: it refuses `NO FORCE` and `DISABLE ROW LEVEL SECURITY` there (rule 2). |
+| Statements inside a `DO` block, a function the migration calls, or a trigger; a read through a view; the referenced table of a `VALIDATE CONSTRAINT`; and, in a statement that is not one of rule 12's refused copies (a plain `SELECT`, or an `UPDATE`, `DELETE`, `INSERT` or `MERGE` on a tenant table), `TABLE <t>` and a tenant table that does not come straight after `FROM`, `JOIN` or `USING` (after a subquery or a function in a `FROM` list, or inside a bracketed join) | The guard, when the table is not lifted: the migration fails with `42501` naming the table, also on an empty database, so the round-trip test in CI fails. Rules 11 and 12 inside them: **review only**. The one thing the lint does read inside a `DO` block, a `$$` body or a string is row security being switched off: it refuses `NO FORCE` and `DISABLE ROW LEVEL SECURITY` there (rule 2). |
 | `NO FORCE` or `DISABLE ROW LEVEL SECURITY` inside a body or a string when the words are not written out next to each other: joined from pieces (`EXECUTE 'NO ' \|\| 'FORCE ...'`), or with a comment between the words | **Review only** (section 6): the reviewer reads every `DO` block and function body. `lintRls()` in the CI round trip catches a table left unforced, not one that was lifted and forced again. |
-| A copy of tenant rows (rule 12) in a form the lint does not refuse (rule 12 lists the refused ones). There are four: (a) `COPY ... TO`; (b) any copy inside a `DO` block or a function; (c) a `CREATE TABLE ... AS`, `SELECT ... INTO`, `CREATE MATERIALIZED VIEW`, or `INSERT ... SELECT` into a table of another schema, whose tenant table does not come straight after `FROM`, `JOIN` or `USING`: after a subquery or a function in a `FROM` list (`FROM (SELECT 1) s, ticket t`), or inside a bracketed join (`FROM (ticket t JOIN ...)`); (d) a copy **from** a tenant table created in the same file | **Review only** (section 6). Inside the block the guard does not stop it: the source table is lifted and the target has no policy. Partial net: `tables.integration.test.ts` fails on a new permanent table in `public` that is in neither list of `tables.ts`, so a table without RLS needs a `GLOBAL_TABLES` line with a reason, which the reviewer sees. A temporary table, a materialized view and a table outside `public` have no net. |
-| Whether a word is a table. In a statement that writes (`INSERT`, `UPDATE`, `MERGE`) to a `GLOBAL_TABLES` entry or to a table created in the same file, every word that is the name of an existing tenant table is reported as a copy: also a column called `comment`, the keyword `user`, and the `GROUP` of `GROUP BY` (`group` is a tenant table) | No risk, only a false report, and only in such a statement; statements that write to an existing tenant table are not searched this way. Qualifying the name (`tenant.comment`) does not help. Do not bend the statement to get past the lint: stop and tell the orchestrator (the lint needs the change, not the migration). |
+| A copy of tenant rows (rule 12) in a form the lint does not refuse (rule 12 lists the refused ones). There are five: (a) `COPY ... TO`; (b) any copy inside a `DO` block or a function, or one that reads the tenant table through a view; (c) a `SELECT ... INTO` or `CREATE TABLE ... AS` that is not the start of the statement: `WITH ... SELECT ... INTO`, `EXPLAIN ANALYZE CREATE TABLE ... AS`; (d) a copy into a table of a schema other than `public`: `CREATE TABLE scratch.x AS ...`, `UPDATE scratch.x ... FROM ticket`, `MERGE INTO scratch.x ...`, `WITH ... INSERT INTO scratch.x ...`, `INSERT INTO scratch.x TABLE ticket` (a statement that starts with `INSERT INTO scratch.x` and has a `SELECT` is refused, and so are `SELECT ... INTO scratch.x` and a materialized view in any schema); (e) a copy **from** a tenant table created in the same file | **Review only** (section 6). Inside the block the guard does not stop it: the source table is lifted and the target has no policy. Partial net: `tables.integration.test.ts` fails on a new permanent table in `public` that is in neither list of `tables.ts`, so a table without RLS needs a `GLOBAL_TABLES` line with a reason, which the reviewer sees. A temporary table, a materialized view and a table outside `public` have no net. |
+| Whether a word is a table. In the statements rule 12 lists as refused (both kinds), every word that is the name of an existing tenant table is reported as a copy: also a column or an alias called `comment`, `view` or `trigger`. So every `CREATE MATERIALIZED VIEW` is reported for the table `view`, whatever it reads. Two names are treated as keywords: `group` and `user` count as tables only when the statement has them in double quotes (the tables are always written `"group"` and `"user"`; a quoted column of that name counts too) or when they come directly after `FROM`, `JOIN`, `USING`, `INTO` or `UPDATE`. An unquoted `GROUP BY`, `user` or `current_user` is not reported | No risk, only a false report, and only in such a statement; statements that write to an existing tenant table are not searched this way. Qualifying the name (`tenant.comment`) does not help. If the word is an alias you chose, choose another. If it is a real column, or the `VIEW` of a materialized view that reads no tenant table, do not bend the statement to get past the lint: stop and tell the orchestrator (the lint needs the change, not the migration). |
 | Whether the words `row_security`, `NO FORCE ROW LEVEL SECURITY` or `DISABLE ROW LEVEL SECURITY` in a string or a `$$` body are SQL. They are refused also in a `RAISE` message, a `COMMENT ON` text and a comment inside a `$$` body | No risk, only a false report. Reword the text. |
 | The `SET LOCAL lock_timeout` line, and a `statement_timeout` line | **Review only** (section 6). |
 | What a `FROM` belongs to. The word after `FROM`, `JOIN` or `USING` is read as a table name, also in `extract(year FROM x)`, `substring(x FROM y)`, `trim(both FROM x)` and `IS DISTINCT FROM x` | No risk, only a false report, and only when that word is the name of a tenant table (a column called `comment`, `view` or `trigger`, for example). Write the column with its table name (`IS DISTINCT FROM note.comment`) or swap the two sides. A function in `FROM` that reads a tenant table is covered by the guard. |
@@ -304,7 +305,7 @@ a line is open. In a migration with no block, write "no block" after the lines m
 - [ ] The header has the phase, one reversibility label, and the same tenant tables as the blocks.
 - [ ] (block) Each block starts with `SET LOCAL lock_timeout = '5s';` (the lint does not check this), has one `NO FORCE` and one `FORCE` line per table, parents first, each a top-level statement (none inside a `DO` block, a function or a string; rule 2), and nothing slow follows it in the file.
 - [ ] (block) **Tenant match (rule 11; the lint cannot check this).** I read every statement inside a block, and every `DO` block and function it runs. Each join, subquery, `FROM` list and `USING` list between tenant tables matches on `tenant_id` or on the composite key, and each `GROUP BY`, `DISTINCT ON` and window includes `tenant_id`.
-- [ ] (block) **No copy out of RLS (rule 12).** Tenant rows and values are written only into tables in `TENANT_TABLES`, with the `tenant_id` of the row they were read from, and no `tenant_id` is changed. The lint refuses most top-level copies; I also checked the forms it misses (section 5): `COPY ... TO`, every `DO` block and function, and a `CREATE TABLE ... AS`, `SELECT ... INTO` or materialized view with a subquery, a function or a bracketed join in `FROM`.
+- [ ] (block) **No copy out of RLS (rule 12).** Tenant rows and values are written only into tables in `TENANT_TABLES`, with the `tenant_id` of the row they were read from, and no `tenant_id` is changed. The lint refuses most top-level copies; I also checked the forms it misses (section 5): `COPY ... TO`, every `DO` block, function and view, `WITH ... SELECT ... INTO`, and every statement that names a schema other than `public`.
 - [ ] A change to rows of `ticket_event` or `audit_event` is justified in the header (rule 6), or there is none.
 - [ ] The down file was run as in rule 9, and `pnpm --filter @helpdesk/db lint:rls` is clean afterwards.
 ```

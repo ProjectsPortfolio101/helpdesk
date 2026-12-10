@@ -306,37 +306,46 @@ option 2 later only deletes lines.
     `set_config` (table `*`); a top-level `BEGIN`, `COMMIT` or `ROLLBACK` (table `*`);
   - a top-level statement of a kind in "Context" (or a `MERGE`) that names an existing tenant
     table while that table is not lifted at that point in the file;
-  - a copy of tenant rows out of RLS, also inside the block: `CREATE TABLE ... AS`,
-    `SELECT ... INTO`, `CREATE MATERIALIZED VIEW` and `INSERT ... SELECT` into a non-tenant table
-    that name an existing tenant table straight after `FROM`, `JOIN` or `USING`; and (the general
-    copy rule, security findings M1 and L5) any statement with an `INSERT`, `UPDATE` or `MERGE`
-    whose target is a `GLOBAL_TABLES` entry or a table created in the same file, for every
-    existing tenant table named anywhere in that statement;
+  - a copy of tenant rows out of RLS, also inside the block, for every existing tenant table
+    named anywhere in the statement (one whole-word search, `tenantTablesNamed`, so a table after
+    a subquery or a function in a `FROM` list or inside a bracketed join is found): a statement
+    that starts with `CREATE TABLE ... AS`, `SELECT ... INTO`, `CREATE MATERIALIZED VIEW` or
+    `INSERT ... SELECT` into a non-tenant table; and (the general copy rule, security findings M1
+    and L5) any statement with an `INSERT`, `UPDATE` or `MERGE` whose target is a `GLOBAL_TABLES`
+    entry or a table created in the same file. In that search `group` and `user` count as tables
+    only when written in double quotes or directly after `FROM`, `JOIN`, `USING`, `INTO` or
+    `UPDATE`, so `GROUP BY`, `user` and `current_user` are not reported;
   - `NO FORCE` or `DISABLE ROW LEVEL SECURITY` written inside a `DO` block, any other
     dollar-quoted body or a string (finding L6; the table, or `*` when the name cannot be read);
   - a table left with FORCE off or RLS disabled at the end of the file (after a `DISABLE`, both
     `ENABLE` and `FORCE` must follow).
-- **Known limits of the lint** (checked against `migration-lint.ts` at `627c0a1`). It reads text,
+- **Known limits of the lint** (checked against `migration-lint.ts` at `9cf4998`). It reads text,
   so it is an early warning. The template (its section 5) lists each limit and what covers it:
   - Statements inside `DO` blocks, functions the migration calls, triggers and views are not
     read (row security switched off is the one exception, above): the guard raises `42501`.
-  - A tenant table is found only straight after `FROM`, `JOIN` or `USING` (each name of a comma
-    list; inside subqueries and `WITH` queries too), except by the general copy rule, which
-    searches the whole statement. A table after a subquery or a function in a `FROM` list, or
-    inside a bracketed join, is missed. If it is not lifted, the guard raises `42501`. If it is
-    lifted, a `CREATE TABLE ... AS`, `SELECT ... INTO` or `CREATE MATERIALIZED VIEW` written
-    that way copies tenant rows and passes the lint and the guard: review only, until the lint
-    follow-up below.
-  - Other copies the lint misses, review only: `COPY ... TO`, a copy inside a `DO` block or a
-    function, and a copy from a tenant table created in the same file.
+  - Outside the copy rules (a plain `SELECT`, or a write to a tenant table), a tenant table is
+    found only straight after `FROM`, `JOIN` or `USING` (each name of a comma list; inside
+    subqueries and `WITH` queries too). A table after a subquery or a function in a `FROM` list,
+    or inside a bracketed join, is missed there, and the guard raises `42501` if it is not
+    lifted. The copy rules search the whole statement (fix round 3), so they do not have this
+    limit.
+  - Copies the lint misses, review only (the source is lifted, so the guard is silent):
+    `COPY ... TO`; a copy inside a `DO` block or a function, or through a view; a copy from a
+    tenant table created in the same file; a `SELECT ... INTO` or `CREATE TABLE ... AS` that is
+    not the start of the statement (`WITH ... SELECT ... INTO`,
+    `EXPLAIN ANALYZE CREATE TABLE ... AS`); and a table of a schema other than `public` as the
+    target of `CREATE TABLE ... AS`, `UPDATE`, `MERGE`, `WITH ... INSERT` or `INSERT ... TABLE`.
+    The last two groups were found in the fix round 3 recheck: lint follow-up (a).
   - Row security switched off in a body through SQL joined from pieces
     (`EXECUTE 'NO ' || 'FORCE ...'`): review only. That takes intent, not a slip.
-  - False reports, no risk. The general copy rule matches whole words, so in a statement that
-    writes to a global table or to a table created in the file it reports a column or keyword
-    spelled like a tenant table (`comment`, `user`, the `GROUP` of `GROUP BY`). It also refuses
-    filling a new tenant table from an existing one in the file that creates it (the template
-    says: create it in one migration, fill it in the next). The two text searches fire on their
-    words in a message, or in a comment inside a body. A `FROM` inside an expression
+  - False reports, no risk. In a statement the copy rules search, a column or an alias spelled
+    like a tenant table (`comment`, `view`, `trigger`) is reported, and so every
+    `CREATE MATERIALIZED VIEW` is reported for the table `view`, whatever it reads. A quoted
+    column called `"user"` or `"group"`, and an unquoted `user` straight after `FROM`, are still
+    reported. Filling a new tenant table from an existing one in the file that creates it is
+    refused, also when the new table is in `TENANT_TABLES`: this is kept on purpose (the
+    template says: create it in one migration, fill it in the next). The two text searches fire
+    on their words in a message, or in a comment inside a body. A `FROM` inside an expression
     (`extract(year FROM x)`) is read as a table.
   - The `lock_timeout` line: review only.
   - A down file run by hand outside a transaction: template rule 9, until TEN-02 (#14).
@@ -363,12 +372,18 @@ option 2 later only deletes lines.
   and it counts per statement; `transaction_timeout` ended the session (`25P04`); and after
   `ALTER ROLE ... BYPASSRLS` the guard raised nothing and one `UPDATE` with no block changed both
   tenants' tickets.
-- **Checked by running the lint, fix round 2** (`627c0a1`, 76 scratch migrations outside the
-  repo, removed afterwards): each "reports" and "misses" statement above, and each row of the
-  template's section 5 that is about the lint, was run. Inside a block with `ticket` lifted,
-  `CREATE TABLE x AS SELECT t.* FROM (SELECT 1) s, ticket t` linted clean, as did the same shape
-  written as `SELECT ... INTO` and as `CREATE MATERIALIZED VIEW`; `UPDATE tenant ... FROM
-  (SELECT 1) s, ticket t` was refused.
+- **Checked by running the lint, fix rounds 2 and 3** (scratch migrations outside the repo,
+  removed afterwards: 76 at `627c0a1`, 67 at `9cf4998`): each "reports" and "misses" statement
+  above, and each row of the template's section 5 that is about the lint, was run. At `627c0a1`,
+  inside a block with `ticket` lifted, `CREATE TABLE x AS SELECT t.* FROM (SELECT 1) s, ticket t`
+  linted clean, as did the same shape written as `SELECT ... INTO` and as
+  `CREATE MATERIALIZED VIEW`. At `9cf4998` all three are refused, and so is
+  `INSERT INTO scratch.x SELECT ...` with `ticket` anywhere in it. Still clean at `9cf4998`,
+  inside the same block: `WITH q AS (SELECT * FROM ticket) SELECT * INTO x FROM q` and
+  `CREATE TABLE scratch.x AS SELECT * FROM ticket`. On Postgres 18.7 (throwaway container, owner
+  without superuser, two tenants, removed afterwards) the forms found in this recheck
+  (`WITH ... SELECT ... INTO`, `EXPLAIN ANALYZE CREATE TABLE ... AS` and the five other-schema
+  targets) each copied both tenants' rows inside the block with no error.
 
 **Revisit when** a migration must change a table too large to lock for a few seconds, Postgres
 changes how owners and FORCE interact (the controls fail), we move to a host that forbids
@@ -382,16 +397,22 @@ again).
 - TEN-02's down runner runs each down file as one transaction, stops at the first error, runs
   `lintRls()` afterwards and handles `Reversible: no`. Until it exists a down is run by hand as in
   the template. TEN-02 (#14) should carry this as an acceptance criterion, not as a note.
-- Migration lint. **Done in this story** (`6c42ee0`, `627c0a1`): the general copy rule (any
-  statement that writes to a `GLOBAL_TABLES` entry or a table created in the same file and names
-  a tenant table), and the refusal of row security switched off inside a body or a string.
-  **Still open** (backend-dev, tests first, before the first real migration `0015`):
-  (a) give `CREATE TABLE ... AS`, `SELECT ... INTO` and `CREATE MATERIALIZED VIEW` the same
-  whole-statement search for tenant tables, which closes the copy limit above; (b) stop the
-  false reports of the general copy rule on `GROUP BY` and `user`, and decide whether filling a
-  table created in the same file passes when that table is in `TENANT_TABLES`; (c) report a
-  statement inside a block that names two tenant tables, or one twice, and has no `tenant_id` in
-  it. (c) is a rough check: it would catch the "wrong" example of rule 3, not every missing match.
+- Migration lint. **Done in this story** (`6c42ee0`, `627c0a1`, `9cf4998`): the general copy
+  rule (any statement that writes to a `GLOBAL_TABLES` entry or a table created in the same file
+  and names a tenant table); the refusal of row security switched off inside a body or a string;
+  the same whole-statement search for `CREATE TABLE ... AS`, `SELECT ... INTO`,
+  `CREATE MATERIALIZED VIEW` and `INSERT ... SELECT` (was (a)); `GROUP BY`, `user` and
+  `current_user` no longer reported as tables (was part of (b)).
+  **Decided** (the rest of (b)): filling a table created in the same file from an existing
+  tenant table stays refused, also when the new table is in `TENANT_TABLES`. The rule is two
+  migrations (template rule 7); revisit only if a story cannot be split that way.
+  **Still open** (backend-dev, tests first, before the first migration that copies or moves
+  tenant rows): (a) refuse the copies found in the fix round 3 recheck: `WITH ... SELECT ... INTO`,
+  and a target in a schema other than `public` (`CREATE TABLE s.x AS`, `UPDATE s.x`,
+  `MERGE INTO s.x`, `WITH ... INSERT INTO s.x`, `INSERT INTO s.x TABLE t`); (b) do not report the
+  `VIEW` of `CREATE MATERIALIZED VIEW` as the tenant table `view`; (c) report a statement inside
+  a block that names two tenant tables, or one twice, and has no `tenant_id` in it. (c) is a
+  rough check: it would catch the "wrong" example of rule 3, not every missing match.
 - `statement_timeout` in the block: decide the number and add a test (`57014`, not recorded,
   `lintRls()` empty) before the first migration that runs on real tenant data (G4).
 - `migrate()` should refuse a login that is a superuser or has `BYPASSRLS` (an option, off for
