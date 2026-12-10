@@ -1,12 +1,61 @@
 # ADR 0011: An agent's status is a column, a connection is a lease in Valkey, and every time-based consequence is decided by one worker tick that needs evidence before it acts
 
 - Status: Proposed. Accepted when Mohsin signs gate G0.
+- **Amended by ARCH-05 (#212, 10 Dec 2026):** presence for conversations, the silence rule in the
+  tick, and the optional pre-chat form. See "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114), run 3 of 4. Builds on ADR 0002 (tenancy), ADR 0006 (outbox), ADR 0009
   (namespaces, rooms, the 60-second re-validation timer) and ADR 0010 (the outbox split, the two
   publishers, the stream budget). ADR 0012 (chat routing) is its twin: it uses "available" as
   defined here. ADR 0013, the last of this story, covers the unverified requester.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-04a, WS-05 and CHT-10.
+
+## Amendment (ARCH-05, #212, 10 Dec 2026): presence for conversations
+
+A chat is a conversation (ADR 0014). Status, the lease, activity, the tick's three guards, the
+agent rules, the stream budget and the Valkey choice of this ADR stand. Changes:
+
+- **D1. Keys (section 2).** A visitor's lease member is `<conversation_id>:<socket_id>` or
+  `<conversation_id>:rest`; the published hash field is `visitor:<conversation_id>`.
+- **D2. The tick (section 5)** reads staff whose status is not `offline` and **open
+  conversations** (`ended_at IS NULL`). Its rules, in this order, then the routing pass of
+  ADR 0015 section 7:
+
+  | Who | Condition | Action | Constant |
+  | --- | --- | --- | --- |
+  | Agent, status `online` | last activity 15 minutes ago or more | `setAgentPresence(away, idle)` | `AGENT_IDLE_AFTER_MS = 900_000` |
+  | Agent, status not `offline` | not connected for 10 minutes | `setAgentPresence(offline, gone)` | `AGENT_OFFLINE_AFTER_MS = 600_000` |
+  | Agent with open conversations | not connected for 2 minutes | each goes back to the queue: `requeueConversation`, reason `agent_gone` (ADR 0015 section 8) | `AGENT_GONE_GRACE_MS = 120_000` |
+  | Visitor of an open conversation | not connected for 10 minutes | `endConversation`, reason `visitor_left` (ADR 0015 section 9) | `VISITOR_GONE_GRACE_MS = 600_000` |
+  | **New:** an open conversation an agent has | the visitor's silence passed the workspace's limit (ADR 0015 R19) | `endConversation`, reason `silence` | `tenant_settings.chat_silence_limit_minutes` |
+
+  The silence rule reads Postgres only, but it runs behind the same guards: with Valkey
+  unreadable or no API process serving, it ends nothing, and its clock is measured from
+  `greatest(last_agent_message_at, serving_since)`.
+- **D3. What is sent (section 6).** `chat:visitor_presence` goes to the staff room
+  `t:<tenant>:conversation:<id>:staff` with `conversation_id`, `connected`,
+  `disconnected_since` and `ends_at`. While connected the two times are null. Otherwise
+  `disconnected_since` is the visitor's `aliveUntil` and `ends_at` is
+  `greatest(aliveUntil, serving_since) + VISITOR_GONE_GRACE_MS`: the moment the tick's rule will
+  fire, give or take one tick. `GET /conversations/{id}` carries the same three values, and
+  `GET /inbox/chats` carries `visitor_connected`; both are null when the leases cannot be read.
+- **D4.** Queue counts are no longer a poke to `t:<tenant>:agents`. That room carries
+  `presence:state` only; the inbox is told through the scoped rooms of ADR 0015 section 12.
+- **D5. Visitors (section 7).** The REST hook renews `<conversation_id>:rest` on every
+  `/widget/conversations/**` operation that names a conversation. **The pre-chat form is
+  optional and off by default** (CHT-02a): the widget needs `chat_online` before it shows
+  either the message box or, when the workspace switched it on, the pre-chat form; with nobody
+  available it shows the offline form (CHT-08). `chat_online` stays one boolean in the
+  bootstrap answer.
+- **D6.** Nothing about presence is sent to `/visitor`, as before. A colleague who is watching
+  a chat is not shown to anyone: there is no "viewers" list for conversations in the MVP.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Fake clock, leases written by the test: a visitor not connected for 10 minutes ends the conversation as `visitor_left`; at 9 minutes 50 seconds nothing; with `realtime:instances` empty for 20 minutes and then live, nothing ends until 10 minutes after `serving_since`. `ends_at` in `chat:visitor_presence` and in the read is within one tick of the time the conversation ended (D2, D3) | CHT-07, CHT-10 | the grace, the guard or the announced time is wrong |
+| The two-tenant helper: B's tick run never reads or ends A's conversation; a lease key of A is never built in B's run; B's staff sockets receive no `chat:visitor_presence` for A's conversation | CHT-04a (first row of this ADR's table, kept) | presence crosses workspaces |
+| With the pre-chat form off, the bootstrap answer carries `chat_online` and the widget shows the message box; with it on, the form; with nobody available, the offline form (D5) | CHT-02a, CHT-08 | the widget asks for details the workspace did not ask for |
+| An agent with "my groups" outside the chat's group receives `presence:state` and no other event when that chat starts (D4) | WS-09 | a queue signal still reaches every agent |
 
 ## Context
 
@@ -86,6 +135,8 @@ the server knows, not 60 seconds later: an offer nobody can see costs the visito
 
 ### 2. The lease
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** a visitor's member is keyed by `conversation_id` (D1).
+
 - **Keys.** Built only by `presenceKey(tenantId, name)` in
   `packages/realtime/src/server/presence/presence-keys.ts`, which returns a branded
   `PresenceKey`. Every key starts with the workspace, like a room name (ADR 0009 section 5).
@@ -159,6 +210,8 @@ writes no `ticket_event` and locks no ticket.
 
 ### 5. The tick
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the tick reads open conversations, ends and re-queues through ADR 0015's use cases, and has one new rule, silence (D2).
+
 A Job Scheduler in the worker, `chat-tick`, every 10 seconds. It loops over the workspace list
 (ADR 0002: "a job that covers all tenants reads the `tenant` list and loops") and, per
 workspace, opens one `withTenant` transaction to read what could need a decision: staff whose
@@ -202,6 +255,8 @@ ADR 0012.
 
 ### 6. What is sent, to whom
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** `chat:visitor_presence` also carries `disconnected_since` and `ends_at` (D3); queue counts moved to scoped inbox rooms (D4).
+
 | Socket event | Room | Payload | Sent by |
 | --- | --- | --- | --- |
 | `presence:state` | `/staff`, `t:<tenant>:agents` | `agents: [{ user_id, presence }]`: every active staff member with their shown presence | the `realtime` job for `user.presence_changed` (outbox); and the tick, when the value differs from the last one published |
@@ -221,6 +276,8 @@ ADR 0012.
 - Nothing about presence is ever sent to `/visitor`.
 
 ### 7. Visitors
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the pre-chat form is optional and off by default; paths are `/widget/conversations/**` (D5).
 
 - A `/visitor` socket holds a lease exactly as a staff socket does, keyed by its chat.
 - **A visitor without a socket is still present while it polls.** A network that blocks

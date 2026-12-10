@@ -1,11 +1,55 @@
 # ADR 0006: Ticket history is an append-only log sealed by grants; side effects leave through a transactional outbox
 
 - Status: Proposed. Accepted when Mohsin signs gate G0.
+- **Amended by ARCH-05 (#212, 10 Dec 2026)** for conversations: see "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-01b (#113). Builds on ADR 0001 (BullMQ fed by the outbox), ADR 0002 (tenancy) and
   ADR 0003 (IDs). ADR 0007 covers the audit log.
 - Longer than one page on purpose: it carries the columns and rules that the build run and later
   stories follow literally.
+
+## Amendment (ARCH-05, #212, 10 Dec 2026): conversations
+
+A conversation is its own record and never a ticket (ADR 0014). This ADR's design of
+`ticket_event` and `outbox_event` stands. Four statements in it assumed a chat was a ticket;
+they are replaced, and the outbox gains conversation events.
+
+| This ADR said | Now |
+| --- | --- |
+| Section 1: a chat message is a ticket change with source `end_user` | A chat message writes a `conversation_message` row and **no `ticket_event`** (ADR 0014 R10) |
+| Section 1: "a chat visitor always has a user row because `ticket.requester_id` is NOT NULL" | A visitor has no `user` row (ADR 0016 R1). A ticket gets its requester when an agent makes the ticket (ADR 0014 section 9) |
+| Section 1, lock order: "the ticket row before any `chat_session` row" | **The conversation row first; no use case holds a ticket lock and then takes a conversation lock** (ADR 0014 R12, R13). `lockTicket` and the `seq` trigger are unchanged for tickets |
+| Section 4: the event ID is "the webhook `X-Helpdesk-Event-Id`" | It is the `webhook-id` header (ADR 0008 amendment) |
+
+Rules added (A1 to A5):
+
+- **A1.** Every change to a conversation is written with its events **in the same transaction
+  as the change**: a `conversation_event` row through `appendConversationEvent(tx, ...)` where
+  ADR 0014 section 2 lists a type for it, and its outbox rows through
+  `enqueueOutboxEvent(tx, ...)`. A use case that changes a conversation and enqueues nothing is
+  a defect; so is one that enqueues outside the transaction.
+- **A2.** `conversation_event` is append-only, sealed by grants exactly as section 2 seals
+  `ticket_event`, and is in `APPEND_ONLY_TABLES`. Its `source` uses this ADR's vocabulary; a
+  visitor's step is `end_user` with `actor_id` NULL, so its check is
+  `CHECK (source <> 'agent' OR actor_id IS NOT NULL)`. Its payload is a closed schema of IDs,
+  enum values and timestamps, so the erasure function of section 3 has nothing to do there.
+- **A3.** The conversation outbox events are those of ADR 0014 section 13 and ADR 0015
+  section 12. `outbox_event.payload` stays thin: for the four events webhooks receive it is the
+  conversation facts (IDs, enum values, timestamps), never text, a name, an address or a URL.
+- **A4.** The relay (section 4) hands `conversation.*` events to the `realtime` queue, to
+  `chat-routing` (`started`, `ended`, `requeued`, `offered`), to the webhook queue (`started`,
+  `ended`, `ticket_created`, `rated` only) and to the email queue (`ended`, for the emailed copy
+  of ADR 0016 R16).
+- **A5.** A ticket made from a conversation is an ordinary ticket: its step 1 has source
+  `agent` (ADR 0014 section 9) or `end_user` (the offline form, an email reply), and its closed
+  payload gains `created_from: { conversation_id }`.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| A failure injected after the conversation change and before `COMMIT`: no conversation change, no `conversation_event`, no outbox row. After a commit: all three exist with one transaction ID (`xmin`) | CHT-05a (message), CHT-07 (end), CHT-11 (conversion) | A1: an event exists without its change, or a change without its event |
+| The app roles cannot UPDATE, DELETE or TRUNCATE `conversation_event` (`42501`); deleting its conversation removes its rows; the two-tenant helper: B reads and writes none of A's rows | the enabler story of ADR 0014 section 17 | A2 |
+| A type test: no conversation outbox schema has a free string key; the relay dead-letters an unknown `conversation.*` type | the enabler story | A3 |
+| The lock-order test of ADR 0014 (8 senders, a transfer, a conversion, a ticket update on the new ticket): no `40P01` | CHT-11 | the order of this amendment is broken |
 
 ## Context
 
@@ -62,6 +106,8 @@ after COMMIT: can be lost like option 2, and jobs are never enqueued from a requ
 ## Decision
 
 ### 1. `ticket_event`: one row per step
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** a chat message writes no `ticket_event`, a visitor has no `user` row, and the lock-order sentence that names `chat_session` is replaced.
 
 A row is everything one source changed on one ticket in one go. An agent's submit that sets the
 status and adds a reply is one row. Each trigger, automation or macro that then changes the
@@ -207,6 +253,8 @@ Arrives with PRV-02a as its own migration (next free number), not in this story'
   helpdesk_maintenance`; then revokes both grants.
 
 ### 4. `outbox_event`
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the outbox also carries `conversation.*` events (A1, A3, A4), and the event ID is sent as `webhook-id`.
 
 Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
 

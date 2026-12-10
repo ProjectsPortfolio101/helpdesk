@@ -1,6 +1,8 @@
 # ADR 0008: The API contract is a list of Zod operations; the OpenAPI document, the Fastify routes and the client are all built from it
 
 - Status: Proposed. Accepted when Mohsin signs gate G0.
+- **Amended by ARCH-05 (#212, 10 Dec 2026):** conversation resources, `conversation.*` events and
+  the Standard Webhooks format. See "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
@@ -8,6 +10,82 @@
   and sections 12 to 15 (architect run 3) settle streams, the web form, the widget bootstrap and
   the conventions the full resource set fixed for every later story (139 operations once the
   two from section 15 rule 18 are written).
+
+## Amendment (ARCH-05, #212, 10 Dec 2026): conversation resources, event names, Standard Webhooks
+
+Three things changed in the PRD after this ADR merged: a conversation is its own resource
+(PRD section 15, CHT-11), the outbox events are `conversation.*`, and webhooks follow the
+Standard Webhooks specification (INT-01, Mohsin's decision 11). Everything else here stands.
+
+**B1. Resources.** The ten operations of `chat.schema.ts` under `/chat/sessions/**` and the
+`/chat/offers` and `/chat/queue` reads that ADR 0012 added are replaced by the operations of
+ADR 0014 section 14. `setAgentPresence` (`PUT /agents/me/presence`) is unchanged.
+
+| Rule | |
+| --- | --- |
+| B1.1 | `GET /conversations`, `GET /conversations/{id}` and `GET /conversations/{id}/messages` are the PRD's read-only resource: staff only, `conversation.read`, scoped (ADR 0015 section 11). Section 3's conventions apply: cursor pages, `snake_case`, RFC 9457 |
+| B1.2 | Every other staff operation on a conversation is first-party: session cookie, CSRF token, `Idempotency-Key` on unsafe methods. No `If-Match`: a conversation has no optimistic lock, its use cases decide under the row lock |
+| B1.3 | Every visitor operation is under `/widget/**` with `visitor_token` security, and the ID in its path must be the JWT's conversation. The visitor's send is made safe to repeat by `client_msg_id`, not by the idempotency store |
+| B1.4 | No operation under `/conversations/**`, `/conversation_offers/**` or `/inbox/**` accepts a visitor credential; none under `/widget/**` accepts a cookie (a spec lint) |
+| B1.5 | Records: `Conversation`, `ConversationMessage` (staff: public messages and notes, with `staff_seq` and `seq`), `ChatMessage` (visitor: public messages, `seq` only), `ConversationEvent`, `ConversationOffer`, `InboxChats`, `CustomerPanel`. `Ticket` gains read-only `conversation` (`id`, `number`) or null; `Comment` gains `kind` and, when `kind` is `transcript`, the staff-only `transcript` entries. `/requests` never returns a `transcript` comment |
+
+**B2. Section 10, the event catalogue.** The four `chat.*` rows are replaced:
+
+| Event | Webhook | Payload |
+| --- | --- | --- |
+| `conversation.started`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated` | yes | the conversation facts (ADR 0014 section 13) |
+| `conversation.agent_joined`, `conversation.message_created`, `conversation.requeued`, `conversation.offered`, `conversation.offer_closed`, `conversation.changed`, `access.revoked`, `user.presence_changed` | **never** | ADR 0014 section 13, ADR 0015 section 12, ADR 0010 section 8, ADR 0011 |
+
+`WEBHOOK_EXCLUDED_EVENT_TYPES` is the second row. `WebhookEventType` is every other name;
+subscribing to an excluded name is a 400, and the delivery job skips it as well. No
+conversation payload can hold message text, a rating comment, a visitor's name, an email
+address or a URL: no key accepts a free string (section 11's rule, kept).
+
+**B3. Section 10, the delivery format.** `X-Helpdesk-Event-Id` and `X-Helpdesk-Signature` are
+replaced. Read in the specification (github.com/standard-webhooks/standard-webhooks,
+`spec/standard-webhooks.md`, 10 Dec 2026):
+
+| Rule | |
+| --- | --- |
+| B3.1 | Headers on every delivery: `webhook-id` (the `outbox_event.id`; the same on every retry and on a redelivery), `webhook-timestamp` (Unix seconds of this attempt), `webhook-signature`, and `helpdesk-attempt` (1 for the first try) |
+| B3.2 | The signature is `v1,` followed by the base64 of HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed with the secret's decoded bytes. The header is a space-separated list of such values |
+| B3.3 | A signing secret is 32 random bytes, shown once as `whsec_` plus their base64; stored encrypted (`secret_enc`) |
+| B3.4 | Rotation: the new secret is shown once; for 24 hours every delivery carries two signatures, the new secret's and the old one's; afterwards one. `webhook` gains `previous_secret_enc` and `previous_secret_expires_at` (INT-01a migration) |
+| B3.5 | A `410 Gone` answer disables the webhook at once, with no retry, and raises `webhook.disabled` with `reason: 'gone'`. Every other failure follows INT-01b's schedule |
+| B3.6 | The body is unchanged: `{ id, type, created_at, tenant_id, data }`, `data` being the stored payload. The receiver's guide says: verify the signature on the raw body, refuse a timestamp more than 5 minutes off, de-duplicate by `webhook-id`, and expect deliveries out of order |
+
+- **Difference, not settled here.** The specification *recommends* the body keys `type`,
+  `timestamp` and `data`. INT-01b's scenario names `created_at`. Signature checking does not
+  depend on it. Question W1 below.
+- **Section 14, the widget.** `chat_session` in the bootstrap answer is `conversation`;
+  `POST /chat/sessions` is `POST /widget/conversations`; the bootstrap body gains `page_url`
+  (origin and path, ADR 0014 section 2); the credentials carry the claim `vid` (ADR 0016
+  section 2). "Who the chat belongs to (option B)" is replaced by ADR 0016: a typed address
+  still never links by itself, but there is no unverified requester and no merge; an agent
+  confirms a suggested match.
+- **Section 11.** The `ticket_event` payload gains `created_from` (ADR 0006 amendment, A5).
+  `auditActions` gains `conversation.linked`, `conversation.unlinked`, `conversation.deleted`
+  and `conversation.retention_ran` (ADR 0016).
+- The operation count in the header of this ADR is no longer exact; the generated
+  `openapi.json` is the count.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Spec lint: B1.3 and B1.4; no operation path starts with `/chat/`; every conversation operation that returns rows of a workspace is in the two-tenant contract test (B's cookie on A's host: 404) | the enabler story of ADR 0014 section 17 | a credential reaches the wrong surface, or an old path survives |
+| A delivery is verified by an independent Standard Webhooks verifier (the specification's reference library as a dev dependency of the test, or its published test vector): the signature matches; a body changed by one byte fails; a timestamp 301 seconds old is refused by the verifier (fake clock) | INT-01a (unit) | B3.1 to B3.3 |
+| Rotation with a fake clock: at 23 h 59 min a delivery verifies with S1 and with S2; at 24 h 1 min only with S2; S1 is not stored after that | INT-01a | B3.4 |
+| The endpoint answers 410: one attempt, the webhook is disabled, `webhook.disabled` is raised; workspace B's webhook is untouched | INT-01b | B3.5 |
+| Subscribing to each name in `WEBHOOK_EXCLUDED_EVENT_TYPES` is a 400; a workspace-B webhook subscribed to `conversation.started` receives nothing when A's visitor starts a chat; a recorded delivery of each of the four events contains no key outside the conversation facts and no free string | INT-01b | B2 |
+
+**Questions Mohsin checks at G0 (added):**
+
+- **W1 (accept together).** Webhook bodies keep our keys (`id`, `type`, `created_at`,
+  `tenant_id`, `data`), as the PRD says, and gain nothing. The standard's ready-made verifiers
+  work either way; only its *suggested* name for the time (`timestamp`) differs.
+  Recommended: add `timestamp` with the same value so both names are there. It needs one PRD
+  line in INT-01b.
+- **W2 (accept together).** A chat's webhook tells a receiver that it started, ended, became a
+  ticket or was rated, with IDs and times only. No message text until API keys exist (V1).
 
 ## Context
 
@@ -241,6 +319,8 @@ Copy `tickets.schema.ts` (full resource), `comments.schema.ts` (nested resource)
 
 ### 10. Event catalogue and webhook envelope (PRD section 15, INT-01)
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the `chat.*` rows are replaced by `conversation.*` events (B2), and the envelope's headers and signature follow Standard Webhooks (B3). `X-Helpdesk-Signature` and `X-Helpdesk-Event-Id` are not built.
+
 The events live in `src/events/event-payloads.ts` (`@helpdesk/api-spec/events`):
 `OUTBOX_EVENT_TYPES` (the 20 names), `outboxEventSchemas` (one closed payload schema each) and
 `webhookEnvelopeSchema(type)`. A use case calls `enqueueOutboxEvent(tx, { type, payload })`
@@ -374,6 +454,8 @@ suggested answers".
   opened suggestion is recorded for deflection (WEB-02, its own story).
 
 ### 14. Widget bootstrap and visitor credentials (CHT-01, CHT-03)
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** `chat_session` is `conversation`, `/chat/sessions/**` is `/widget/conversations/**`, and "who the chat belongs to" is ADR 0016 (no unverified requester, no merge).
 
 - **`POST /widget/sessions`** (`bootstrapWidget`), public, protection
   `widget_key_and_rate_limit`. Body: `widget_key` (the public key in the install snippet),
