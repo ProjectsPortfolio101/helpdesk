@@ -95,7 +95,7 @@ ADR 0007, audit log:
 - [x] The audit entry is written in the same transaction as the action, not through the outbox.
 - [x] IP blanking at 30 days ships with PRV-04 in P6, but sign-in stories store IPs from P1. Make "the
   purge runs before the first real tenant" a G4 gate item (recommended), or build it earlier?
-- [ ] Differences from PRD section 14.
+- [x] Differences from PRD section 14. **Mohsin, 10 Dec 2026: A** (PRD PR to update section 14).
 
 **Group A accepted (Mohsin, 10 Dec 2026),** after the security reviewer's advisory check of every open
 question (no recommendation disagreed with). Accepted with these conditions, which go to the stories named:
@@ -110,7 +110,9 @@ question (no recommendation disagreed with). Accepted with these conditions, whi
   manager, PRV-02a erasure, tamper evidence for the audit log (with logging of DBA access), and the
   owner-transfer and workspace-deletion runbooks.
 
-Still open (group B): IP in clear, user agent, and ADR 0007's differences from PRD section 14.
+Group B answered 10 Dec 2026: IP kept 30 days then deleted (C); user agent blanked at 30 days (B);
+ADR 0007's differences from PRD section 14 accepted, and the orchestrator updates PRD section 14 to
+match in a PRD PR (A).
 
 ### ARCH-01c: migrations under forced RLS (ADR 0002 amendment, PR #164)
 
