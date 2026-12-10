@@ -2,7 +2,7 @@
 name: code-reviewer
 description: Read-only code reviewer for every story PR. Checks correctness against the acceptance criteria, design, readability, lane discipline (files outside the agent's paths), test quality and performance. Never edits code.
 model: sonnet
-effort: medium
+effort: high
 maxTurns: 40
 color: green
 tools: Read, Grep, Glob, Bash, WebFetch
