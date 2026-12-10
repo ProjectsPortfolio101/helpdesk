@@ -1032,6 +1032,46 @@ describe(`${REBUILD} (@unit)`, () => {
     }
   });
 
+  // Contract for the entry guard at the foot of generate.mjs (finding B of the round-1 code review): it
+  // must compare the script's REAL path with the module URL. Node hands the guard the symlinked path in
+  // argv[1] but the resolved one in import.meta.url, so a plain comparison is false, main() never runs
+  // and the script exits 0 having done nothing: a write that writes nothing, and a drift check that
+  // passes a tampered file. Both are tested through a linked script file and a linked checkout folder.
+  test('@INFRA-05 the write mode writes the dashboard when the generator is reached through a symlink', async () => {
+    await inSandbox((sb) => {
+      for (const [how, script] of Object.entries(sb.symlinkedGenerators())) {
+        rmSync(sb.out, { force: true });
+        const written = sb.runScript(script);
+        assert.equal(written.status, 0, `${how}: write mode must exit 0: ${written.stderr}`);
+        assert.equal(existsSync(sb.out), true, `${how}: write mode must write the dashboard file`);
+        assert.equal(sb.run(['--check']).status, 0, `${how}: the file it wrote must pass --check`);
+      }
+    });
+  });
+
+  test('@INFRA-05 --check fails on a tampered or missing dashboard when the generator is reached through a symlink', async () => {
+    await inSandbox((sb) => {
+      sb.run();
+      const good = sb.dashboard();
+      const tampered = JSON.stringify({ ...good, title: `${good.title} (edited by hand)` });
+      for (const [how, script] of Object.entries(sb.symlinkedGenerators())) {
+        writeFileSync(sb.out, tampered);
+        const checked = sb.runScript(script, ['--check']);
+        assert.equal(checked.status, 1, `${how}: --check on a tampered file must exit 1`);
+        assert.match(checked.stderr, /differs from the generated dashboard/, `${how}: message`);
+        assert.equal(readFileSync(sb.out, 'utf8'), tampered, `${how}: --check must not rewrite`);
+
+        rmSync(sb.out);
+        assert.equal(
+          sb.runScript(script, ['--check']).status,
+          1,
+          `${how}: a missing file is drift`,
+        );
+        assert.equal(existsSync(sb.out), false, `${how}: --check must not create the file`);
+      }
+    });
+  });
+
   test('@INFRA-05 the spend-dashboard compose service runs the generator in watch mode, health-checks it with --check and mounts the inputs read-only', () => {
     const r = spawnSync(
       'docker',

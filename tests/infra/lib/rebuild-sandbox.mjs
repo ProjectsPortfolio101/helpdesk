@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,8 +45,9 @@ globalThis.setInterval = (fn, ms, ...rest) =>
  * Returns paths and helpers; call `cleanup()` when done.
  */
 export function makeSandbox() {
-  // realpath: on macOS tmpdir() is a symlink, and the generator's "run as a script" guard compares the
-  // symlinked argv path with the real module URL, so it would silently do nothing (reported to devops).
+  // realpath: on macOS tmpdir() is itself a symlink. Every test except the symlink one is about the
+  // rebuild logic, so it runs the generator by its real path; the symlink behaviour has its own test
+  // (see `symlinkedGenerators`), so this does not hide that case.
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'infra05-rebuild-')));
   mkdirSync(join(root, 'scripts', 'spend-dashboard'), { recursive: true });
   mkdirSync(join(root, 'docs'), { recursive: true });
@@ -58,6 +60,7 @@ export function makeSandbox() {
   copy('BUILD-PLAN.md');
   const generator = join(root, 'scripts', 'spend-dashboard', 'generate.mjs');
   const out = join(root, OUT_REL);
+  const extraLinks = [];
   const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
   const writeJson = (rel, value) =>
     writeFileSync(join(root, rel), `${JSON.stringify(value, null, 2)}\n`);
@@ -100,7 +103,34 @@ export function makeSandbox() {
         stop: () => child.kill('SIGKILL'),
       };
     },
-    cleanup: () => rmSync(root, { recursive: true, force: true }),
+    /**
+     * Two other ways to reach the same generator, both through a symlink: a link to the script file,
+     * and a link to the whole checkout (a symlinked repo folder, as with /tmp or a linked home folder).
+     * Each is the path to pass to `node`; the generator still reads and writes the sandbox files.
+     */
+    symlinkedGenerators() {
+      const fileLink = join(root, 'scripts', 'spend-dashboard', 'generate-via-link.mjs');
+      symlinkSync(generator, fileLink);
+      const rootLink = `${root}-via-link`;
+      symlinkSync(root, rootLink);
+      extraLinks.push(rootLink);
+      return {
+        'a symlink to the script file': fileLink,
+        'a symlink to the checkout folder': join(
+          rootLink,
+          'scripts',
+          'spend-dashboard',
+          'generate.mjs',
+        ),
+      };
+    },
+    /** Runs `node <script> ...args` from the sandbox root and returns { status, stdout, stderr }. */
+    runScript: (script, args = []) =>
+      spawnSync('node', [script, ...args], { cwd: root, encoding: 'utf8', timeout: 20_000 }),
+    cleanup() {
+      for (const link of extraLinks) rmSync(link, { force: true });
+      rmSync(root, { recursive: true, force: true });
+    },
   };
 }
 
