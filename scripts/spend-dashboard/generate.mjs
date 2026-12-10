@@ -204,6 +204,12 @@ const row = (title, y) => ({
   panels: [],
 });
 
+/**
+ * UK day/month/year dates. Grafana has no built-in UK unit (the id "dateTimeAsUK" renders as literal
+ * text), so a custom moment format is used; UK_NOTE keeps the name searchable in panel descriptions.
+ */
+const UK_DATE = 'time:DD/MM/YYYY HH:mm';
+const UK_NOTE = ' Dates are in UK format (dateTimeAsUK).';
 const money = { unit: 'currencyUSD', decimals: 2 };
 
 function stat(title, description, pos, targets, o = {}) {
@@ -227,7 +233,7 @@ function stat(title, description, pos, targets, o = {}) {
       justifyMode: 'center',
       ...o.options,
     },
-    ...(o.timeFrom ? { timeFrom: o.timeFrom } : {}),
+    ...(o.timeFrom ? { timeFrom: o.timeFrom, hideTimeOverride: true } : {}),
   });
 }
 
@@ -251,7 +257,7 @@ function table(title, description, pos, targets, rename, o = {}) {
     ],
     fieldConfig: {
       defaults: {
-        custom: { align: 'auto', cellOptions: { type: 'auto' } },
+        custom: { align: 'auto', minWidth: 40, cellOptions: { type: 'auto' } },
         mappings: [NAN_MAPPING],
       },
       overrides: o.overrides ?? [],
@@ -433,7 +439,8 @@ export function buildDashboard({ phases, fableCap, current }) {
     ),
     stat(
       'Budget runs out on',
-      'The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent.',
+      'The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent.' +
+        UK_NOTE,
       [9, 5, 5, 4],
       [
         target('A', `(vector(time()) + clamp_min(${B} - ${spent}, 0) / ${burn7} * 86400) * 1000`, {
@@ -442,7 +449,7 @@ export function buildDashboard({ phases, fableCap, current }) {
         target('B', `${B} - ${spent}`, { legendFormat: 'Left to spend' }),
       ],
       {
-        defaults: { unit: 'dateTimeAsUK', decimals: undefined },
+        defaults: { unit: UK_DATE, decimals: undefined },
         options: { textMode: 'value_and_name' },
         overrides: [usd('Left to spend')],
       },
@@ -496,8 +503,9 @@ export function buildDashboard({ phases, fableCap, current }) {
   const usedOf = (p) => `(${phaseSpend(p)} * 100 / ${p.budget})`;
   const phaseTable = table(
     'Phases',
-    'One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is "on track" (under 80% of budget); "watch" is 80% and over, "over" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end.',
-    [0, 10, 14, 9],
+    'One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is "on track" (under 80% of budget); "watch" is 80% and over, "over" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end.' +
+      UK_NOTE,
+    [0, 10, 24, 9],
     [
       tableTarget(
         'A',
@@ -553,8 +561,8 @@ export function buildDashboard({ phases, fableCap, current }) {
     },
     {
       overrides: [
-        unitOverride('byName', 'Start', 'dateTimeAsUK'),
-        unitOverride('byName', 'End', 'dateTimeAsUK'),
+        unitOverride('byName', 'Start', UK_DATE),
+        unitOverride('byName', 'End', UK_DATE),
         usd('Budget'),
         usd('Spend'),
         usd('Left'),
@@ -601,7 +609,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'barchart',
       'Spend per phase by model',
       'Dollars spent in each phase, split by model, so the shape of the whole build reads at a glance. Good is spend that matches the plan: design-heavy phases lean on Fable and Opus, build phases on Sonnet.',
-      [14, 10, 10, 9],
+      [0, 19, 24, 8],
       {
         targets: [
           tableTarget(
@@ -750,7 +758,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'bargauge',
       'Spend by model',
       'Dollars by model in the selected range. Good is most of the money on the models chosen for each role; a dear model taking a large share of cheap work is a bad sign.',
-      [0, 41, 8, 8],
+      [0, 41, 7, 8],
       {
         targets: [target('A', `sum by (model) (${inc(COST)})`, { legendFormat: '{{model}}' })],
         fieldConfig: {
@@ -768,7 +776,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'bargauge',
       'Tokens by model',
       'Tokens by model in millions (input, output and cache together). Good is volume that lines up with the dollars; a model with many tokens and few dollars is cheap to run.',
-      [8, 41, 8, 8],
+      [7, 41, 7, 8],
       {
         targets: [
           target('A', `sum by (model) (${inc(TOK_ALL)}) / 1e6`, { legendFormat: '{{model}}' }),
@@ -787,7 +795,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     table(
       'Share of spend vs share of tokens',
       'Each model share of dollars next to its share of tokens, with its spend. The gap is the price of judgement: good is a dear model with a small token share doing only the work that needs it.',
-      [16, 41, 8, 8],
+      [14, 41, 10, 8],
       [
         tableTarget('A', `sum by (model) (${inc(COST)}) / scalar(sum(${inc(COST)}))`),
         tableTarget('B', `sum by (model) (${inc(TOK_ALL)}) / scalar(sum(${inc(TOK_ALL)}))`),
@@ -925,7 +933,8 @@ export function buildDashboard({ phases, fableCap, current }) {
   add(
     table(
       'Top 20 sessions',
-      'The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates.',
+      'The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates.' +
+        UK_NOTE,
       [0, 86, 24, 11],
       [
         tableTarget('A', orch(top20)),
@@ -973,7 +982,7 @@ export function buildDashboard({ phases, fableCap, current }) {
         sortBy: [{ displayName: 'Dollars', desc: true }],
         overrides: [
           usd('Dollars'),
-          unitOverride('byName', 'Start', 'dateTimeAsUK'),
+          unitOverride('byName', 'Start', UK_DATE),
           unitOverride('byName', 'Duration', 'dtdurationms'),
           unitOverride('byName', 'Tokens', 'none', 2),
         ],
@@ -1119,7 +1128,8 @@ export function buildDashboard({ phases, fableCap, current }) {
     ),
     stat(
       'Telemetry health',
-      'Whether the Claude Code exporter is being scraped, and when it last reported. Good is "Reporting" with a recent time. "Not reporting" means every number on this page may be stale, so check that a Claude Code session is open.',
+      'Whether the Claude Code exporter is being scraped, and when it last reported. Good is "Reporting" with a recent time. "Not reporting" means every number on this page may be stale, so check that a Claude Code session is open.' +
+        UK_NOTE,
       [18, 115, 6, 4],
       [
         target('A', 'max(up{job="claude-code"}) or vector(0)', { legendFormat: 'Exporter' }),
@@ -1154,7 +1164,7 @@ export function buildDashboard({ phases, fableCap, current }) {
           {
             matcher: { id: 'byName', options: 'Last sample' },
             properties: [
-              { id: 'unit', value: 'dateTimeAsUK' },
+              { id: 'unit', value: UK_DATE },
               {
                 id: 'thresholds',
                 value: { mode: 'absolute', steps: [{ color: NEUTRAL, value: null }] },
@@ -1251,6 +1261,10 @@ export function buildDashboard({ phases, fableCap, current }) {
       includeVars: true,
       tooltip: `Show ${p.id} from its start to its end (or now)`,
     }));
+
+  // The Phases table is full width, so everything from the agent layer down moves 8 rows lower.
+  for (const p of panels)
+    if (p.gridPos.y >= 19 && p.title !== 'Spend per phase by model') p.gridPos.y += 8;
 
   return {
     uid: 'helpdesk-build-spend',

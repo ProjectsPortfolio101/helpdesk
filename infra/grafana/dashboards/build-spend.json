@@ -575,7 +575,8 @@
         "textMode": "value_and_name",
         "justifyMode": "center"
       },
-      "timeFrom": "now/d"
+      "timeFrom": "now/d",
+      "hideTimeOverride": true
     },
     {
       "id": 6,
@@ -647,7 +648,8 @@
         "textMode": "value_and_name",
         "justifyMode": "center"
       },
-      "timeFrom": "7d"
+      "timeFrom": "7d",
+      "hideTimeOverride": true
     },
     {
       "id": 7,
@@ -813,7 +815,7 @@
       "id": 9,
       "type": "stat",
       "title": "Budget runs out on",
-      "description": "The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent.",
+      "description": "The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent. Dates are in UK format (dateTimeAsUK).",
       "gridPos": {
         "x": 9,
         "y": 5,
@@ -850,7 +852,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "dateTimeAsUK",
+          "unit": "time:DD/MM/YYYY HH:mm",
           "color": {
             "mode": "thresholds"
           },
@@ -1073,11 +1075,11 @@
       "id": 13,
       "type": "table",
       "title": "Phases",
-      "description": "One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is \"on track\" (under 80% of budget); \"watch\" is 80% and over, \"over\" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end.",
+      "description": "One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is \"on track\" (under 80% of budget); \"watch\" is 80% and over, \"over\" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end. Dates are in UK format (dateTimeAsUK).",
       "gridPos": {
         "x": 0,
         "y": 10,
-        "w": 14,
+        "w": 24,
         "h": 9
       },
       "datasource": {
@@ -1214,6 +1216,7 @@
         "defaults": {
           "custom": {
             "align": "auto",
+            "minWidth": 40,
             "cellOptions": {
               "type": "auto"
             }
@@ -1240,7 +1243,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "dateTimeAsUK"
+                "value": "time:DD/MM/YYYY HH:mm"
               }
             ]
           },
@@ -1252,7 +1255,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "dateTimeAsUK"
+                "value": "time:DD/MM/YYYY HH:mm"
               }
             ]
           },
@@ -1448,10 +1451,10 @@
       "title": "Spend per phase by model",
       "description": "Dollars spent in each phase, split by model, so the shape of the whole build reads at a glance. Good is spend that matches the plan: design-heavy phases lean on Fable and Opus, build phases on Sonnet.",
       "gridPos": {
-        "x": 14,
-        "y": 10,
-        "w": 10,
-        "h": 9
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 8
       },
       "datasource": {
         "type": "prometheus",
@@ -1573,7 +1576,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 27,
         "w": 24,
         "h": 1
       },
@@ -1586,7 +1589,7 @@
       "description": "Every agent ranked by dollars, with its share, runs (distinct sessions), average and median per run, its most expensive run, tokens in and out in millions, cache-read share, active hours and dollars per pull request. Good is a cheap median run and a high cache-read share. Active hours are recorded for the main session only, and pull requests only where Claude Code names the agent, so other rows show a dash.",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 28,
         "w": 24,
         "h": 11
       },
@@ -1763,6 +1766,7 @@
         "defaults": {
           "custom": {
             "align": "auto",
+            "minWidth": 40,
             "cellOptions": {
               "type": "auto"
             }
@@ -1977,7 +1981,7 @@
       "description": "The same ranking as the table as bars, one colour per agent that matches every other panel. Good is spend that follows the work: a few agents leading is normal, one agent far ahead of its role is not.",
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 39,
         "w": 10,
         "h": 9
       },
@@ -2219,7 +2223,7 @@
       "description": "Dollars per day stacked by agent, so a sudden climb has a name on it. Good is a flat or gently moving stack; a tall new colour means one agent suddenly spent far more.",
       "gridPos": {
         "x": 10,
-        "y": 31,
+        "y": 39,
         "w": 14,
         "h": 9
       },
@@ -2471,7 +2475,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 24,
         "h": 1
       },
@@ -2484,8 +2488,8 @@
       "description": "Dollars by model in the selected range. Good is most of the money on the models chosen for each role; a dear model taking a large share of cheap work is a bad sign.",
       "gridPos": {
         "x": 0,
-        "y": 41,
-        "w": 8,
+        "y": 49,
+        "w": 7,
         "h": 8
       },
       "datasource": {
@@ -2590,9 +2594,9 @@
       "title": "Tokens by model",
       "description": "Tokens by model in millions (input, output and cache together). Good is volume that lines up with the dollars; a model with many tokens and few dollars is cheap to run.",
       "gridPos": {
-        "x": 8,
-        "y": 41,
-        "w": 8,
+        "x": 7,
+        "y": 49,
+        "w": 7,
         "h": 8
       },
       "datasource": {
@@ -2697,9 +2701,9 @@
       "title": "Share of spend vs share of tokens",
       "description": "Each model share of dollars next to its share of tokens, with its spend. The gap is the price of judgement: good is a dear model with a small token share doing only the work that needs it.",
       "gridPos": {
-        "x": 16,
-        "y": 41,
-        "w": 8,
+        "x": 14,
+        "y": 49,
+        "w": 10,
         "h": 8
       },
       "datasource": {
@@ -2771,6 +2775,7 @@
         "defaults": {
           "custom": {
             "align": "auto",
+            "minWidth": 40,
             "cellOptions": {
               "type": "auto"
             }
@@ -2857,7 +2862,7 @@
       "description": "Running total of Fable spend for the whole project against its cap of 150 dollars. Good is a line that stays well below the dashed cap line until the end of the build.",
       "gridPos": {
         "x": 0,
-        "y": 49,
+        "y": 57,
         "w": 24,
         "h": 8
       },
@@ -2941,7 +2946,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 65,
         "w": 24,
         "h": 1
       },
@@ -2954,7 +2959,7 @@
       "description": "Dollars for every agent on every model. Good is each agent on the model its agent file names; a cell on a dearer model than expected means an agent is running off-plan.",
       "gridPos": {
         "x": 0,
-        "y": 58,
+        "y": 66,
         "w": 12,
         "h": 9
       },
@@ -3015,7 +3020,7 @@
       "description": "Dollars for every agent at every effort level. Good is high effort only where judgement matters; a heavy high-effort cell on a routine role is money to save.",
       "gridPos": {
         "x": 12,
-        "y": 58,
+        "y": 66,
         "w": 12,
         "h": 9
       },
@@ -3076,7 +3081,7 @@
       "description": "Dollars by agent in each phase, so you can see who dominated which phase. Good is the lead agents named in the build plan carrying each phase.",
       "gridPos": {
         "x": 0,
-        "y": 67,
+        "y": 75,
         "w": 12,
         "h": 9
       },
@@ -3137,7 +3142,7 @@
       "description": "Dollars by model in each phase. Good is design-heavy phases leaning on Fable and Opus and build phases on Sonnet; the reverse is worth a look.",
       "gridPos": {
         "x": 12,
-        "y": 67,
+        "y": 75,
         "w": 12,
         "h": 9
       },
@@ -3198,7 +3203,7 @@
       "description": "A calendar of where the money went: dollars per agent for each day in the range. Good is an even spread; a dark cell is a day one agent spent far more than usual.",
       "gridPos": {
         "x": 0,
-        "y": 76,
+        "y": 84,
         "w": 24,
         "h": 9
       },
@@ -3277,7 +3282,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 85,
+        "y": 93,
         "w": 24,
         "h": 1
       },
@@ -3287,10 +3292,10 @@
       "id": 31,
       "type": "table",
       "title": "Top 20 sessions",
-      "description": "The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates.",
+      "description": "The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates. Dates are in UK format (dateTimeAsUK).",
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 94,
         "w": 24,
         "h": 11
       },
@@ -3401,6 +3406,7 @@
         "defaults": {
           "custom": {
             "align": "auto",
+            "minWidth": 40,
             "cellOptions": {
               "type": "auto"
             }
@@ -3443,7 +3449,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "dateTimeAsUK"
+                "value": "time:DD/MM/YYYY HH:mm"
               }
             ]
           },
@@ -3495,7 +3501,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 97,
+        "y": 105,
         "w": 24,
         "h": 1
       },
@@ -3508,7 +3514,7 @@
       "description": "Share of each agent input tokens served from the prompt cache. Good is high (above about 80%). A falling share is a bad sign: it means prompts are being rebuilt instead of reused, which costs money.",
       "gridPos": {
         "x": 0,
-        "y": 98,
+        "y": 106,
         "w": 8,
         "h": 8
       },
@@ -3761,7 +3767,7 @@
       "description": "How many output tokens each dollar buys on each model, next to what the model cost. Good is a high number for the work done. A low number means the model is expensive for what it produces, a poor trade on routine work.",
       "gridPos": {
         "x": 8,
-        "y": 98,
+        "y": 106,
         "w": 8,
         "h": 8
       },
@@ -3821,6 +3827,7 @@
         "defaults": {
           "custom": {
             "align": "auto",
+            "minWidth": 40,
             "cellOptions": {
               "type": "auto"
             }
@@ -3891,7 +3898,7 @@
       "description": "Share of all spend that came from the main session (the orchestrator and its helper calls) rather than named agents. Good is a low share, because the work is done by the agents. A rising share means the main session is doing work itself.",
       "gridPos": {
         "x": 16,
-        "y": 98,
+        "y": 106,
         "w": 8,
         "h": 8
       },
@@ -3979,7 +3986,7 @@
       "description": "Dollars spent for each pull request an agent opened. Good is a low, steady figure. A high one is a bad sign: the agent spends a lot per delivered change. Pull requests are credited only where Claude Code names the agent, so most rows may read n/a.",
       "gridPos": {
         "x": 0,
-        "y": 106,
+        "y": 114,
         "w": 12,
         "h": 8
       },
@@ -4230,7 +4237,7 @@
       "description": "Dollars spent for each commit an agent made. Good is a low, steady figure. A high one means a bad ratio of money to delivered change. Commits are credited only where Claude Code names the agent, so many rows may read n/a.",
       "gridPos": {
         "x": 12,
-        "y": 106,
+        "y": 114,
         "w": 12,
         "h": 8
       },
@@ -4481,7 +4488,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 114,
+        "y": 122,
         "w": 24,
         "h": 1
       },
@@ -4494,7 +4501,7 @@
       "description": "Total spend in the range straight from the cost counter, the number the budget gate trusts. These three totals must match to the cent. Good is all three equal, and equal to the budget gate own query for the same window.",
       "gridPos": {
         "x": 0,
-        "y": 115,
+        "y": 123,
         "w": 6,
         "h": 4
       },
@@ -4554,7 +4561,7 @@
       "description": "Sum of the per-agent breakdown. These three totals must match to the cent. Good is all three equal, and equal to the budget gate own query for the same window. A difference means an agent row is missing.",
       "gridPos": {
         "x": 6,
-        "y": 115,
+        "y": 123,
         "w": 6,
         "h": 4
       },
@@ -4614,7 +4621,7 @@
       "description": "Sum of the per-model breakdown. These three totals must match to the cent. Good is all three equal, and equal to the budget gate own query for the same window. A difference means a model row is missing.",
       "gridPos": {
         "x": 12,
-        "y": 115,
+        "y": 123,
         "w": 6,
         "h": 4
       },
@@ -4671,10 +4678,10 @@
       "id": 42,
       "type": "stat",
       "title": "Telemetry health",
-      "description": "Whether the Claude Code exporter is being scraped, and when it last reported. Good is \"Reporting\" with a recent time. \"Not reporting\" means every number on this page may be stale, so check that a Claude Code session is open.",
+      "description": "Whether the Claude Code exporter is being scraped, and when it last reported. Good is \"Reporting\" with a recent time. \"Not reporting\" means every number on this page may be stale, so check that a Claude Code session is open. Dates are in UK format (dateTimeAsUK).",
       "gridPos": {
         "x": 18,
-        "y": 115,
+        "y": 123,
         "w": 6,
         "h": 4
       },
@@ -4753,7 +4760,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "dateTimeAsUK"
+                "value": "time:DD/MM/YYYY HH:mm"
               },
               {
                 "id": "thresholds",
