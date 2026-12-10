@@ -278,7 +278,7 @@ below it), a buffer of messages that arrived early, and a queue of its own unsen
 
 ### 7. The outbox split
 
-> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** the outbox events are `conversation.*` (ADR 0014 section 13, ADR 0015 section 10); no chat step writes a `ticket_event`.
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** the outbox events are `conversation.*` (ADR 0014 section 13, ADR 0015 section 12); no chat step writes a `ticket_event`.
 
 **The rule: if a database commit is the reason for the event, the event rides the outbox. If
 nothing was committed, or the event concerns one socket only, it is sent directly.** Two
@@ -664,7 +664,7 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 
 > **Superseded (ARCH-05).** Questions 1, 2, 4, 8, 9 and 11 were written for "a chat is a
 > ticket" and are not asked. Questions 3, 5, 6, 7 and 10 are asked again, unchanged in
-> substance, in the PR for ARCH-05 and in ADR 0015. Answer them there.
+> substance, as questions 8 to 10 of ADR 0014. Answer them there.
 
 1. **Lock order.** The ticket row is locked before the chat row (ADR 0006), not the order in
    PRD section 16 step 2. Accept, and the one-line PRD change?

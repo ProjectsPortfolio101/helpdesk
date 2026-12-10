@@ -298,7 +298,7 @@ ADR 0016), a `started` event (`staff_seq` 1), the first message (`seq` 1, `staff
 | --- | --- | --- |
 | The visitor (the JWT's conversation; any other ID is `not_found`, ADR 0009 section 5) | yes, while open | never |
 | The agent who has it (`conversation.agent_id =` caller) | yes, over the socket only (ADR 0010 question 8 stands) | yes |
-| Any other staff member with `conversation.note` and the conversation in scope (ADR 0015 section 9) | **no: `forbidden` with reason `not_assigned`** ("Lee has this chat") | yes, while the conversation is open (waiting included) |
+| Any other staff member with `conversation.note` and the conversation in scope (ADR 0015 section 11) | **no: `forbidden` with reason `not_assigned`** ("Lee has this chat") | yes, while the conversation is open (waiting included) |
 | Anyone, once it has ended | `chat_closed` | `chat_closed` (question 5) |
 
 - **R16.** The check is in the use case, under the row lock, so a transfer and a send cannot
@@ -357,7 +357,7 @@ conversation.
   `CHECK (char_length(rating_comment) <= 500)`; `tenant_settings.chat_rating_enabled boolean NOT
   NULL DEFAULT true`, and the operation is 404 when it is false.
 - **R26.** The credited agent is `conversation.agent_id`, which no statement changes after the
-  end (ADR 0015 R21). A rating writes a `rated` event and the outbox row `conversation.rated`
+  end (ADR 0015 R2). A rating writes a `rated` event and the outbox row `conversation.rated`
   and nothing else: no ticket and no other conversation column changes.
 - **R27.** The comment is never logged, never in an outbox or event payload, and never sent to
   a webhook.
@@ -392,12 +392,12 @@ conversation.
 | Event | Raised by | Payload keys | Webhook |
 | --- | --- | --- | --- |
 | `conversation.started` | `startConversation` | the conversation facts (below) | yes |
-| `conversation.ended` | every end (ADR 0015 section 8) | the conversation facts | yes |
+| `conversation.ended` | every end (ADR 0015 section 9) | the conversation facts | yes |
 | `conversation.ticket_created` | section 9, R23 | the conversation facts, `ticket_id`, `origin` | yes |
 | `conversation.rated` | section 10 | the conversation facts | yes |
 | `conversation.agent_joined` | an accept (ADR 0015) | `conversation_id`, `agent_id`, `offer_id` (nullable) | never |
 | `conversation.message_created` | section 5 | `conversation_id`, `message_id`, `staff_seq`, `seq` (nullable), `public` | never |
-| `conversation.requeued`, `conversation.offered`, `conversation.offer_closed` | ADR 0015 section 10 | there | never |
+| `conversation.requeued`, `conversation.offered`, `conversation.offer_closed` | ADR 0015 section 12 | there | never |
 | `conversation.changed` | a note's sibling changes with no event of their own: details or tags edited, a link or unlink (ADR 0016), a new page | `conversation_id`, `what` (`details`, `link`, `page`) | never |
 
 - **The conversation facts** are one schema, `conversationFacts`, a snapshot taken in the
@@ -416,7 +416,7 @@ conversation.
 | `chat:message` | `conversation_id`, `message` (the staff `ConversationMessage`: `id`, `staff_seq`, `seq`, `public: true`, `sender`, `author_id`, `client_msg_id`, `body`, `attachments`, `created_at`) | `conversation_id`, `message` (the visitor `ChatMessage`: `id`, `seq`, `sender`, `agent` (`id`, `name` as the widget shows it) or null, `client_msg_id` for its own messages only, `body`, `attachments`, `created_at`) |
 | `chat:sync` | `conversation_id`, `last_seq`, `last_staff_seq` | `conversation_id`, `last_seq` |
 | `chat:changed` | `conversation_id`, `what` | never sent |
-| `chat:agent_joined`, `chat:requeued`, `chat:ended` | ADR 0015 section 10 | there |
+| `chat:agent_joined`, `chat:requeued`, `chat:ended`, `chat:offer`, `chat:offer_closed`, `inbox:changed` | ADR 0015 section 12 | there |
 | `chat:typing`, `chat:seen` | ADR 0010 section 10 with `conversation_id` | the same |
 
 - **R31.** Every `chat:message` is a public message: both mappers throw on `public = false`.
@@ -435,7 +435,7 @@ Staff operations take the session cookie; visitor operations the visitor JWT.
 | Operation | Who | Notes |
 | --- | --- | --- |
 | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | staff, `conversation.read`, in scope | **The PRD's read-only resource.** List: cursor pages of 50, filters `state` (`open`, `ended`), `visitor_id`, `customer_id`; `ended` is newest `ended_at` first. One conversation: the row's facts, `tickets` (`id`, `number`, `subject`), `visitor_connected`, `visitor_disconnected_since`, `ends_at` (ADR 0011 amendment), and `permissions` (`reply`, `note`, `create_ticket`, `end`, `transfer`, `link`, `delete`, `take`), worked out by the same pure functions the use cases call. Messages: public messages and notes, by `staff_seq`. |
-| `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `GET /inbox/chats`, `GET /conversation_offers`, `PUT /conversations/{id}/read` | staff | First-party reads the agent app needs (ADR 0015 section 9, ADR 0016 section 4). |
+| `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `GET /inbox/chats`, `GET /conversation_offers`, `PUT /conversations/{id}/read` | staff | First-party reads the agent app needs (ADR 0015 section 11, ADR 0016 section 4). |
 | `POST /conversations/{id}/notes`, `PATCH /conversations/{id}` (name, email, tags), `PUT /conversations/{id}/customer`, `POST /conversations/{id}/tickets`, `POST /conversations/{id}/end`, `POST /conversations/{id}/transfer`, `POST /conversation_offers/{id}/accept`, `/decline`, `DELETE /conversations/{id}` | staff | First-party writes. |
 | `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET` and `POST /widget/conversations/{id}/messages`, `POST .../leave`, `POST .../rating`, `POST .../transcript`, `POST .../uploads`, `GET .../attachments/{attachment_id}/download` | the visitor | The ID in the path must be the JWT's conversation. |
 
@@ -583,6 +583,30 @@ migration `0004` (read there, not re-tested).
 7. **Unread counts are remembered per agent on the server,** so they survive a reload and a
    second device. Accept?
 
-**Real choices:** none in this ADR. The choices are in ADR 0015 (how a chat gets its group,
-taking a chat by hand, the inbox order) and ADR 0016 (linking during a chat, how long a browser
-is remembered, erasing chats that typed a customer's address).
+8. **Carried from ADR 0010, unchanged by the redesign.** Each message travels two ways (a
+   direct send for speed, and a small "you are behind" signal through the outbox as the
+   guarantee); a new internal event, `access.revoked`, disconnects a revoked session; agents
+   send chat messages only while connected; the size of Socket.IO's stream rests on an estimate
+   until the load test in P6. Accept all four as recommended before?
+
+**Real choices** (carried from ADR 0009 and ADR 0010; the redesign does not change them, and
+the security reviewer's positions of 10 Dec 2026 stand):
+
+9. **A separate Valkey for live chat, with nothing written to disk** (ADR 0010 section 9).
+   (A) Separate: one more small container and about 256 MB of memory; message text never
+   reaches disk or a backup, and a flood of chat cannot stop email, SLA or webhook jobs.
+   (B) One shared Valkey that rewrites its file daily: nothing to add, but message text sits
+   on disk and in backups for up to a day, and the job queue is exposed. **Recommended: A.**
+   The security reviewer does not accept B.
+10. **Switch Socket.IO's "recovery" off for the MVP** (ADR 0009 section 8). Recovery replays
+    events a browser missed during a short drop. (A) Off: every client already reads what it
+    missed by number after each connect, so nothing is lost; less code and no replay risk.
+    (B) On, with three extra protections and their tests. **Recommended: A.** What would change
+    it: the load test showing reconnect reads are too slow.
+11. **The widget's short pass lasts 15 minutes** and is renewed with the 24-hour visitor token
+    (ADR 0009 section 4). (A) 15 minutes: a copied pass is useful for 15 minutes at most.
+    (B) One 24-hour pass: simpler, but a copied pass works all day. **Recommended: A.**
+
+The other real choices are in ADR 0015 (how a chat gets its group, taking a chat by hand,
+"assigned to me", the inbox order) and ADR 0016 (linking during a chat, how long a browser is
+remembered, erasing chats that typed a customer's address).
