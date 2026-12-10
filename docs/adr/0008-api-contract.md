@@ -42,7 +42,7 @@ ADR 0014 section 14. `setAgentPresence` (`PUT /agents/me/presence`) is unchanged
 | Event | Webhook | Payload |
 | --- | --- | --- |
 | `conversation.started`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated` | yes | the conversation facts (ADR 0014 section 13) |
-| `conversation.agent_joined`, `conversation.message_created`, `conversation.requeued`, `conversation.offered`, `conversation.offer_closed`, `conversation.changed`, `access.revoked`, `user.presence_changed` | **never** | ADR 0014 section 13, ADR 0015 section 12, ADR 0010 section 8, ADR 0011 |
+| `conversation.agent_joined`, `conversation.message_created`, `conversation.requeued`, `conversation.offered`, `conversation.offer_closed`, `conversation.changed`, `conversation.transcript_requested`, `access.revoked`, `user.presence_changed` | **never** | ADR 0014 section 13, ADR 0015 section 12, ADR 0010 section 8, ADR 0011 |
 
 `WEBHOOK_EXCLUDED_EVENT_TYPES` is the second row. `WebhookEventType` is every other name;
 subscribing to an excluded name is a 400, and the delivery job skips it as well. No

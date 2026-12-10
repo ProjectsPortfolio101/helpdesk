@@ -68,7 +68,7 @@ when, the copy limits, the retention numbers and how long a browser is remembere
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. Count conversation rows in Postgres, under a transaction-scoped advisory lock on the address (chosen) | Exact across processes, survives a restart, no new store. | One small query per request. |
+| A. Count conversation rows in Postgres by `transcript_sent_at`, in the worker when a copy is due, under one transaction-scoped advisory lock per workspace (chosen) | Exact across processes, survives a restart, no new store. It counts copies sent, so a chat nobody answered uses none of a real customer's allowance. The request itself checks nothing, so its answer cannot reveal a cap. | One small query per copy; the copies of one workspace are sent one at a time. |
 | B. A counter in Valkey | Fast. | Lost with Valkey; the realtime Valkey keeps nothing on disk. |
 
 ## Decision
@@ -192,32 +192,71 @@ conversation in scope. In one transaction, under the conversation lock (ADR 0014
 
 ### 6. The emailed copy (CHT-13)
 
-`requestTranscript` behind `POST /widget/conversations/{id}/transcript { email? }`, with that
-conversation's visitor JWT, while it is open or within `POST_END_WINDOW_MS` of its end. Under
-the conversation lock:
+**The request.** `requestTranscript` behind `POST /widget/conversations/{id}/transcript { email? }`,
+with that conversation's visitor JWT, while it is open or within `POST_END_WINDOW_MS` of its
+end. Under the conversation lock:
 
 1. `tenant_settings.chat_transcript_email_enabled` (`boolean NOT NULL DEFAULT false`) is false:
    404.
 2. `transcript_requested_at` is already set: the same 200 as the first time; nothing changes.
-3. The address is, in order: the linked customer's `email` when the link is verified; the
-   body's `email`, which is also stored as `visitor_email` if that is empty; `visitor_email`.
-   None: 422 `email_required`. The answer never contains an address.
-4. Take `pg_advisory_xact_lock` on a hash of the workspace and the address, then count this
-   workspace's conversations with `transcript_requested_at` in the last 24 hours and either
-   that `transcript_email` or this `visitor_id`. Three or more: 429 ("We couldn't send a copy
-   this time"), nothing recorded.
-5. Set `transcript_requested_at` and `transcript_email`. If step 3 stored a new
-   `visitor_email`, enqueue `conversation.changed` (`what: 'details'`), so the agent's panel
-   reads again and may show a suggested match.
+3. The address is, in order: the linked customer's `email` when the link is verified (read from
+   `user` by `customer_id`, never by address); the body's `email`, which is also stored as
+   `visitor_email` if that is empty; `visitor_email`. None: 422 `email_required`. A body `email`
+   must be **one mailbox**: `local@domain`, at most 254 characters, with no display name, angle
+   bracket, comma, semicolon, space, CR or LF; anything else is a 422 on that field. It is
+   trimmed and lower-cased. The answer never contains an address.
+4. Set `transcript_requested_at`, `transcript_email` and `transcript_email_typed` (false only
+   when the address came from a verified link). Enqueue `conversation.transcript_requested`
+   (`conversation_id`; never a webhook) and, if step 3 stored a new `visitor_email`,
+   `conversation.changed` (`what: 'details'`), so the agent's panel reads again and may show a
+   suggested match.
+5. Answer 200 `{ "requested": true }`.
 
-- **R16.** The copy is sent once, by the worker, when the conversation has ended and
-  `transcript_requested_at` is set and `first_accepted_at IS NOT NULL`: the job sets
-  `transcript_sent_at` in the transaction that hands the mail to the email outbox, and does
-  nothing when it is already set. A conversation no agent accepted gets none, whatever its end
-  reason.
-- **R17.** The body is every public message with its time, built with the visitor mapper of
-  ADR 0014 (which throws on a note): no internal note, no AI draft, no other conversation. It
-  is sent from the workspace's support address and says that someone asked for it in the chat.
+- **R16 (the request checks no cap).** The request counts nothing and takes no lock on an
+  address. Its status, body and statements are the same whatever the address is and however
+  many copies that address, that browser or that workspace has had (R7). There is no 429 for a
+  cap, and **nothing a visitor credential can read says whether a copy was sent, held back or
+  not due**: the visitor's conversation read carries `transcript_requested` (a boolean) and no
+  more. Staff reads carry `transcript_requested_at`, `transcript_sent_at` and
+  `transcript_suppressed_at`, so an agent can tell a visitor that no copy went.
+
+**The send.** The job `send-transcript` (`apps/worker/src/jobs/email/`) is woken by
+`conversation.ended` and by `conversation.transcript_requested` (ADR 0006 A4); its job data is
+the outbox event's IDs only. In one transaction it takes the conversation lock, then
+`pg_advisory_xact_lock(hashtextextended('transcript:' || tenant_id, 0))` (no other flow takes
+that lock, so the order cannot cross), and goes on only if all of these hold: the conversation
+has ended; `transcript_requested_at` is set; `first_accepted_at IS NOT NULL`;
+`transcript_sent_at IS NULL`; `transcript_suppressed_at IS NULL`. A conversation no agent
+accepted gets no copy, whatever its end reason.
+
+- **R17 (the caps count copies sent, not requests).** The job then counts this workspace's
+  conversations by `transcript_sent_at`:
+
+  | Cap | Counted | Constant |
+  | --- | --- | --- |
+  | Per address or browser | `transcript_sent_at` in the last 24 hours and (`transcript_email` = this address or `visitor_id` = this browser) | `TRANSCRIPT_MAX_PER_ADDRESS_PER_DAY = 3` (CHT-13) |
+  | Per workspace, typed addresses only | `transcript_sent_at` in the last hour and `transcript_email_typed` | `TRANSCRIPT_MAX_TYPED_PER_WORKSPACE_PER_HOUR = 30` (ADR 0013's security finding M6, restored) |
+
+  At or over either cap: set `transcript_suppressed_at`, send nothing and never retry (a held
+  copy is not sent later); count it in the metric `chat_transcript_suppressed_total{cap}`, with
+  no address in a label or a log line. A copy to a verified customer's own address is outside
+  the workspace cap and inside the per-address cap. Under both caps: set `transcript_sent_at`,
+  `COMMIT`, then hand the mail to `sendEmail` (`packages/email`). If the provider refuses it,
+  the job sets `transcript_sent_at` back to NULL in a new transaction and BullMQ retries; if
+  the process dies in between, that copy is lost. **A copy is sent at most once, never twice.**
+- **R17a (what the mail is).** It is built **at send time** from the database: every public
+  message with its time, through the visitor mapper of ADR 0014 (which throws on a note): no
+  internal note, no AI draft, no other conversation. It is **`text/plain` only**, with no HTML
+  part, so nothing a visitor typed is rendered as markup or made into a link by us. The subject
+  is a fixed string and no header holds visitor text; `To` is the one validated mailbox. It is
+  sent from the workspace's support address and its first line says that someone asked for
+  this copy in a chat.
+- **R17b (nothing rendered is stored).** The outbox row and the job hold IDs only. The rendered
+  mail is kept nowhere of ours: not in `outbox_event`, job data, a log line or a table. If an
+  outbound mail log is added later (EML), its row for a copy keeps IDs, status and the
+  provider's message ID, never the body. The email provider keeps what it sent for its own
+  retention period: the sub-processor notes of the privacy guide must name that period and how
+  to shorten it. I could not verify the period.
 - **R18.** Its `Reply-To` carries a signed token naming the conversation. A reply is an
   ordinary inbound email (EML-02): a new ticket, `channel = 'email'`, the requester found by
   the sender's address as for any email, plus the `conversation_ticket` row with
@@ -279,8 +318,9 @@ their content with `conversation_id` NULL.
 | A stranger types a customer's address | R7: nothing is matched or shown; staff see a suggestion (R9) and decide |
 | An agent links the wrong customer | R14, with an audit row for each step; until corrected the chat is in the wrong export (no rule can tell a wrong link from a right one) |
 | The visitor is talked into "please link my account" | the screen keeps `typed` (R2); the link is audited; whether to forbid linking during a chat is question 8 |
-| A copy is asked for a third party's address | at most 3 a day per address, one per conversation, public messages only, with a line saying it was asked for in the chat (R16, R17) |
-| The copy job runs twice | `transcript_sent_at` is set in the same transaction as the hand-over (R16) |
+| A copy is asked for a third party's address | one per conversation, only after an agent accepted it; at most 3 a day per address or browser and 30 an hour per workspace to typed addresses, counted over copies sent; plain text, public messages only, with a line saying it was asked for in a chat; the requester is never told whether it went (R16 to R17b) |
+| Requests on chats nobody answered are used to exhaust a customer's allowance | R17 counts copies sent; a request that sends nothing counts for nothing |
+| The copy job runs twice | the second run reads `transcript_sent_at` under the conversation lock and does nothing (R17) |
 | The retention job dies mid-run | each batch is its own transaction; the next night continues |
 | A ticket still shows a file of a purged conversation | ADR 0014 R21: the share keeps it |
 | A customer is erased while their conversation is being linked or is open | R25 |
@@ -290,7 +330,7 @@ their content with `conversation_id` NULL.
 
 | What | Where | Lane |
 | --- | --- | --- |
-| `resolveConversationIdentity`, `linkConversation`, `requestTranscript`, the panel read. **The only code that writes `customer_id`, `link_method`, `linked_at`, `linked_by_id`, `visitor_name`, `visitor_email` or the three `transcript_*` columns,** apart from erasure | `packages/services/src/chat/` | realtime-dev (security review by path) |
+| `resolveConversationIdentity`, `linkConversation`, `requestTranscript`, the panel read. **The only code that writes `customer_id`, `link_method`, `linked_at`, `linked_by_id`, `visitor_name`, `visitor_email`, `transcript_requested_at`, `transcript_email` or `transcript_email_typed`,** apart from erasure. `transcript_sent_at` and `transcript_suppressed_at` are written only by the copy job | `packages/services/src/chat/` | realtime-dev (security review by path) |
 | `purgeConversation`, `listPersonConversationData`, the erasure and export steps | `packages/services/src/privacy/` | backend-dev (security review by path) |
 | The retention job; the copy job | `apps/worker/src/jobs/retention/`; `jobs/email/` | backend-dev |
 | `findCustomerByEmail` | `packages/services/src/users/` | backend-dev |
@@ -311,7 +351,13 @@ their content with `conversation_id` NULL.
 - The PRD's permissions matrix names no permission for linking or for editing a visitor's
   details; `conversation.link` is proposed (question 10).
 - CHT-13's limit is "per email address and per visitor": here per address or per browser,
-  counted over requests, in one workspace.
+  counted over copies sent, in one workspace, plus an hourly cap per workspace on typed
+  addresses that the PRD does not name (R17).
+- **Conflict 3.** CHT-13 "Copies are limited per address" ends "the widget says 'We couldn't
+  send a copy this time'". That sentence tells a stranger that an address has already had
+  three copies today. The security review asked that no visitor answer reveal a cap, and this
+  ADR follows it (R16): the widget shows one line for every accepted request. The PRD scenario
+  needs a decision and one changed line; nothing else in the design depends on it.
 - PRV-02a confirms by typing the person's email; unchanged. An anonymous visitor has no
   erasure job: their chat is deleted by hand (R21).
 - TEN-05 does not say what Restricted means for a chat (question 12; carried from ADR 0013).
@@ -336,11 +382,11 @@ Fake clock for every time rule. "The two-tenant helper" is in `packages/testing`
 | Check | Story | Fails when |
 | --- | --- | --- |
 | **Cross-workspace, first to write** (`conversation-identity-leak.integration.test.ts`). "tom@example.com" is a customer in B only: a chat in A with that address shows no `suggested_customer`; linking A's conversation to B's customer is 404 and writes nothing; B's agent linking, deleting, exporting or reading the panel of A's conversation is 404; the copy count in A ignores B's rows; erasing Tom in B leaves A's conversations byte-for-byte unchanged | CHT-02b; PRV-02a and PRV-06 repeat it for their operations | failure 9 |
-| **No oracle.** Three starts (a customer's address, an unknown address, none) and three copy requests the same way: equal status and body keys, and a statement recorder shows the same statements in the same order with none reading `user` (R7) | CHT-02b, CHT-13 | failure 2 |
+| **No oracle.** Three starts (a customer's address, an unknown address, none) and three copy requests the same way, and a copy request for an address under its cap and one over it: equal status and body keys, and a statement recorder (a Drizzle query logger in `packages/testing`) shows the same statements in the same order with none reading `user` (R7, R16) | CHT-02b, CHT-13 | failure 2 |
 | Verified paths link at once; a typed address links nothing; after an agent's confirmation the conversation is linked, `email_status` is `typed`, a recording `/visitor` socket and every visitor read show no change (R2, R12, R13) | CHT-02b, IAM-08 | failures 1 and 5 |
 | A browser with 2 earlier unlinked chats: linking the current one leaves the other two unchanged; the panel says 2; each is linked by its own call. Two links at once: one 200, one 409. A correction moves the conversation and its transcript notes' `customer_id` together (R11, R14) | CHT-02b | failures 3 and 4 |
 | **`vid`** (unit on the credential functions in `apps/api/src/auth/` with the fake clock, and one integration test through bootstrap and start). A bootstrap with no token, and each renewal of it, issues credentials with no `vid` and no `vid_iat`; the first `startConversation` mints both. **A chain:** start on day 0 (`vid` V, `vid_iat` day 0); a bootstrap with the expired token on day 80 carries V and `vid_iat` still day 0; a bootstrap on day 160 carries neither, and the next start gets a `vid` that is not V. With the constant at 1: carried at 23 hours, dropped at 25. An altered token, another workspace's token, a reused token and a new signed identity carry none; no visitor operation returns a conversation for a `vid`; the widget's localStorage holds one key (R3 to R5, PRV-05) | CHT-01 (bootstrap), CHT-02a (minting), CHT-03 (renewal), PRV-05 | failures 5 and 8: a browser is remembered past the fixed time, or before it ever chatted |
-| **The copy** (fake clock). Off by default: 404. On: one mail after the end with the public messages and no note; asked twice: one mail; a fourth request for one address inside 24 hours, across conversations: 429 and nothing recorded; allowed again after 24 hours; an unanswered conversation: none; another conversation's JWT: 403; a reply creates a ticket linked with `origin = 'email_reply'` (R16 to R18) | CHT-13 (EML-02 for the reply) | failure 6 |
+| **The copy** (fake clock; the job is called as a function). Off by default: 404. On: one mail after the end, `text/plain`, with the public messages and no note; asked twice: one mail; a body `email` with a display name, two addresses or a line break: 422; an unanswered conversation: none. **Caps count sends:** three copies sent to one address inside 24 hours, then a fourth conversation asks: its request gets the same 200 and body as the first, no mail leaves, `transcript_suppressed_at` is set, and a job run an hour later still sends nothing; three requests on chats nobody answered send nothing and use no allowance, so the next answered chat gets its copy; allowed again 24 hours after the first send. **Workspace cap:** with 30 copies sent to typed addresses in the hour, the 31st typed one is held while a verified customer's copy goes; A's count ignores B's rows. The provider refuses once: `transcript_sent_at` is NULL again and the retry sends one mail. No visitor read or event differs between sent, held and not due. Another conversation's JWT: 403. A reply creates a ticket linked with `origin = 'email_reply'` (R16 to R18) | CHT-13 (EML-02 for the reply) | failure 6: copies in bulk, a cap a stranger can read, or a cap a stranger can use up |
 | **Retention** (fake clock). 12 months: a conversation ended 12 months and a day ago is gone with its messages, events, offers and unshared files; one ended 11 months ago stays. Setting 120: an unlinked one ended 91 days ago is gone, a linked one stays. An open one is never touched. A's setting 1 and B's 12: only A's go. The ticket of a purged conversation keeps its note and shared file. 0, 121 and "off" are refused; an admin gets 403; the audit row has the counts (R19, R20, R22) | PRV-06 | failure 7 |
 | Delete by hand: an agent 403; an open conversation 409; an admin deletes an ended one, the audit row names it, and a source scan finds `DELETE FROM conversation` only in `purgeConversation` (R21) | PRV-06 | a second deleter appears |
 | **Erasure.** Tom has 3 linked conversations, one turned into ticket 42 with a file he sent, and one unlinked chat typed his address: his messages and his lines in the transcript note are `[erased]`, his name, addresses, page and rating comment are NULL, his files and their shares are gone, times, reasons and the rating choice remain; the unlinked chat is erased and counted apart; an open conversation gives 409 (R23 to R26) | PRV-02a | failure 7 |
@@ -382,8 +428,10 @@ not run: every rule above. Not verified: the legal reading of PRV-05 (conflict 2
 3. **Linking a chat changes only where it is filed;** no message and no customer detail
    changes, and the visitor sees nothing. Accept?
 4. **A wrong link is fixed by linking again,** and every link is in the audit log. Accept?
-5. **One emailed copy per chat, at most three a day to one address, public messages only.**
-   Accept?
+5. **One emailed copy per chat, public messages only, plain text; at most three a day to one
+   address and at most 30 an hour per workspace to addresses nobody has verified.** A visitor
+   is not told when a limit holds a copy back; the agent can see it. Accept? (The PRD's line
+   "We couldn't send a copy this time" then changes: conflict 3.)
 6. **A reply to an emailed copy becomes a new email ticket linked to the chat;** it does not
    link the chat to a customer. Accept?
 7. **Exports are narrower than erasure:** a customer's export never includes a chat that only

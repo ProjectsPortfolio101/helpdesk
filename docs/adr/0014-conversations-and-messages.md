@@ -149,7 +149,7 @@ CREATE POLICY conversation_tenant_isolation ON conversation
 | `visitor_token_hash`, `visitor_token_generation`, `visitor_token_rotated_at`, `visitor_token_grace_used`, `credentials_ended_at` | ADR 0009 section 9, unchanged. `UNIQUE (tenant_id, visitor_token_hash)`. |
 | `visitor_send_window_started_at`, `visitor_send_count integer NOT NULL DEFAULT 0` | ADR 0010 section 9, unchanged. |
 | `rating_choice`, `rating_comment`, `rated_at` | Section 10. |
-| `transcript_requested_at`, `transcript_email`, `transcript_sent_at` | ADR 0016 section 6. |
+| `transcript_requested_at`, `transcript_email`, `transcript_email_typed boolean`, `transcript_sent_at`, `transcript_suppressed_at` | ADR 0016 section 6. `CHECK (transcript_sent_at IS NULL OR transcript_suppressed_at IS NULL)`; index `(tenant_id, transcript_sent_at) WHERE transcript_sent_at IS NOT NULL` for the caps. |
 
 **`conversation_message`**: a public message or an internal note.
 
@@ -416,6 +416,7 @@ conversation.
 | `conversation.agent_joined` | an accept (ADR 0015) | `conversation_id`, `agent_id`, `offer_id` (nullable) | never |
 | `conversation.message_created` | section 5 | `conversation_id`, `message_id`, `staff_seq`, `seq` (nullable), `public` | never |
 | `conversation.requeued`, `conversation.offered`, `conversation.offer_closed` | ADR 0015 section 12 | there | never |
+| `conversation.transcript_requested` | `requestTranscript` (ADR 0016 section 6) | `conversation_id` | never |
 | `conversation.changed` | a note's sibling changes with no event of their own: details or tags edited, a link or unlink (ADR 0016), a new page | `conversation_id`, `what` (`details`, `link`, `page`) | never |
 
 - **The conversation facts** are one schema, `conversationFacts`, a snapshot taken in the

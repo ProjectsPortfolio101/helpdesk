@@ -46,8 +46,8 @@ Rules added (A1 to A5):
   conversation facts (IDs, enum values, timestamps), never text, a name, an address or a URL.
 - **A4.** The relay (section 4) hands `conversation.*` events to the `realtime` queue, to
   `chat-routing` (`started`, `ended`, `requeued`, `offered`), to the webhook queue (`started`,
-  `ended`, `ticket_created`, `rated` only) and to the email queue (`ended`, for the emailed copy
-  of ADR 0016 R16).
+  `ended`, `ticket_created`, `rated` only) and to the email queue (`ended` and `transcript_requested`, for the
+  emailed copy of ADR 0016 section 6; the job data holds IDs only, never an address or text).
 - **A5.** A ticket made from a conversation is an ordinary ticket: its step 1 has source
   `agent` (ADR 0014 section 9) or `end_user` (the offline form, an email reply), and its closed
   payload gains `created_from: { conversation_id }`.
