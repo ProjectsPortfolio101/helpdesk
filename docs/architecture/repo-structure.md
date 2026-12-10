@@ -130,7 +130,7 @@ helpdesk/
 │   │   └── src/
 │   │       ├── protocol/                   Browser-safe: event names, payload types (no room names: clients never build one, ADR 0009)
 │   │       ├── client/                     Browser-safe, framework-free: seq gap detection, replay, ack timeouts
-│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence, routing (Lua script), recovery checks. Message sequencing is in services/src/chat (ADR 0010)
+│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence (presence/: Valkey leases and the tick's decisions, ADR 0011), recovery checks. Message sequencing and chat routing are SQL in services/src/chat (ADR 0010, ADR 0012)
 │   ├── email/                              Provider adapter: sendEmail, parseInbound, verifyWebhook
 │   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/
 │   ├── ai/                                 LLM gateway; the only package that imports a model SDK
@@ -226,9 +226,9 @@ Each role below sets the rules for its own part of the tree. The architect revie
 
 ### Realtime-dev: chat, presence and sockets
 
-- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers, presence and routing. The per-chat sequence number is given by SQL inside the chat use case, so it lives in `packages/services/src/chat/` (ADR 0010): `server` may not import `services`.
+- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers and presence (ADR 0011). The per-chat sequence number is given by SQL inside the chat use case, so it lives in `packages/services/src/chat/` (ADR 0010): `server` may not import `services`. Chat routing lives there too, for the same reason: the queue and the offers are rows, and there is no Lua script (ADR 0012).
 - `apps/api/src/realtime/` only attaches Socket.IO to Fastify and wires gateways to `@helpdesk/realtime/server` and to chat use cases in `packages/services/src/chat`. It never imports `routes/`, and routes never import it. Both meet only through services and the outbox, which keeps the gateway replaceable.
-- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane.
+- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane. It holds the routing pass, the offer alarm and the 10-second `chat-tick` (ADR 0011, ADR 0012); the decisions themselves are use cases in `packages/services/src/chat/`.
 - The jobs that turn outbox events into socket events, and that disconnect the sockets of a revoked session, live in `apps/worker/src/jobs/realtime/` (ADR 0010). Proposed for the realtime lane; until Mohsin adds the lane line they belong to backend-dev like the rest of `apps/worker`.
 
 ### AI-engineer: prompts, gateway and evals
