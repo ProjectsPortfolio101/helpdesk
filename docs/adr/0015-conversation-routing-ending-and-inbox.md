@@ -79,7 +79,9 @@ the poke rooms and every number are cheap. Revisit on the signals under "Revisit
 
 ## Decision
 
-Rules are numbered R1, R2 and so on. Constants live in `packages/realtime/src/protocol/`.
+Rules are numbered R1, R2 and so on. Constants live in `packages/realtime/src/protocol/`. Every
+`now` and `$now` below is the injected clock's value, bound as a parameter, never the database
+clock (ADR 0014 section 18, T1).
 
 ### 1. The facts
 
@@ -176,7 +178,7 @@ open offer.
 
 `assignConversation(tx, { conversationId, agentId, offerId })` is the only code that gives a
 conversation to an agent: `agent_id = agentId`, `waiting_since = NULL`,
-`first_accepted_at = coalesce(first_accepted_at, now())`, an `agent_joined` event, the outbox
+`first_accepted_at = coalesce(first_accepted_at, $now)`, an `agent_joined` event, the outbox
 row `conversation.agent_joined`.
 
 | Step | Called by | Under lock 1 | Outbox |
@@ -225,7 +227,7 @@ the tick of ADR 0011 every 10 seconds, for every workspace with a waiting conver
 
 Both are `requeueConversation`: `previous_agent_id = agent_id`, `agent_id = NULL`,
 `last_agent_message_at = NULL` (R19: the silence clock belongs to the agent who had the chat and
-leaves with them), `waiting_since = now()`, a `requeued` event, the outbox row `conversation.requeued`, then
+leaves with them), `waiting_since = $now`, a `requeued` event, the outbox row `conversation.requeued`, then
 `offerNext`, in one transaction.
 
 | | Transfer (CHT-07) | Agent gone (CHT-10) |
@@ -243,7 +245,7 @@ leaves with them), `waiting_since = now()`, a `requeued` event, the outbox row `
 ### 9. Ending, and why
 
 `endConversation(tx, { conversationId, reason, endedById? })`: under lock 1, withdraw an open
-offer, set `ended_at = now()`, `end_reason`, `ended_by_id`, `waiting_since = NULL`, write the
+offer, set `ended_at = $now`, `end_reason`, `ended_by_id`, `waiting_since = NULL`, write the
 `ended` event and enqueue `conversation.ended`. `agent_id` is left as it is.
 
 | `end_reason` | The PRD's words | Caller | Condition |
@@ -251,12 +253,26 @@ offer, set `ended_at = now()`, `end_reason`, `ended_by_id`, `waiting_since = NUL
 | `agent_ended` | ended by agent | `POST /conversations/{id}/end`, by the agent who has it | open and `agent_id` = caller |
 | `visitor_ended` | ended by visitor | `POST /widget/conversations/{id}/leave`, with that conversation's visitor JWT | open |
 | `silence` | ended after silence | the tick | section 10 |
-| `visitor_left` | visitor left | the tick | not connected for `VISITOR_GONE_GRACE_MS` (600,000; ADR 0011) |
+| `visitor_left` | visitor left | the tick | an agent has accepted it at least once (`first_accepted_at IS NOT NULL`) and the visitor has not been connected for `VISITOR_GONE_GRACE_MS` (600,000; ADR 0011) |
 | `missed` | missed: nobody accepted | the routing pass, rule a | waiting for 5 minutes |
 
 - **R15.** `end_reason` is one of those five and nothing else (a CHECK constraint).
   **Answered** is `first_accepted_at IS NOT NULL`. The API, the socket events and the webhook
-  facts carry both, so a reader can tell every case apart.
+  facts carry both, so a reader can tell every case apart. Seven pairs can happen:
+
+  | `end_reason` | `answered: true` | `answered: false` |
+  | --- | --- | --- |
+  | `agent_ended` | yes | never: only the agent who has it can end it |
+  | `visitor_ended` | yes | yes: the visitor leaves during the first wait |
+  | `silence` | yes | never: it needs an agent's message |
+  | `visitor_left` | yes: with an agent, or waiting again after a re-queue | **never** (below) |
+  | `missed` | yes: re-queued, then 5 minutes waiting | yes |
+
+  A conversation in its first wait ends only as `missed` or `visitor_ended`. In practice
+  `missed` (5 minutes) always came before 10 minutes without a connection; the tick's
+  visitor-gone rule now also requires `first_accepted_at IS NOT NULL`, so it holds even when
+  the worker was down. **A tab closed during the first wait is therefore recorded as `missed`,
+  not as `visitor_left`** (conflict 1 below).
 - **R16.** Ending is idempotent: on a conversation that has already ended the use case changes
   nothing and returns the row (the first reason wins).
 - **R17.** After `missed`, the widget shows the leave-a-message form. If the visitor submits it,
@@ -275,7 +291,7 @@ offer, set `ended_at = now()`, `end_reason`, `ended_by_id`, `waiting_since = NUL
 | Missed | `QUEUE_WAIT_MAX_MS` 300,000 | `waiting_since` | the pass | `missed` |
 | Agent reminder | `AGENT_REMINDER_MS` 120,000 | `oldest_unanswered_at` | **the agent app** | an on-screen alert; no state |
 | Silence | `tenant_settings.chat_silence_limit_minutes`: `integer NOT NULL DEFAULT 5 CHECK (... BETWEEN 1 AND 60)`, changed by admins | `last_agent_message_at`: the last public message of the agent who has it now; NULL from a re-queue until the next agent writes (R19) | the tick | `silence` |
-| Visitor gone | `VISITOR_GONE_GRACE_MS` 600,000 | the visitor's lease | the tick (ADR 0011) | `visitor_left` |
+| Visitor gone | `VISITOR_GONE_GRACE_MS` 600,000 | the visitor's lease; only once an agent has accepted (R15) | the tick (ADR 0011) | `visitor_left` |
 | Agent gone | `AGENT_GONE_GRACE_MS` 120,000 | the agent's lease | the tick (ADR 0011) | re-queue |
 | After the end | `POST_END_WINDOW_MS` 900,000 | `ended_at` | the rating and copy use cases | refusal |
 | Queue position | 15 s | | the widget reads `GET /widget/conversations/{id}` | `queue_position` |
@@ -314,20 +330,24 @@ offer, set `ended_at = now()`, `end_reason`, `ended_by_id`, `waiting_since = NUL
 
 ### 11. Scope, and the reads the inbox needs
 
-`conversationInScope(agent, conversation, hasOpenOffer)` is one pure function in
+`conversationInScope(agent, conversation)` is one pure function in
 `packages/domain/src/permissions/`, used by every REST read, every `chat:watch` and every poke
 decision. Role and scope come from the database at each check (ADR 0009 section 2).
 
 | The agent's scope (IAM-06, `user.ticket_scope`) | In scope |
 | --- | --- |
 | Admins, owners, and agents with "all" | every conversation of the workspace |
-| "My groups" | `group_id` is one of my groups or NULL; or `agent_id` is me; or I have an open offer for it |
-| "Assigned to me" | `agent_id` is me; or I have an open offer for it (question 10) |
+| "My groups" | `group_id` is one of my groups or NULL; or `agent_id` is me |
+| "Assigned to me" | `agent_id` is me (question 10) |
 
 - **R22.** A conversation outside scope answers exactly like one that does not exist: 404 on
   REST, `not_found` on a watch (as IAM-06 for tickets).
-- **R23.** An open offer puts the conversation in the offered agent's scope until the offer
-  closes, so the offer bar can show the visitor's name or number and the first message.
+- **R23 (an offer shows the offer card and nothing else).** An open offer does not put the
+  conversation in the offered agent's scope. What they need to decide comes from
+  `GET /conversation_offers` alone: the visitor's name or number, the group, the wait and the
+  first 120 characters of the first message. Messages, notes, events and the customer panel
+  open at the accept, through `agent_id`. An agent who declines, or who is named in a transfer
+  from outside the group, has read one preview and no more.
 
 **`GET /inbox/chats`** returns, in one answer: `now`; `conversations`, every open conversation
 in the caller's scope, at most `INBOX_OPEN_CHATS_MAX = 500`; `counts` (`open`, `waiting`,
@@ -337,10 +357,15 @@ null, `started_at`, `last_message` (`preview`: the first 120 characters of the l
 message; `at`), `oldest_unanswered_at`, `last_activity_at`, `unread_count` (ADR 0014 R29) and
 `visitor_connected` (from the leases; null when Valkey cannot be read).
 
+**`last_activity_at`** is the `created_at` of the conversation's newest public message: the
+same value as `last_message.at`, under its own key because it is the sort key and may later
+count more. A conversation always has one, because starting it writes message 1. A note, an
+event (accept, transfer, link, ticket made), a read, typing and a page change do not move it.
+
 - **R24 (both inbox orders).** The server does not order the open chats against tickets.
   *Grouped:* the client sorts the rows as the design specification's section 13 says. *Mixed by
-  latest activity:* the client merges them with the ticket list by `last_activity_at` against
-  the ticket's `updated_at`; that needs the ticket list read in `updated_at` order, so a view
+  latest activity:* the client merges them with the ticket list by `last_activity_at` (defined above), newest first, then
+  `id`, against the ticket's `updated_at`; that needs the ticket list read in `updated_at` order, so a view
   with another sort shows the grouped order. Either answer to Mohsin's question changes no
   contract.
 - **`GET /conversation_offers`**: my open offers: `id`, `conversation_id`, `number`,
@@ -386,8 +411,11 @@ message; `at`), `oldest_unanswered_at`, `last_activity_at`, `unread_count` (ADR 
 | `t:<tenant>:inbox:group:none` | agents with "my groups" | its `group_id` is NULL |
 | `t:<tenant>:agent:<user_id>` | that user (exists already) | they are `agent_id` or `previous_agent_id`, or an offer of theirs opened or closed |
 
-- **R25.** `inbox:changed` carries no ID and no data. The client reads `GET /inbox/chats` (and
-  `GET /conversation_offers`) at most once a second and draws only what the read returned.
+- **R25.** `inbox:changed` carries no ID and no data. The client then reads `GET /inbox/chats`
+  (and `GET /conversation_offers`) and draws only what the read returned. It reads at once on
+  the first poke after a quiet second and, if more pokes arrive inside that second, once more
+  when the second ends (`INBOX_READ_MIN_INTERVAL_MS = 1000`): at most two reads for any burst,
+  and no poke waits longer than one second for its read.
 - **R26.** Inbox rooms are joined at connect from the agent's scope and groups as read then,
   and corrected at every re-validation (60 seconds, ADR 0009 section 7). `t:<tenant>:agents`
   carries presence only; ADR 0012's `queue:changed` no longer exists.
@@ -452,8 +480,11 @@ within 60 seconds. A colleague joins with `chat:watch` (ADR 0009 amendment).
   Proposed replacement text is in the PR description.
 - **Conflict 1.** The brief and WS-09 give five end reasons. CHT-04b "Visitor leaves while
   queued" says the conversation records "visitor left before answer", which is not one of
-  them. Here it is `visitor_ended` or `visitor_left` with `answered: false` (R15), so either
-  wording can be shown; the PRD needs one line.
+  them. Here it can only be `visitor_ended` with `answered: false`: the visitor pressed leave while
+  waiting. A tab closed while waiting is `missed` after 5 minutes (R15), because nothing ends a
+  first wait on a lost connection. If "visitor left before answer" must also cover a closed
+  tab, that needs a new, shorter timer for a waiting visitor's lost connection; it is not
+  designed here. The PRD needs one line either way.
 - **Conflict 2.** PRD section 19 counts "missed" as ended with reason "missed". A visitor who
   gives up while waiting is then not "missed". R15 lets RPT-01 count either way; the PRD must
   say which.
@@ -477,30 +508,34 @@ within 60 seconds. A colleague joins with `chat:watch` (ADR 0009 amendment).
   ADR 0011 section 8 plans for presence and routing together.
 - Cost: no new container, no new dependency, one more table than ADR 0012 had (none: it renames
   `chat_offer`), one new tick rule.
-- **G4:** nothing blocks the move. Hosts must run NTP (ADR 0011): every deadline compares a
-  database time with the worker's clock.
+- **G4:** nothing blocks the move. Hosts must run NTP (ADR 0011): a deadline compares a time
+  written with one host's clock with another host's clock. No rule reads the database clock
+  (ADR 0014 T1).
 
 ## How it is tested (fitness checks)
 
-Fake clock for every timer; no real wait. Two API processes and the worker unless marked.
+Time is controlled as ADR 0014 section 18 says (T1, T2): a `FakeClock`, never a wait, never a
+backdated column. Two API instances and the worker's jobs unless marked.
 
 | Check | Story | Fails when |
 | --- | --- | --- |
-| **Cross-workspace, first to write** (`conversation-routing-leak.realtime.test.ts`, the two-tenant helper). B's agent, Online with free slots, is never offered A's conversation and receives no `chat:offer`, `inbox:changed` or `chat:*` event for it; accept, decline, end and transfer naming A's offer or conversation are 404 with nothing changed; `GET /inbox/chats` and `GET /conversation_offers` as B return none of A's rows; a transfer from A to B's group or agent is 404. `conversation_offer` has its row in `tenant-isolation.integration.test.ts` (SELECT, INSERT with A's `tenant_id`, UPDATE, DELETE as B) | CHT-04a | failure 3 |
-| **Scope on the wire** (WS-09). Sam, "my groups", not in Escalations, connected: a chat starts, is accepted, transferred inside Escalations and ends there; Sam's socket records **no event at all**, and his `GET /inbox/chats` never lists it. Then he is added to Escalations: within one re-validation (fake clock, 60 s) a poke reaches him (R22, R25, R26) | WS-09 | failure 8 |
-| `conversationInScope` unit table: every scope against group match, no group, mine, an open offer, a closed offer (R23) | WS-09 (unit) | a scope case is wrong |
+| **Cross-workspace, first to write** (`conversation-routing-leak.realtime.test.ts`, the two-tenant helper). A's agent is offered A's conversation (the positive control). B's agent, Online with free slots, is never offered it and receives no `chat:offer`, `inbox:changed` or `chat:*` event for it; accept, decline, end and transfer naming A's offer or conversation are 404 with nothing changed; `GET /inbox/chats` and `GET /conversation_offers` as B return none of A's rows; a transfer from A to B's group or agent is 404. `conversation_offer` has its row in `tenant-isolation.integration.test.ts` (SELECT, INSERT with A's `tenant_id`, UPDATE, DELETE as B) | CHT-04a | failure 3 |
+| **Scope on the wire** (WS-09). Sam, "my groups", not in Escalations, connected: a chat starts, is accepted, transferred inside Escalations and ends there; Sam's socket records **no event other than `presence:state`** (ADR 0011 D4), and his `GET /inbox/chats` never lists it. Then he is added to Escalations: within one re-validation (fake clock, 60 s) a poke reaches him (R22, R25, R26) | WS-09 | failure 8 |
+| `conversationInScope` unit table: every scope against group match, no group and mine. An agent with "assigned to me" who holds an open offer: `GET /conversation_offers` returns the card; `GET /conversations/{id}`, its messages, its panel and `chat:watch` are 404 or `not_found`, before the accept and after a decline; after the accept all four succeed (R22, R23) | WS-09 (unit), CHT-04a (the offer) | a scope case is wrong, or an offer opens the whole conversation |
 | 20 conversations and 5 agents with capacity 3, accepts and declines in parallel: no agent ever exceeds capacity, no conversation has two agents or two open offers, no `40P01` (R1, R3) | CHT-04a | failures 1 and 4 |
 | Two accepts in the same instant: one 200, one 409 `taken` (R10) | CHT-04a | failure 1 |
 | Offer time-out with every BullMQ job deleted: at 30 s plus one tick the offer is `timed_out` and the next agent has one (R12) | CHT-04a | failure 2 |
 | An agent with no socket at offer time connects: `GET /conversation_offers` returns the offer; a `chat:offer` replayed after it closed draws nothing (unit on the client reducer) | CHT-04a | failure 5 |
 | **Silence** (fake clock, limit 5 min). Agent's message last: ends at 5 min, reason `silence`, slot freed. Visitor's message last for 30 min: no end. Agent writes twice: clock runs from the second. **After a transfer:** Aisha writes at 0:00 and the visitor stays silent; she transfers at 4:00 and Tom accepts at 4:30: `last_agent_message_at` is NULL, the tick at 5:00 ends nothing, and nothing ends at 30:00 while Tom has written nothing; Tom writes at 31:00: the chat ends at 36:00 and not at 35:59. The same after `agent_gone`, and when the same agent accepts it again. A note, a read and a typing signal by Tom do not start the clock. While it waits after the transfer: no `silence` end. API "down" 20 min (no live instance), then up: no end until 5 min after `serving_since`. Limit changed to 1: applies at the next tick. Setting 0 or 61 is refused (R19, R21) | CHT-07 | failure 6: a chat ends on an agent's silence, on the previous agent's clock, or on our outage |
 | **Reminder** (unit, fake timers, client reducer): alert at 120 s from `oldest_unanswered_at` using the server offset; gone when a read returns NULL; never for a colleague's chat; the conversation is unchanged (R20) | CHT-07 | the reminder ends or changes a chat, or uses the browser's clock |
-| Each end reason once, with `answered` true and false where possible: the row passes the CHECK, `conversation.ended` carries the pair, a second end changes nothing (R15, R16); the visitor's leave with another conversation's JWT is 404; an agent ending a colleague's chat is 403 | CHT-07, CHT-04b for `missed` | failure 7 |
+| Each of the seven pairs R15 allows, once: the row passes the CHECK, `conversation.ended` carries the pair, a second end changes nothing (R15, R16); the visitor's leave with another conversation's JWT is 404; an agent ending a colleague's chat is 403. The pair R15 rules out for the tick: a visitor who loses the connection at the start of a first wait ends as `missed` at 5 minutes, and still as `missed` when the tick first runs 20 minutes later (the worker was down) | CHT-07, CHT-04b for `missed` | failure 7 |
 | Missed: 5 min waiting ends as `missed`; the offline message submitted with that JWT makes a `chat_offline` ticket linked with `origin = 'offline_message'`; submitted for workspace B's conversation: nothing linked (R17) | CHT-04b | the link crosses or is missing |
 | Transfer: to a group with a candidate, the note is stored as a note and appears in no socket payload; with nobody, 422 and the row is byte-for-byte unchanged; the sender's next `chat:send` is `forbidden` (R14) | CHT-07 | a transfer loses or leaks |
 | Agent gone 2 min (leases, fake clock): re-queued, reason `agent_gone`; reconnect at 90 s: nothing happens | CHT-10 | the grace is wrong |
 | `GET /inbox/chats` with 3 waiting, 2 mine, 4 colleagues': counts match, every field of section 11 is present, `unread_count` is mine; with 501 in scope: 500 rows, `has_more`, `counts.open = 501`. A contract test: no key of the answer depends on a ticket (R24) | WS-09 | the read is partial or order-bound |
-| A source scan: the columns in section 15 are written only in `packages/services/src/chat/`; `assignConversation` has one caller (R2, R8) | CHT-04a | a second writer appears |
+| The `single-writer` lint rule (ADR 0014 E1): `conversation_offer` and the columns named in section 15 are written only under `packages/services/src/chat/`; `last_agent_message_at` only by the message write and `requeueConversation`; `assignConversation` is called only by the accept step (R2, R8, R19) | CHT-04a | a second writer appears |
+| **Rooms after an accept and a transfer.** Aisha, with two tabs, accepts: both sockets are in the staff room and both receive the visitor's next `chat:message`. She transfers and Tom accepts: Tom's sockets receive the next message; Aisha's receive nothing more for that conversation, until she sends `chat:watch`, after which she reads and her `chat:send` is `forbidden`. With the join job dropped in the test, `joinAssignedConversationRooms` at the next re-validation (fake clock, 60 s) puts Tom in the room (section 12) | CHT-04a (accept), CHT-07 (transfer) | the new agent misses messages, or the previous agent keeps receiving them |
+| **The read throttle** (unit, the agent client with the fake clock). 10 `inbox:changed` inside one second: 2 reads, one at once and one at the end of the second; one poke after a quiet second: 1 read at once; a poke during a read in flight causes one more read after it (R25) | WS-09 | a burst floods the API, or a poke is never read |
 
 **Verified and inferred.** Read: ADR 0011 section 5 (the guards and `serving_since`), ADR 0012
 (every rule restated). Inferred, not run: the stream estimate; that 500 rows with a lateral
@@ -517,6 +552,7 @@ of `user.ticket_scope`: the migration has the column as free text; IAM-06 names 
 | End, transfer, the silence rule, the reminder | CHT-07 |
 | Agent gone | CHT-10 |
 | `GET /inbox/chats`, `conversationInScope`, the tab counts | WS-09 |
+| Re-validate at once when an agent's groups, role or `ticket_scope` change, so a watched room is left without waiting 60 seconds (security finding low 7 of fix round 1; ADR 0009 C6 stands until then) | WS-09 (a new scenario; orchestrator files it) |
 | PRD lines: "visitor left before answer", what "missed" counts, "Assigned to me" for chats, CHT-04b's ending | orchestrator (PRD PR) |
 | Whether reports show declines and missed offers per agent (ARCH-02b's B9, security finding L7) | RPT-01; Mohsin decides there |
 
@@ -557,8 +593,8 @@ of `user.ticket_scope`: the migration has the column as free text; IAM-06 names 
    stays fair and capacity is always respected. (B) Yes, when they have a free slot: faster on
    a quiet day, but agents can pick the easy chats. **Recommended: A for the MVP.** The design
    allows B later without a rewrite (one operation and its test).
-10. **An agent limited to "assigned to me" sees only chats they have or are being offered,**
-    not the waiting list. The other choice is to show them their groups' waiting chats too.
+10. **An agent limited to "assigned to me" sees only chats they have,** plus the offer card
+    (name, queue, first line) of a chat being offered to them, not the waiting list. The other choice is to show them their groups' waiting chats too.
     **Recommended: as stated,** because it matches what that setting means for tickets.
 11. **Inbox order: chats grouped above tickets, or mixed by latest activity?** Both work on
     this design. Mixed needs the ticket list in "last updated" order, so a list sorted another

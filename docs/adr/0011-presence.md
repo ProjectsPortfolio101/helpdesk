@@ -34,7 +34,7 @@ differ, ADR 0014 to 0016 and this amendment win.
   | Agent, status `online` | last activity 15 minutes ago or more | `setAgentPresence(away, idle)` | `AGENT_IDLE_AFTER_MS = 900_000` |
   | Agent, status not `offline` | not connected for 10 minutes | `setAgentPresence(offline, gone)` | `AGENT_OFFLINE_AFTER_MS = 600_000` |
   | Agent with open conversations | not connected for 2 minutes | each goes back to the queue: `requeueConversation`, reason `agent_gone` (ADR 0015 section 8) | `AGENT_GONE_GRACE_MS = 120_000` |
-  | Visitor of an open conversation | not connected for 10 minutes | `endConversation`, reason `visitor_left` (ADR 0015 section 9) | `VISITOR_GONE_GRACE_MS = 600_000` |
+  | Visitor of an open conversation that an agent has accepted at least once (`first_accepted_at IS NOT NULL`; ADR 0015 R15) | not connected for 10 minutes | `endConversation`, reason `visitor_left` (ADR 0015 section 9) | `VISITOR_GONE_GRACE_MS = 600_000` |
   | **New:** an open conversation an agent has | the agent who has it now has written, the visitor has not written since, and that silence passed the workspace's limit (ADR 0015 R19) | `endConversation`, reason `silence` | `tenant_settings.chat_silence_limit_minutes` |
 
   The silence rule reads Postgres only, but it runs behind the same guards: with Valkey
@@ -60,6 +60,9 @@ differ, ADR 0014 to 0016 and this amendment win.
   bootstrap answer.
 - **D6.** Nothing about presence is sent to `/visitor`, as before. A colleague who is watching
   a chat is not shown to anyone: there is no "viewers" list for conversations in the MVP.
+
+Time in these rows is controlled as ADR 0014 section 18 says (T1, T2): the tick is called as a
+function with a `FakeClock`, and leases are written by the test with scores from that clock.
 
 | Check | Story | Fails when |
 | --- | --- | --- |

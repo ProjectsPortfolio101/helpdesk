@@ -23,7 +23,7 @@ stateDiagram-v2
   WithAgent --> Ended: visitor not connected for 10 min (visitor_left)
   Waiting --> Ended: waiting 5 min, nobody accepted (missed)
   Waiting --> Ended: the visitor ends it (visitor_ended)
-  Waiting --> Ended: visitor not connected for 10 min (visitor_left)
+  Waiting --> Ended: waiting again after a re-queue, visitor not connected for 10 min (visitor_left)
   Ended --> [*]
 
   note right of Waiting
@@ -58,7 +58,7 @@ stateDiagram-v2
 | Missed | 5 min (`QUEUE_WAIT_MAX_MS`) | `waiting_since` | the pass | ends, `missed`; the widget shows the leave-a-message form |
 | Agent reminder | 2 min (`AGENT_REMINDER_MS`) | `oldest_unanswered_at` | the agent app, with the server's clock offset | "<name> is waiting for your reply"; nothing is stored |
 | Silence | 1 to 60 min, default 5 (`tenant_settings.chat_silence_limit_minutes`) | `greatest(last_agent_message_at, serving_since)`, only while the agent's message is the last. `last_agent_message_at` is the last public message of the agent who has the chat now: a transfer or re-queue sets it to NULL and an accept leaves it NULL (ADR 0015 R19) | the tick | ends, `silence` |
-| Visitor gone | 10 min (`VISITOR_GONE_GRACE_MS`) | the visitor's lease in Valkey | the tick | ends, `visitor_left` |
+| Visitor gone | 10 min (`VISITOR_GONE_GRACE_MS`) | the visitor's lease in Valkey; only once an agent has accepted the chat, so a first wait ends as `missed` or `visitor_ended` and never this way (ADR 0015 R15) | the tick | ends, `visitor_left` |
 | Agent gone | 2 min (`AGENT_GONE_GRACE_MS`) | the agent's lease | the tick | back to the queue, `agent_gone` |
 | After the end | 15 min (`POST_END_WINDOW_MS`) | `ended_at` | the rating and copy use cases | later requests are refused |
 
@@ -68,7 +68,8 @@ stateDiagram-v2
   visitor has then been silent for the whole limit.
 - Every tick rule waits behind ADR 0011's guards: with Valkey unreadable or no API process
   serving it does nothing, and after an outage every clock starts again from `serving_since`.
-- A deadline can fire up to 10 seconds late (one tick). Tests use a fake clock, never a wait.
+- A deadline can fire up to 10 seconds late (one tick). Tests set a fake clock and never wait or backdate a
+  column (ADR 0014 section 18).
 - Away or Offline moves nothing: the agent keeps their chats and gets no new offers.
 
 ## An offer (`conversation_offer.outcome`)
@@ -87,8 +88,9 @@ stateDiagram-v2
 ```
 
 - `open` is `outcome IS NULL`. A conversation has at most one open offer (a partial unique
-  index), and only while it is waiting. An open offer holds one of the agent's slots and puts
-  the conversation in that agent's scope (ADR 0015 R23).
+  index), and only while it is waiting. An open offer holds one of the agent's slots. It shows
+  that agent the offer card only; the conversation enters their scope at the accept (ADR 0015
+  R23).
 - Every arrow out of `open` raises `conversation.offer_closed`; every arrow except `accepted`
   then calls `offerNext` again if the conversation is still waiting.
 - An agent may hold several open offers at once, up to their free slots.

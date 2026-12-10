@@ -132,6 +132,7 @@ erDiagram
     text body "plain text, up to 10,000; personal data"
   }
   conversation_ticket {
+    integer conversation_number "copied at insert, so a ticket read needs no conversation row"
     uuid conversation_id PK
     uuid ticket_id PK
     text origin

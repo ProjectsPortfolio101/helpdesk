@@ -83,6 +83,9 @@ differ, ADR 0014 to 0016 and this amendment win.
   recommendation (ADR 0014 question 10). If it is on, a restored room list is checked with C3
   and the inbox rooms are rebuilt, never restored.
 
+"Fake clock" in these rows is ADR 0014 section 18 (T1, T2): the re-validation function is called
+with a `FakeClock`; no test waits 60 seconds.
+
 | Check | Story | Fails when |
 | --- | --- | --- |
 | **Cross-workspace watch** (the two-tenant helper, `conversation-watch.realtime.test.ts`). B's agent sends `chat:watch` with A's `conversation_id`: `not_found`, one audit row in B's log, none in A's, and the socket receives nothing when A's visitor then writes. A's agent watching the same conversation receives the message (the positive control) | CHT-05a | a join crosses workspaces |
