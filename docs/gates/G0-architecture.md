@@ -134,7 +134,10 @@ Fable design review (commit 748df8a).
 ### ARCH-02a: API contract (ADR 0008, PR #166)
 
 **Accepted (Mohsin, 10 Dec 2026, group A):** questions 1, 2, 3, 5 to 10, 12 to 20, 23, 25, 26, and the
-first two operations of 18. Still open (group B): 27. Question 24 answered 10 Dec 2026: **A,** search results grouped by type on screen
+first two operations of 18. Group B complete. Question 27 answered 10 Dec 2026: **A,** owner transfer and workspace deletion are
+self-service features in V1; until then support follows written runbooks: owner transfer verifies both
+people's identity, writes an audit row and notifies both; workspace deletion covers export, deletion and
+backup expiry, and must exist before the first paying tenant (G4 gate item). Question 24 answered 10 Dec 2026: **A,** search results grouped by type on screen
 (TKT-08; PRD PR #181, merged); the contract serves both. Question 22 answered 10 Dec 2026: **A,** Postmark inbound with a 256-bit or
 longer random Basic password from a secrets manager compared in constant time, Postmark's IP allowlist
 in production from day one, a replay check on the message ID, and reply threading that does not trust
