@@ -172,7 +172,7 @@ one `withTenant`, in this order:
   retry carried. The first write wins. Same ID, another sender: `conflict`, nothing stored (a
   visitor cannot make an agent's message vanish by reusing an ID it saw). "Same sender" is the
   same user for staff; for a visitor it is any message of this chat whose history step has the
-  source `end_user`, so a retry still matches after an agent merged the requester (run 4).
+  source `end_user`, so a retry still matches after an agent merged the requester (ADR 0013).
 - REST keeps ADR 0008's statuses: 201 for a new message, 200 for a repeat.
 
 ### 4. The acknowledgement
@@ -375,7 +375,7 @@ record, so a socket and a REST read can never disagree.
 - The visitor mapper (`toChatMessage`) throws on a comment that is not public. `sender` comes
   from the `source` of the history step that added the comment (`end_user`: `visitor`; `agent`:
   `agent`; anything else: `system`), never from comparing the author with today's requester,
-  which a merge changes (run 4).
+  which a merge changes (ADR 0013).
 - A payload a client sends is checked by a Zod validator in
   `packages/realtime/src/server/validators/`, typed against the protocol type. `protocol/` holds
   types and constants only, so the widget never loads Zod (`repo-structure.md`).

@@ -145,7 +145,7 @@ It holds identity only:
 - **No secrets and no personal data.** Socket.IO stores `socket.data` in Valkey for 2 minutes
   after a drop. Never the cookie, a token, a name, an email address or an IP address.
 - **The visitor's user ID is not in the context.** A use case reads `ticket.requester_id` from
-  the chat's ticket, so a merge by an agent (the unverified-requester ADR) applies at once.
+  the chat's ticket, so a merge by an agent (ADR 0013) applies at once.
 - A handler takes the workspace, the user and the chat from `socket.data`, never from a payload.
 
 ### 3. Staff handshake (`/staff`)

@@ -5,7 +5,7 @@
 - Story: ARCH-02b (#114), run 3 of 4. Builds on ADR 0002 (tenancy), ADR 0006 (outbox), ADR 0009
   (namespaces, rooms, the 60-second re-validation timer) and ADR 0010 (the outbox split, the two
   publishers, the stream budget). ADR 0012 (chat routing) is its twin: it uses "available" as
-  defined here. The last ADR of this story covers the unverified requester.
+  defined here. ADR 0013, the last of this story, covers the unverified requester.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-04a, WS-05 and CHT-10.
 
 ## Context

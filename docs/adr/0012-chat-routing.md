@@ -5,8 +5,8 @@
 - Story: ARCH-02b (#114), run 3 of 4. Builds on ADR 0006 (event log, outbox, lock order),
   ADR 0008 sections 10 and 11 (event payloads), ADR 0009 (rooms), ADR 0010 (the outbox split,
   the publishers, "a lifecycle event never sets state on the client") and ADR 0011 (presence:
-  "available", the tick, the two graces). The last ADR of this story covers the unverified
-  requester.
+  "available", the tick, the two graces). ADR 0013, the last of this story, covers the
+  unverified requester.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-04, CHT-07 and CHT-10.
 
 ## Context
