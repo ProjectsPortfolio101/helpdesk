@@ -10,6 +10,7 @@ import { END_USER_CAPABILITIES } from '../schemas/capabilities.ts';
 import type { OperationDefinition, SuccessStatus } from '../schemas/operation.ts';
 import { operations } from '../schemas/operations.ts';
 import { contractRegistry } from '../schemas/registry.ts';
+import { looseObjectPaths } from './loose-problem-schema.ts';
 
 type Json = Record<string, unknown>;
 
@@ -213,6 +214,22 @@ function assertContractShape(): void {
         `${route} (${operation.operationId}): a ${EVENT_STREAM_MEDIA_TYPE} response must be the ` +
           'only success response, with status 200 and a named event schema (ADR 0008 section 12).',
       );
+    }
+
+    // A declared problem schema is the filter on an error body (section 15 rule 19): it must not
+    // accept unknown keys anywhere, or the error handler would send whatever the error carried.
+    for (const [status, schema] of Object.entries(operation.problemSchemas ?? {})) {
+      const name = contractRegistry.get(schema)?.id ?? 'schema';
+      const loose = looseObjectPaths(schema, name);
+      if (loose.length > 0) {
+        throw new Error(
+          `${route} (${operation.operationId}): the problem schema for status ${status} accepts ` +
+            `unknown keys at ${loose.join(', ')}. The error handler sends what this schema ` +
+            'parses, so an unknown key would reach the client. Build it from z.object or ' +
+            'z.strictObject, never z.looseObject, .passthrough() or .catchall(), also inside an ' +
+            'intersection (ADR 0008 section 15 rule 19).',
+        );
+      }
     }
 
     const placeholders = [...operation.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);

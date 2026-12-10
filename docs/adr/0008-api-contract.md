@@ -546,6 +546,21 @@ review kept or changed; every later story follows them.
     An extension therefore reaches a client only when its operation declares a schema for that
     status, built from `z.object` (which drops unknown keys), never `z.looseObject`. Failure
     prevented: a 412 built from a database row sending every column.
+    - **The generator enforces it (security review N5).** An operation whose
+      `problemSchemas[status]` holds an object that accepts unknown keys fails the build, with
+      a message naming the route, the `operationId`, the status and where the object sits
+      (`looseObjectPaths` in `src/generate/loose-problem-schema.ts`).
+    - **Refused at any depth, an intersection included.** Zod merges the output of both sides
+      of an intersection, so `z.intersection(Problem, z.looseObject({...}))` sends unknown keys
+      exactly like a loose root. Refused: `z.looseObject`, `.passthrough()` and `.catchall()`
+      at the root, on either side of an intersection, in a union option, an object field or an
+      array element, and behind optional, nullable or lazy.
+    - **Still builds:** `z.object`, `z.strictObject`, and `StaleTicketProblem` (`Problem`
+      intersected with a plain `z.object`). Not judged: `z.record`, `z.unknown` and `z.any`,
+      which are written on purpose and visible in review.
+    - Options: (a) keep the comment: nothing fails when someone forgets; (b) refuse only a
+      loose root: the intersection form, which is how every extension is declared, slips
+      through; (c) refuse at any depth (chosen). Cheap to change: one function.
 20. **The drift check renders in memory and compares; only the CLI writes.**
     `renderContract()` in `src/generate/render-contract.ts` returns the final text of
     `openapi.json` and the client: built, linted, and formatted with the Prettier config of the
@@ -588,6 +603,8 @@ review kept or changed; every later story follows them.
 | Error bodies are filtered | `src/fastify/register-contract.integration.test.ts` | a 412 sends a key `StaleTicketProblem` does not name; an undeclared extension is sent; a body that breaks its schema is not the generic 500 |
 | Customers change only their own profile | `src/schemas/user-self-service.test.ts` | `PATCH /users/me` accepts a staff field, `PATCH /users/{id}` is open to `all`, or customers hold `user.create_end_user` |
 | Only `agent` and `admin` can be given as a role | `src/schemas/user-field-hardening.test.ts` | `updateAgentSettings` accepts `role` `owner` or `end_user`, or the generated enum is not exactly `agent`, `admin` |
+| A declared problem schema never accepts unknown keys | `src/generate/problem-schema-refusal.test.ts`; the generator throws | `problemSchemas[status]` is, or holds at any depth, a `z.looseObject`, `.passthrough()` or `.catchall()` object |
+| The requester email has a maximum | `src/schemas/ticket-requester-email.test.ts` | `CreateTicketRequest.requester.email` accepts 255 characters (N2). Section 9's "every string a `max`" has no general check yet: each field is tested where it was found |
 | Same schemas validate | `src/fastify/contract-validation.integration.test.ts` | a bad body is not a 400 problem naming the field |
 | Conventions and public list | `src/rules/lint-spec.test.ts` over fixtures and the committed document | any rule in section 8 is broken |
 | Client compiles | `src/generate/client.test.ts` (`tsc`, TypeScript 7, strict) | the client has a type error |
@@ -633,9 +650,10 @@ to that story's acceptance criteria.
 | L8 | RUL-07, PRV-02a | decide in ADR 0007 how erasure reaches trigger audit rows that hold rule text |
 | L9 | IAM-01, IAM-07, TEN-05, AI-01, PRV-03, RPT-02, RUL-07, the ownership-transfer story | add the missing audit actions (password change and reset, invite, deactivation, ownership transfer, settings, exports, automations, macros) |
 | N1 | this PR (backend-dev) | `PATCH /users/me`: `name` refuses control characters, `timezone` is an IANA zone, `locale` is a BCP 47 tag (`src/schemas/user-field-hardening.test.ts`) |
-| N1 | IAM-07, CHT-02 | the same name rule (no control characters) on the other name fields: `CreateUserRequest.name` and `UpdateUserRequest.name` (IAM-07); `StartChatRequest.name` (CHT-02). Reuse the one schema `PATCH /users/me` uses, never a second regex |
+| N1 | IAM-07, CHT-02, TKT-01b | the same name rule (no control characters) on the other name fields: `CreateUserRequest.name` and `UpdateUserRequest.name` (IAM-07); `StartChatRequest.name` (CHT-02); `CreateTicketRequest.requester.name` (TKT-01b). Reuse the one schema `PATCH /users/me` uses, never a second regex |
 | N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
 | N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
+| N5 | test-engineer, this PR or ARCH-02b | add cases to `src/generate/problem-schema-refusal.test.ts` for the decision in rule 19: a loose object on one side of an intersection, `.passthrough()` and `.catchall()` are refused; `StaleTicketProblem` builds (today proved only by the drift test) |
 | no-store | IAM-05 | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
 
 ## Revisit when

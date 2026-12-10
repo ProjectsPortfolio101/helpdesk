@@ -139,7 +139,9 @@ function declaredProblemSchema(
  * What it sends is always the output of a schema parse (the three cases at the top of this file),
  * never the object the error carried: a Zod object drops the keys it does not name, at every
  * depth. A declared problem schema must therefore be built from stripping `z.object`s (as
- * `Problem` and `Ticket` are), never from `z.looseObject`.
+ * `Problem` and `Ticket` are), never from `z.looseObject`. The generator enforces it: a loose
+ * object anywhere in a declared problem schema fails the build (`looseObjectPaths`, security
+ * review N5).
  */
 export function problemErrorHandler(
   error: FastifyError,

@@ -102,7 +102,12 @@ export interface OperationDefinition {
   readonly responses: { readonly [S in SuccessStatus]?: SuccessResponse };
   /** Error statuses beyond the standard set. */
   readonly errors?: readonly ExtraErrorStatus[];
-  /** A named schema extending Problem for one error status (for example 412 with the ticket). */
+  /**
+   * A named schema extending Problem for one error status (for example 412 with the ticket). The
+   * error handler sends only what it parses, so no object in it may accept unknown keys: the
+   * generator refuses `z.looseObject`, `.passthrough()` and `.catchall()` at any depth, also
+   * inside an intersection (ADR 0008 section 15 rule 19).
+   */
   readonly problemSchemas?: { readonly [S in ExtraErrorStatus]?: z.ZodType };
 }
 

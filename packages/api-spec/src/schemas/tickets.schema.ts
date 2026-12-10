@@ -194,7 +194,10 @@ export const CreateTicketRequest = named(
       subject: z.string().trim().min(1).max(250),
       requester_id: Uuid.optional().describe('An existing user; or send requester instead'),
       requester: z
-        .strictObject({ email: z.email(), name: z.string().trim().min(1).max(200).optional() })
+        .strictObject({
+          email: z.email().max(254),
+          name: z.string().trim().min(1).max(200).optional(),
+        })
         .optional()
         .describe(
           'Finds or creates the customer by email (TKT-01b; refused in closed access mode)',
