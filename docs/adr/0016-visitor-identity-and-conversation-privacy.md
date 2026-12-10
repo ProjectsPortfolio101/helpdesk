@@ -1,0 +1,394 @@
+# ADR 0016: A chat visitor is not a customer record; a conversation points at a customer only on a verified identity or an agent's confirmation, and one function each deletes, erases and exports a conversation's data
+
+- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5:
+  personal data, email, privacy code).
+- Story: ARCH-05 (#212). Builds on ADR 0002 (`user`, `UNIQUE (tenant_id, email)`), ADR 0004
+  (files), ADR 0007 (audit), ADR 0008 section 14 and ADR 0009 section 9 (visitor credentials),
+  ADR 0014 (the conversation record) and ADR 0015 (ending, scope).
+- **Supersedes ADR 0013 in full.** There is no unverified `user` row and no merge. None of
+  ADR 0013's columns was built (checked: no migration or schema file on `origin/main` names
+  `unverified_visitor`, `unverified_email` or `merged_into_id`), so nothing is removed.
+- Longer than one page on purpose: it is the brief for CHT-02a, CHT-02b, CHT-13, IAM-08 (the
+  chat side), PRV-06 and the conversation parts of PRV-01 and PRV-02a.
+
+## Context
+
+ADR 0013 made every anonymous visitor a `user` row, because a chat was a ticket and a ticket
+needs a requester. Mohsin's decisions 2a to 2c and 8a to 8d (10 Dec 2026) replace that: the
+visitor is a browser with an optional name and email; a typed email produces a *suggested
+match* that an agent confirms; only a verified identity links at once. Nine failures to prevent:
+
+1. **Takeover.** A stranger types a customer's address and the chat becomes that customer's,
+   or the widget shows them anything of that customer's.
+2. **An oracle.** The answer, its timing or the widget tells a stranger whether an address is a
+   customer.
+3. **A wrong link** puts a stranger's chat in a customer's data export, and nobody can undo it.
+4. **A link that spreads:** linking one chat silently links the browser's earlier chats.
+5. **History in the widget:** a visitor sees an earlier conversation (decision 8b).
+6. **The emailed copy as a weapon:** copies sent to an address its owner never gave, in bulk,
+   or holding internal notes.
+7. **Data that outlives its rule:** a conversation, a transcript copy or a shared file is kept
+   past retention, or erasure misses one of them.
+8. **A browser identifier nobody agreed to:** the widget stores more than PRV-05 allows.
+9. **A match, a link, a copy or a deletion that crosses workspaces.**
+
+**Findings that shaped the decision.** F1: PRD CHT-02b's scenario confirms the match *during*
+the chat, and CHT-11 turns a chat into a ticket while it continues, which needs a customer; the
+security review of ADR 0013 (finding M4) had refused a merge during a live chat. F2: the
+visitor token is a signed value the widget cannot read (ADR 0009 section 9), and PRV-05 allows
+the widget to store "only the visitor token". F3: PRV-01 and PRV-02a now name conversations,
+transcript notes and shared files.
+
+**Forecast.** Prevents the nine failures above. Cost to change later: "a visitor is not a
+`user` row" and "a typed address is never matched on a visitor's request" are **one-way doors**
+once real people chat (G4), because chats wrongly attached to customers cannot be told apart
+afterwards; "a link is a pointer and rewrites nothing" is expensive to reverse; who may link,
+when, the copy limits, the retention numbers and how long a browser is remembered are cheap.
+
+## Options
+
+**Who a visitor is**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. No `user` row. Name, email and browser ID on the conversation; `customer_id` points at a customer once linked (chosen) | Nothing to squat, merge or orphan. `user` and every reader of it are untouched. | A customer exists only once an agent links or creates one. |
+| B. ADR 0013: an unverified `user` row, merged later | Was designed for "a chat is a ticket". | Four columns, five constraints and a merge for a row nothing needs any more. |
+| C. Match the typed address | No agent step. | Failure 1. |
+
+**Remembering a browser** (for "2 earlier chats from this browser")
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. A `vid` claim inside the visitor token, honoured for a fixed number of days after the token was issued (chosen) | One stored value, as PRV-05 says. Signed, so it cannot be forged. Authorises nothing. | An identifier lives in the browser for that long (question 9). |
+| B. A second value in localStorage | Simple. | PRV-05 "stores only the visitor token". |
+| C. Recognise by IP address and browser details | Nothing stored in the browser. | Wrong often, and it is tracking the visitor cannot clear. |
+
+**Counting emailed copies**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Count conversation rows in Postgres, under a transaction-scoped advisory lock on the address (chosen) | Exact across processes, survives a restart, no new store. | One small query per request. |
+| B. A counter in Valkey | Fast. | Lost with Valkey; the realtime Valkey keeps nothing on disk. |
+
+## Decision
+
+Rules are numbered R1, R2 and so on.
+
+### 1. The identity facts (columns of `conversation`, ADR 0014 section 2)
+
+| Column | Meaning |
+| --- | --- |
+| `visitor_id uuid NOT NULL` | The browser (section 2). |
+| `visitor_name`, `visitor_email` | What the visitor typed (pre-chat form, or when asking for a copy) or an agent entered. A claim. |
+| `customer_id uuid`, foreign key `(tenant_id, customer_id)` to `user` | The customer this conversation belongs to, or NULL: never linked. |
+| `link_method text` | `portal_session`, `signed_identity` (IAM-08) or `agent_confirmed`. `CHECK ((customer_id IS NULL) = (link_method IS NULL))`. |
+| `linked_at`, `linked_by_id` | When, and which agent (`CHECK ((link_method = 'agent_confirmed') = (linked_by_id IS NOT NULL))`). |
+
+- **R1.** No chat flow inserts a `user` row except: the signed identity of a new person
+  (IAM-08), and an agent creating a customer in the link step (section 5).
+- **R2.** The email shown for a conversation has a status worked out from the row, never
+  stored: `verified` when `link_method` is `portal_session` or `signed_identity`; `typed` when
+  `visitor_email` is set or the link is `agent_confirmed`; otherwise `none`. An agent's
+  confirmation never makes it `verified`.
+
+### 2. The browser
+
+- **R3.** `visitor_id` is a random UUID made by the server the first time a browser bootstraps
+  without a valid one. It travels as the claim `vid` inside the signed visitor token and the
+  visitor JWT (ADR 0009 amendment). `startConversation` copies it from the verified JWT to the
+  row, never from a request body.
+- **R4.** A visitor token whose signature and workspace are right, whose `exp` has passed, and
+  whose `iat` is less than `VISITOR_REMEMBER_DAYS` (90; question 9) old gets what every expired
+  token gets, fresh credentials and `conversation: null`, but the new token carries the same
+  `vid`. Any other bad token, a token whose reuse ended a conversation's credentials, and a
+  change of signed identity (IAM-08 "A new identity on a shared browser") get a new `vid`.
+- **R5.** `vid` authorises nothing. No visitor operation finds, reads or resumes a conversation
+  by it; a conversation is reached only through the token bound to it (CHT-03).
+- **R6.** Staff see a browser's other conversations as a count and a list, in scope only
+  (ADR 0015 R22): `GET /conversations?visitor_id=`.
+- The widget stores one value, as PRV-05 says. Bootstrap still writes nothing to the database
+  when there is no conversation (ADR 0008 section 14): the pre-chat token is stateless.
+
+### 3. Starting a conversation: who it belongs to
+
+`resolveConversationIdentity(tx, input)`, called only by `startConversation`:
+
+| The caller has | `customer_id`, `link_method` | Reads `user` by email? |
+| --- | --- | --- |
+| A portal session | that user, `portal_session` | no |
+| A valid signed identity (IAM-08) | the customer with that address, created if new and the access mode allows; `signed_identity` | yes, after the HMAC check passed |
+| Neither | NULL, NULL; `visitor_name` and `visitor_email` as typed (trimmed, the address lower-cased) | **never** |
+
+- **R7.** On the third path the request sends no statement that reads `user` or
+  `organization_domain`, and none with `ON CONFLICT`. Status, body keys and the statements run
+  are the same whether the address belongs to a customer, to nobody, or was left out. No timer
+  pads it. The same holds for every other visitor operation that takes an email (the copy
+  request, section 6).
+- **R8.** Nothing sent to a visitor credential is read from a `user` row other than the agent's
+  display name: no customer ID, name, address, ticket or earlier conversation (CHT-02b).
+- The access mode (TEN-05) is decided by a pure function of the mode, the typed address and the
+  allow and block lists; it never asks "is this a customer". Closed refuses every caller
+  without a verified identity. What Restricted means for a chat is question 12.
+
+### 4. The suggested match, and the customer panel
+
+`GET /conversations/{id}/customer_panel` (staff, `conversation.read`, in scope) returns one
+answer for the panel: `visitor_name`, `visitor_email`, `email_status` (R2),
+`can_continue_by_email`, `current_page_url`, `customer` (when linked: `id`, `name`, `email`,
+ticket counts and the five most recent tickets the caller may read under IAM-06),
+`suggested_customer` (`id`, `name`) or null, and `earlier_conversations` (`count`, and the
+newest five: `id`, `number`, `started_at`, `end_reason`, `linked`).
+
+- **R9.** `suggested_customer` is worked out at read time, only when `customer_id IS NULL` and
+  `visitor_email` is set, by `findCustomerByEmail(tx, visitor_email)` in the caller's tenant
+  transaction. It is never stored, never put in an event, a log or a webhook, and never
+  computed in a request made with a visitor credential.
+- **R10.** Before a link, the panel shows the suggested customer's name and nothing else of
+  theirs: no ticket, no organisation, no other conversation.
+
+### 5. Linking
+
+`linkConversation(context, { conversationId, customerId, expectedCustomerId, create? })` behind
+`PUT /conversations/{id}/customer`. The caller needs `conversation.link` (question 10) and the
+conversation in scope. In one transaction, under the conversation lock (ADR 0014 R12):
+
+| Step | Statement | Refusal |
+| --- | --- | --- |
+| 1 | The row's `customer_id` must equal `expectedCustomerId` (NULL for a first link) | 409 `already_linked` |
+| 2 | With `create { name, email }`: if `findCustomerByEmail` finds someone, refuse; otherwise insert the customer (`role = 'end_user'`, `is_verified = false`) through the ordinary create-user use case | 409 `confirm_match` with that customer's `id` and `name` |
+| 3 | Read the target `user` `FOR SHARE`: `role = 'end_user'`, not erased | another workspace's ID or an unknown one: 404; otherwise 422 |
+| 4 | Set `customer_id`, `link_method = 'agent_confirmed'`, `linked_at`, `linked_by_id`; with `customerId: null`, clear all four (an unlink) | |
+| 5 | Set `transcript_note.customer_id` to the same value for every note of this conversation | |
+| 6 | A `customer_linked` or `customer_unlinked` event, an audit row `conversation.linked` or `conversation.unlinked` (IDs only, ADR 0007), the outbox row `conversation.changed` (`what: 'link'`) | |
+
+- **R11.** A link writes one conversation row. The browser's other conversations are unchanged;
+  each is linked by the same operation after the agent opens it (CHT-02b).
+- **R12.** A link changes no message, no `user` column and nothing a visitor can observe:
+  nothing is emitted to `/visitor` and no visitor answer changes.
+- **R13.** A link may be made while the conversation is open or after it has ended (F1;
+  question 8). After it, staff see the customer's tickets; `email_status` stays `typed` (R2).
+- **R14.** A wrong link is corrected by the same operation with `expectedCustomerId` = the
+  customer it is linked to now. Two agents linking at once: the second gets 409 (step 1).
+- **R15.** `PATCH /conversations/{id}` (name, email, tags) is the only other writer of
+  `visitor_name` and `visitor_email`; it writes a `details_changed` event (field names only).
+
+### 6. The emailed copy (CHT-13)
+
+`requestTranscript` behind `POST /widget/conversations/{id}/transcript { email? }`, with that
+conversation's visitor JWT, while it is open or within `POST_END_WINDOW_MS` of its end. Under
+the conversation lock:
+
+1. `tenant_settings.chat_transcript_email_enabled` (`boolean NOT NULL DEFAULT false`) is false:
+   404.
+2. `transcript_requested_at` is already set: the same 200 as the first time; nothing changes.
+3. The address is, in order: the linked customer's `email` when the link is verified; the
+   body's `email`, which is also stored as `visitor_email` if that is empty; `visitor_email`.
+   None: 422 `email_required`. The answer never contains an address.
+4. Take `pg_advisory_xact_lock` on a hash of the workspace and the address, then count this
+   workspace's conversations with `transcript_requested_at` in the last 24 hours and either
+   that `transcript_email` or this `visitor_id`. Three or more: 429 ("We couldn't send a copy
+   this time"), nothing recorded.
+5. Set `transcript_requested_at` and `transcript_email`.
+
+- **R16.** The copy is sent once, by the worker, when the conversation has ended and
+  `transcript_requested_at` is set and `first_accepted_at IS NOT NULL`: the job sets
+  `transcript_sent_at` in the transaction that hands the mail to the email outbox, and does
+  nothing when it is already set. A conversation no agent accepted gets none, whatever its end
+  reason.
+- **R17.** The body is every public message with its time, built with the visitor mapper of
+  ADR 0014 (which throws on a note): no internal note, no AI draft, no other conversation. It
+  is sent from the workspace's support address and says that someone asked for it in the chat.
+- **R18.** Its `Reply-To` carries a signed token naming the conversation. A reply is an
+  ordinary inbound email (EML-02): a new ticket, `channel = 'email'`, the requester found by
+  the sender's address as for any email, plus the `conversation_ticket` row with
+  `origin = 'email_reply'` (ADR 0014 R23). The reply does not link the conversation to anyone.
+
+### 7. Retention and deletion (PRV-06)
+
+`purgeConversation(tx, conversationId)` in `packages/services/src/privacy/` is the only code
+that deletes a conversation: it releases its files (ADR 0014 R21) and deletes the row; messages,
+events, offers, read positions and ticket links go by cascade, and `transcript_note` rows keep
+their content with `conversation_id` NULL.
+
+- **R19.** `tenant_settings.conversation_retention_months integer NOT NULL DEFAULT 12 CHECK
+  (conversation_retention_months BETWEEN 1 AND 120)`. Only the owner changes it (403 for an
+  admin); it cannot be switched off.
+- **R20.** The nightly job (`apps/worker/src/jobs/retention/`, one `withTenant` per workspace,
+  batches of 500) purges every conversation with `ended_at` older than the setting, and every
+  conversation with `customer_id IS NULL` and `ended_at` older than
+  `ANONYMOUS_RETENTION_DAYS = 90`, whatever the setting. "Never linked" is read when the job
+  runs, so an unlinked conversation follows the 90 days again. It never touches a conversation
+  with `ended_at IS NULL`. It writes one audit row per workspace and run with the counts.
+- **R21.** `DELETE /conversations/{id}` needs `conversation.delete` (admins and owners), works
+  only on an ended conversation (409 otherwise), calls `purgeConversation`, and writes an audit
+  row `conversation.deleted` with who, when and the ID. The confirmation text names the tickets
+  that keep a copy, from the `tickets` of `GET /conversations/{id}`.
+- **R22.** Transcript notes and shared files on tickets follow ticket retention (PRV-03): the
+  ticket purge deletes the note, its `transcript_note` row and its shares, then releases files.
+- A holder of `conversation.delete` may filter `GET /conversations` by `visitor_email`, to find
+  an anonymous visitor's chat named in a request (decision 8d).
+
+### 8. Erasure (PRV-02a) and export (PRV-01)
+
+- **R23.** A person's chat data is: the conversations with `customer_id` = that user; the
+  `transcript_note` rows with `customer_id` = that user (which finds a note whose conversation
+  is already deleted); and the files the visitor sent in those conversations.
+  `listPersonConversationData(tx, userId)` in `packages/services/src/privacy/` is the only
+  code that works this out.
+- **R24 (erasure).** For that set, in the erasure job: the personal columns of ADR 0014
+  section 2 are cleared as its table says; visitor messages and the visitor's lines in
+  transcript notes become `[erased]`; the visitor's files, their shares and objects are
+  deleted. Times, end reasons, `agent_id`, the rating choice and the links stay, so reports do
+  not change. Counts go to the audit row; no erased value does.
+- **R25.** Erasure is refused while one of the person's conversations is open: 409, "End the
+  chat first". A link to an erased customer is refused (section 5 step 3), and erasure sets
+  `erased_at` before it lists the conversations, so a link either commits first or is refused.
+- **R26.** Erasing a customer also erases, the same way and counted separately, every
+  **unlinked** conversation of the workspace whose `visitor_email` equals the customer's
+  `email` (question 11). The address is the customer's data whoever typed it.
+- **R27 (export).** The export holds that set's conversations with their public messages,
+  rating and comment, the transcript notes, and the file list with 24-hour links. It holds no
+  internal note of a conversation, and never an unlinked conversation that only typed the
+  address: sending a stranger's chat to the customer would be a disclosure; deleting it is not.
+- An anonymous visitor's request is met by R21 and the 90 days of R20.
+
+### 9. Failure modes
+
+| Failure | Handling |
+| --- | --- |
+| A stranger types a customer's address | R7: nothing is matched or shown; staff see a suggestion (R9) and decide |
+| An agent links the wrong customer | R14, with an audit row for each step; until corrected the chat is in the wrong export (no rule can tell a wrong link from a right one) |
+| The visitor is talked into "please link my account" | the screen keeps `typed` (R2); the link is audited; whether to forbid linking during a chat is question 8 |
+| A copy is asked for a third party's address | at most 3 a day per address, one per conversation, public messages only, with a line saying it was asked for in the chat (R16, R17) |
+| The copy job runs twice | `transcript_sent_at` is set in the same transaction as the hand-over (R16) |
+| The retention job dies mid-run | each batch is its own transaction; the next night continues |
+| A ticket still shows a file of a purged conversation | ADR 0014 R21: the share keeps it |
+| A customer is erased while their conversation is being linked or is open | R25 |
+| Another workspace's customer, conversation or token anywhere above | RLS shows no row (404); the foreign keys carry `tenant_id`; a token of another workspace fails the verifier and gets a new `vid` |
+
+### 10. Where the code goes
+
+| What | Where | Lane |
+| --- | --- | --- |
+| `resolveConversationIdentity`, `linkConversation`, `requestTranscript`, the panel read. **The only code that writes `customer_id`, `link_method`, `linked_at`, `linked_by_id`, `visitor_name`, `visitor_email` or the three `transcript_*` columns,** apart from erasure | `packages/services/src/chat/` | realtime-dev (security review by path) |
+| `purgeConversation`, `listPersonConversationData`, the erasure and export steps | `packages/services/src/privacy/` | backend-dev (security review by path) |
+| The retention job; the copy job | `apps/worker/src/jobs/retention/`; `jobs/email/` | backend-dev |
+| `findCustomerByEmail` | `packages/services/src/users/` | backend-dev |
+| The `vid` claim, minting and the R4 rule | `apps/api/src/auth/` | backend-dev (security review by path) |
+
+### Differences from the PRD, and conflicts not settled here
+
+- **Conflict 1 (security).** CHT-02b and CHT-11 link during a live chat. The security review of
+  ADR 0013 (M4) refused that. This ADR follows the PRD and keeps the `typed` label; question 8.
+- **Conflict 2.** PRV-05's guide must say why no consent banner is needed. The visitor token now
+  also remembers the browser for up to 90 days. I could not verify that this stays inside the
+  "strictly necessary" exemption; it needs Mohsin's judgement or legal advice (question 9).
+- CHT-03 says the visitor token is "bound to tenant_id and chat_id": before a conversation
+  exists it has none, and it now carries `vid`.
+- The PRD's permissions matrix names no permission for linking or for editing a visitor's
+  details; `conversation.link` is proposed (question 10).
+- CHT-13's limit is "per email address and per visitor": here per address or per browser,
+  counted over requests, in one workspace.
+- PRV-02a confirms by typing the person's email; unchanged. An anonymous visitor has no
+  erasure job: their chat is deleted by hand (R21).
+- TEN-05 does not say what Restricted means for a chat (question 12; carried from ADR 0013).
+- IAM-08 does not say how a portal session reaches the widget; until CHT-02b settles it the
+  first row of section 3 has no caller (carried from ADR 0013).
+
+## Consequences
+
+- `user` and every reader of it are unchanged: email matching, rules, SLA and the portal never
+  meet a visitor.
+- A visitor who never gives an email leaves nothing that outlives 90 days.
+- A customer's chat history for agents depends on agents linking chats; unlinked chats are
+  found only by browser.
+- Cost: no new table beyond ADR 0014's, no new store, one nightly job extended, two audit
+  actions and two outbox uses added.
+- **G4:** nothing blocks the move. The copy counter is in Postgres, not in process memory.
+
+## How it is tested (fitness checks)
+
+Fake clock for every time rule. "The two-tenant helper" is in `packages/testing`.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| **Cross-workspace, first to write** (`conversation-identity-leak.integration.test.ts`). "tom@example.com" is a customer in B only: a chat in A with that address shows no `suggested_customer`; linking A's conversation to B's customer is 404 and writes nothing; B's agent linking, deleting, exporting or reading the panel of A's conversation is 404; the copy count in A ignores B's rows; erasing Tom in B leaves A's conversations byte-for-byte unchanged | CHT-02b; PRV-02a and PRV-06 repeat it for their operations | failure 9 |
+| **No oracle.** Three starts (a customer's address, an unknown address, none) and three copy requests the same way: equal status and body keys, and a statement recorder shows the same statements in the same order with none reading `user` (R7) | CHT-02b, CHT-13 | failure 2 |
+| Verified paths link at once; a typed address links nothing; after an agent's confirmation the conversation is linked, `email_status` is `typed`, a recording `/visitor` socket and every visitor read show no change (R2, R12, R13) | CHT-02b, IAM-08 | failures 1 and 5 |
+| A browser with 2 earlier unlinked chats: linking the current one leaves the other two unchanged; the panel says 2; each is linked by its own call. Two links at once: one 200, one 409. A correction moves the conversation and its transcript notes' `customer_id` together (R11, R14) | CHT-02b | failures 3 and 4 |
+| `vid`: an expired token 89 days old gets the same `vid` and `conversation: null`; 91 days old, an altered token, another workspace's token, a reused token and a new signed identity get a new one; no visitor operation returns a conversation for a `vid` (R4, R5); the widget's localStorage holds one key (PRV-05) | CHT-03, PRV-05 | failures 5 and 8 |
+| **The copy** (fake clock). Off by default: 404. On: one mail after the end with the public messages and no note; asked twice: one mail; a fourth request for one address inside 24 hours, across conversations: 429 and nothing recorded; allowed again after 24 hours; an unanswered conversation: none; another conversation's JWT: 403; a reply creates a ticket linked with `origin = 'email_reply'` (R16 to R18) | CHT-13 (EML-02 for the reply) | failure 6 |
+| **Retention** (fake clock). 12 months: a conversation ended 12 months and a day ago is gone with its messages, events, offers and unshared files; one ended 11 months ago stays. Setting 120: an unlinked one ended 91 days ago is gone, a linked one stays. An open one is never touched. A's setting 1 and B's 12: only A's go. The ticket of a purged conversation keeps its note and shared file. 0, 121 and "off" are refused; an admin gets 403; the audit row has the counts (R19, R20, R22) | PRV-06 | failure 7 |
+| Delete by hand: an agent 403; an open conversation 409; an admin deletes an ended one, the audit row names it, and a source scan finds `DELETE FROM conversation` only in `purgeConversation` (R21) | PRV-06 | a second deleter appears |
+| **Erasure.** Tom has 3 linked conversations, one turned into ticket 42 with a file he sent, and one unlinked chat typed his address: his messages and his lines in the transcript note are `[erased]`, his name, addresses, page and rating comment are NULL, his files and their shares are gone, times, reasons and the rating choice remain; the unlinked chat is erased and counted apart; an open conversation gives 409 (R23 to R26) | PRV-02a | failure 7 |
+| Export: Tom's file holds his linked conversations, public messages, rating, transcript notes and file links; no conversation note; not the unlinked chat that typed his address; nothing of B (R27) | PRV-01 | the export leaks or misses |
+
+**Verified and inferred.** Read: PRD CHT-02, CHT-13, IAM-08, PRV-01, PRV-02, PRV-05, PRV-06;
+ADR 0009 section 9; the absence of ADR 0013's columns in `packages/db` (searched). Inferred,
+not run: every rule above. Not verified: the legal reading of PRV-05 (conflict 2).
+
+## Follow-ups this decision causes
+
+| What | Story |
+| --- | --- |
+| The `vid` claim, R4, and the bootstrap answer's `conversation` | CHT-01, CHT-03 |
+| `resolveConversationIdentity`; the oracle test | CHT-02a, CHT-02b, IAM-08 |
+| `linkConversation`, the panel read, `conversation.link` in the permissions matrix | CHT-02b (PRD PR for the permission) |
+| The copy: setting, request, job, `Reply-To` token, inbound link | CHT-13, EML-02 |
+| `purgeConversation`, the retention job, delete by hand, the `visitor_email` filter | PRV-06 |
+| Erasure and export of conversation data; PRV-02b's note scan also reads conversation notes | PRV-02a, PRV-02b, PRV-01 |
+| Audit actions `conversation.linked`, `.unlinked`, `.deleted`, `.retention_ran` in `auditActions` | the enabler story of ADR 0014 section 17 |
+| The setup guide's consent-banner text, after question 9 | docs-writer (PRV-05) |
+
+## Revisit when
+
+- Agents link so rarely that customers' chat history is empty: consider proving the address in
+  the chat (a one-time code), never matching.
+- A wrong link reaches a customer's export.
+- Copies hit the limit for honest visitors, or are reported as spam.
+- A regulator or a customer questions the 90-day browser memory.
+
+## Questions Mohsin checks at G0
+
+**Accept together (a sensible default exists):**
+
+1. **A chat visitor is not saved as a customer** until a verified identity, an agent's
+   confirmation or an agent creating one. Accept?
+2. **A suggested match is shown to agents only, with the customer's name and nothing else,
+   until the agent confirms.** Accept?
+3. **Linking a chat changes only where it is filed;** no message and no customer detail
+   changes, and the visitor sees nothing. Accept?
+4. **A wrong link is fixed by linking again,** and every link is in the audit log. Accept?
+5. **One emailed copy per chat, at most three a day to one address, public messages only.**
+   Accept?
+6. **A reply to an emailed copy becomes a new email ticket linked to the chat;** it does not
+   link the chat to a customer. Accept?
+7. **Exports are narrower than erasure:** a customer's export never includes a chat that only
+   typed their address. Accept?
+
+**Real choices:**
+
+8. **May an agent link a chat to a customer while the chat is still going?** (A) Yes, as the
+   PRD's scenarios read; the screen keeps saying the email was "typed, not verified", and it
+   is what lets an agent make a ticket during the chat. Risk: a stranger who talks well gets
+   their chat filed under a real customer, and the agent sees that customer's tickets while
+   talking to them. (B) Only after the chat has ended: safer, but a ticket for an existing
+   customer cannot be made until the chat is over. **Recommended: A,** because CHT-11 needs it.
+   The security reviewer refused the same thing in the old design, so expect a challenge. What
+   would change it: one wrong link found in a customer's export.
+9. **How long is a browser remembered, so agents see "2 earlier chats from this browser"?**
+   (A) 90 days, the same as the rule that deletes unlinked chats. (B) 24 hours, the life of the
+   visitor token: almost no earlier chats will ever show. Either is one number. The risk with A
+   is the claim "no consent banner needed" (PRV-05): **I could not verify it holds for a 90-day
+   identifier.** **Recommended: A, with a check of that claim before G4.**
+10. **Who may link a chat to a customer and edit a visitor's details?** (A) Any agent who can
+    see the chat. (B) Admins and owners only: safer, slower, and agents could not make tickets
+    for existing customers. **Recommended: A.** The PRD's permissions table needs a new line.
+11. **Erasing a customer also erases unlinked chats that typed their email address.** (A) Yes:
+    the address is theirs. (B) No: only chats linked to them; the others go within 90 days
+    anyway. **Recommended: A** (unchanged from the earlier design).
+12. **What does the "Restricted" access mode mean for chat?** The PRD does not say. (A) Chat
+    stays open to anyone; only "Closed" needs a verified identity. (B) Restricted also needs a
+    verified identity or an allowed email domain. **Recommended: A,** the smaller change; CHT-02a
+    cannot finish its access-mode test until this is answered.

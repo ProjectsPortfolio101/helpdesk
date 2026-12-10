@@ -187,6 +187,7 @@ conversation (cascade).
 | --- | --- |
 | `comment_id` | Primary key `(tenant_id, comment_id)`; foreign key to `comment` `ON DELETE CASCADE`. |
 | `ticket_id`, `conversation_id` | `conversation_id` is `ON DELETE SET NULL (conversation_id)`: the note outlives the conversation (PRV-06). |
+| `customer_id uuid` | The conversation's linked customer, copied at conversion and kept in step by `linkConversation` (ADR 0016 section 5). It is how erasure and export find a note whose conversation is gone. |
 | `through_seq integer NOT NULL` | The last `seq` copied. |
 | `entries jsonb NOT NULL` | An array of `{ seq, sender, author_id, sent_at, body, attachment_ids }`, **public messages only**. |
 
@@ -434,7 +435,7 @@ Staff operations take the session cookie; visitor operations the visitor JWT.
 
 | Operation | Who | Notes |
 | --- | --- | --- |
-| `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | staff, `conversation.read`, in scope | **The PRD's read-only resource.** List: cursor pages of 50, filters `state` (`open`, `ended`), `visitor_id`, `customer_id`; `ended` is newest `ended_at` first. One conversation: the row's facts, `tickets` (`id`, `number`, `subject`), `visitor_connected`, `visitor_disconnected_since`, `ends_at` (ADR 0011 amendment), and `permissions` (`reply`, `note`, `create_ticket`, `end`, `transfer`, `link`, `delete`, `take`), worked out by the same pure functions the use cases call. Messages: public messages and notes, by `staff_seq`. |
+| `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | staff, `conversation.read`, in scope | **The PRD's read-only resource.** List: cursor pages of 50, filters `state` (`open`, `ended`), `visitor_id`, `customer_id`, and `visitor_email` for holders of `conversation.delete` only; `ended` is newest `ended_at` first. One conversation: the row's facts, `tickets` (`id`, `number`, `subject`), `visitor_connected`, `visitor_disconnected_since`, `ends_at` (ADR 0011 amendment), and `permissions` (`reply`, `note`, `create_ticket`, `end`, `transfer`, `link`, `delete`, `take`), worked out by the same pure functions the use cases call. Messages: public messages and notes, by `staff_seq`. |
 | `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `GET /inbox/chats`, `GET /conversation_offers`, `PUT /conversations/{id}/read` | staff | First-party reads the agent app needs (ADR 0015 section 11, ADR 0016 section 4). |
 | `POST /conversations/{id}/notes`, `PATCH /conversations/{id}` (name, email, tags), `PUT /conversations/{id}/customer`, `POST /conversations/{id}/tickets`, `POST /conversations/{id}/end`, `POST /conversations/{id}/transfer`, `POST /conversation_offers/{id}/accept`, `/decline`, `DELETE /conversations/{id}` | staff | First-party writes. |
 | `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET` and `POST /widget/conversations/{id}/messages`, `POST .../leave`, `POST .../rating`, `POST .../transcript`, `POST .../uploads`, `GET .../attachments/{attachment_id}/download` | the visitor | The ID in the path must be the JWT's conversation. |
