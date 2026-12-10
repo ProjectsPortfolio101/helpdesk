@@ -44,8 +44,9 @@ stateDiagram-v2
   note right of Ended
     ended_at, end_reason, agent_id kept as it was
     answered = first_accepted_at IS NOT NULL
-    never opens again; a new message starts a new conversation
-    for 15 min: rating (if answered) and "email me a copy"
+    never opens again, a new message starts a new conversation
+    for 15 min: "email me a copy", and a rating if an agent
+    accepted it and it ended by agent, visitor or silence
   end note
 ```
 
@@ -104,7 +105,7 @@ sequenceDiagram
   participant K as Valkey (leases, the adapter stream)
   participant A as Agent app (every tab)
 
-  V->>API: POST /widget/conversations (first message; name and email only if the form is on)
+  V->>API: POST /widget/conversations (first message, plus name and email only if the form is on)
   API->>P: conversation (waiting), started event, message 1, outbox conversation.started. No ticket, no user row. COMMIT
   P-->>W: relay hands conversation.started to chat-routing and realtime
   W->>K: emit inbox:changed {} to the inbox rooms of the conversation's group and to inbox:all

@@ -296,7 +296,7 @@ ADR 0012.
   WebSocket reads over REST every 5 seconds (ADR 0010 section 6). A hook on every
   `visitor_token` operation that names a chat renews the member `<chat_session_id>:rest` for 30
   seconds after the credential check passed. It never fails the request. Staff have no such
-  path: an agent without a socket cannot chat (ADR 0010 question 8).
+  path: an agent without a socket cannot chat (ADR 0014 question 8).
 - Moving between pages of the customer's site drops and reopens the socket within seconds; the
   10-second tick never sees it, so the agent's "visitor disconnected" badge does not flicker.
 - **Is anyone there?** The widget needs one fact before it shows the pre-chat form (CHT-08):
@@ -456,7 +456,7 @@ criteria by the orchestrator.
    ended because we were down. A truly absent agent then keeps their chats 2 minutes longer.
    Accept?
 5. **A visitor who can only poll (WebSocket blocked) counts as present;** an agent in the same
-   position does not, because agents chat over the socket only (ADR 0010 question 8). Accept?
+   position does not, because agents chat over the socket only (ADR 0014 question 8). Accept?
 6. **The widget is told one thing about your team: whether anyone is available** (true or
    false), never how many or who. Accept?
 7. **Colleagues see a connect or a drop up to 10 seconds late;** a status the agent chose shows

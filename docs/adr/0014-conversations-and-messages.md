@@ -110,7 +110,11 @@ Rules are numbered R1, R2 and so on; a test can check each. "Conversation" is th
 - **R1.** No table, column, event, operation or room named above on the left exists after the
   follow-up migration and contract change of section 17.
 - **R2.** `ticket`, `comment`, `ticket_event`, `ticket_metrics` and `ticket_sla_timer` are
-  written by a chat flow in exactly one place: the conversion of section 9.
+  written by a chat flow in exactly three places, each of which **creates** a ticket through
+  the ordinary create-ticket use case: the conversion of section 9 (CHT-11), and the two use
+  cases of R23, the offline form after a missed chat (CHT-08; ADR 0015 R17) and the reply to an
+  emailed copy (EML-02; ADR 0016 R18). No chat flow changes a ticket that already exists, and
+  a message, a note, a transfer, an end and a rating write none of these tables (R10).
 
 ### 2. Tables
 
@@ -135,7 +139,7 @@ CREATE POLICY conversation_tenant_isolation ON conversation
 
 | Columns | Rule |
 | --- | --- |
-| `id uuid DEFAULT uuidv7()`, `number bigint NOT NULL` | `UNIQUE (tenant_id, number)`; the number comes from `conversation_counter` exactly as a ticket's does (ADR 0003). An unnamed visitor is shown as "Visitor" and this number. |
+| `id uuid DEFAULT uuidv7()`, `number integer NOT NULL` | `UNIQUE (tenant_id, number)`; the number comes from `conversation_counter` exactly as a ticket's does (ADR 0003: `integer`, as `ticket.number`). An unnamed visitor is shown as "Visitor" and this number. |
 | `visitor_id uuid NOT NULL` | The browser (ADR 0016). Not a foreign key: there is no visitor table. Index `(tenant_id, visitor_id)`. |
 | `customer_id`, `link_method`, `linked_at`, `linked_by_id` | The linked customer (`user`), or NULL: ADR 0016. |
 | `visitor_name text`, `visitor_email text` | What the visitor typed or an agent entered. `CHECK (visitor_email = lower(visitor_email))`, at most 200 and 254 characters. A claim, never matched on a visitor's request (ADR 0016). |
@@ -197,7 +201,7 @@ and `CHECK (kind <> 'transcript' OR NOT public)`.
 **`conversation_read`**: `conversation_id`, `user_id`, `last_read_staff_seq integer NOT NULL`,
 `updated_at`; primary key `(tenant_id, conversation_id, user_id)`; cascade from both parents.
 
-**`conversation_counter`**: `tenant_id` (primary key), `last_number bigint NOT NULL`. Filled by
+**`conversation_counter`**: `tenant_id` (primary key), `last_number integer NOT NULL CHECK (last_number >= 1)`. Filled by
 `next_conversation_number()`, a copy of `next_ticket_number()` (ADR 0003).
 
 **`attachment`** gains `conversation_id uuid` (set at upload) and `conversation_message_id uuid`
@@ -306,7 +310,7 @@ ADR 0016), a `started` event (`staff_seq` 1), the first message (`seq` 1, `staff
 | Caller | Public message | Internal note |
 | --- | --- | --- |
 | The visitor (the JWT's conversation; any other ID is `not_found`, ADR 0009 section 5) | yes, while open | never |
-| The agent who has it (`conversation.agent_id =` caller) | yes, over the socket only (ADR 0010 question 8 stands) | yes |
+| The agent who has it (`conversation.agent_id =` caller) | yes, over the socket only (question 8 of this ADR, which carries ADR 0010's question 8) | yes |
 | Any other staff member with `conversation.note` and the conversation in scope (ADR 0015 section 11) | **no: `forbidden` with reason `not_assigned`** ("Lee has this chat") | yes, while the conversation is open (waiting included) |
 | Anyone, once it has ended | `chat_closed` | `chat_closed` (question 5) |
 
@@ -417,7 +421,7 @@ conversation.
 | `conversation.message_created` | section 5 | `conversation_id`, `message_id`, `staff_seq`, `seq` (nullable), `public` | never |
 | `conversation.requeued`, `conversation.offered`, `conversation.offer_closed` | ADR 0015 section 12 | there | never |
 | `conversation.transcript_requested` | `requestTranscript` (ADR 0016 section 6) | `conversation_id` | never |
-| `conversation.changed` | a note's sibling changes with no event of their own: details or tags edited, a link or unlink (ADR 0016), a new page | `conversation_id`, `what` (`details`, `link`, `page`) | never |
+| `conversation.changed` | changes that have no event of their own: details or tags edited, a link or unlink (ADR 0016), a new page | `conversation_id`, `what` (`details`, `link`, `page`) | never |
 
 - **The conversation facts** are one schema, `conversationFacts`, a snapshot taken in the
   transaction that raises the event: `conversation_id`, `number`, `started_at`,
@@ -436,7 +440,8 @@ conversation.
 | `chat:sync` | `conversation_id`, `last_seq`, `last_staff_seq` | `conversation_id`, `last_seq` |
 | `chat:changed` (from `conversation.changed`, `conversation.ticket_created` and `conversation.rated`) | `conversation_id`, `what` (`details`, `link`, `page`, `ticket`, `rating`); the client then reads the conversation, its events after its last `staff_seq` and the customer panel | never sent |
 | `chat:agent_joined`, `chat:requeued`, `chat:ended`, `chat:offer`, `chat:offer_closed`, `inbox:changed` | ADR 0015 section 12 | there |
-| `chat:typing`, `chat:seen` | ADR 0010 section 10 with `conversation_id` | the same |
+| `chat:typing` (direct, volatile, never stored: ADR 0010 section 7) | client to server: `conversation_id`, `typing`. Server to the room: `conversation_id`, `sender` (`visitor` or `agent`), `agent_id` or null, `typing` | client to server: `conversation_id`, `typing`. Server to the room: `conversation_id`, `agent_id`, `typing` |
+| `chat:seen` (direct, after its one-row update of `visitor_seen_seq` or `staff_seen_seq`: ADR 0010 section 7) | client to server: `conversation_id`, `seq`. Server to the room: `conversation_id`, `side` (`visitor` or `staff`), `seq` | the same |
 
 - **R31.** Every `chat:message` is a public message: both mappers throw on `public = false`.
   **No socket event carries a note's body or ID**, in either namespace (ADR 0010's M1 rule,
@@ -444,8 +449,11 @@ conversation.
   section 12, which applies scope.
 - **R32.** The two rooms of one conversation have different names (section 1), so a name valid
   in one namespace is never emitted to in the other.
-- **R33.** `chat:typing` from a staff socket whose user is not `conversation.agent_id` is
-  dropped. A visitor's typing goes to the staff room, so a colleague who is watching sees it.
+- **R33.** `chat:typing` and `chat:seen` from a staff socket whose user is not
+  `conversation.agent_id` are dropped: nothing is stored and nothing is emitted, so a colleague
+  who is only reading is shown to nobody (ADR 0011 D6). The typing of the agent who has the
+  chat goes to the visitor room and to the staff room. A visitor's typing and `chat:seen` go
+  to the staff room, so a colleague who is watching sees them.
 
 ### 14. REST operations
 
@@ -457,6 +465,7 @@ Staff operations take the session cookie; visitor operations the visitor JWT.
 | `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `GET /inbox/chats`, `GET /conversation_offers`, `PUT /conversations/{id}/read` | staff | First-party reads the agent app needs (ADR 0015 section 11, ADR 0016 section 4). |
 | `POST /conversations/{id}/notes`, `PATCH /conversations/{id}` (name, email, tags), `PUT /conversations/{id}/customer`, `POST /conversations/{id}/tickets`, `POST /conversations/{id}/end`, `POST /conversations/{id}/transfer`, `POST /conversation_offers/{id}/accept`, `/decline`, `DELETE /conversations/{id}` | staff | First-party writes. |
 | `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET` and `POST /widget/conversations/{id}/messages`, `POST .../leave`, `POST .../rating`, `POST .../transcript`, `POST .../uploads`, `GET .../attachments/{attachment_id}/download` | the visitor | The ID in the path must be the JWT's conversation. An upload is marked `uploaded_by_visitor`; a send accepts only the visitor's own uploads (section 5 step 7); a download serves only files of public messages (R22). |
+| `POST /widget/sessions` (`bootstrapWidget`) | public, protection `widget_key_and_rate_limit` (ADR 0008 section 14) | Not a `visitor_token` operation: it issues the credentials. Its body gains `page_url`; its answer names `conversation` or null. |
 
 - **R34.** No operation under `/conversations/**`, `/conversation_offers/**` or `/inbox/**`
   accepts a visitor credential, and none under `/widget/**` accepts a session cookie.

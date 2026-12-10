@@ -60,7 +60,7 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
 | B3.3 | A signing secret is 32 random bytes, shown once as `whsec_` plus their base64; stored encrypted (`secret_enc`) |
 | B3.4 | Rotation: the new secret is shown once; for 24 hours every delivery carries two signatures, the new secret's and the old one's; afterwards one. `webhook` gains `previous_secret_enc` and `previous_secret_expires_at` (INT-01a migration) |
 | B3.5 | A `410 Gone` answer disables the webhook at once, with no retry, and raises `webhook.disabled` with `reason: 'gone'`. Every other failure follows INT-01b's schedule |
-| B3.6 | The body is unchanged: `{ id, type, created_at, tenant_id, data }`, `data` being the stored payload. The receiver's guide says: verify the signature on the raw body, refuse a timestamp more than 5 minutes off, de-duplicate by `webhook-id`, and expect deliveries out of order |
+| B3.6 | The body is unchanged unless W1 is accepted (W1 adds `timestamp`): `{ id, type, created_at, tenant_id, data }`, `data` being the stored payload. The receiver's guide says: verify the signature on the raw body, refuse a timestamp more than 5 minutes off, de-duplicate by `webhook-id`, and expect deliveries out of order |
 
 - **Difference, not settled here.** The specification *recommends* the body keys `type`,
   `timestamp` and `data`. INT-01b's scenario names `created_at`. Signature checking does not
@@ -94,7 +94,7 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
   Recommended: add `timestamp` with the same value so both names are there. It needs one PRD
   line in INT-01b.
 - **W2 (accept together).** A chat's webhook tells a receiver that it started, ended, became a
-  ticket or was rated, with IDs and times only. No message text until API keys exist (V1).
+  ticket or was rated, with IDs and times only, and never message text: INT-01 says so with no end date, so adding text would need a PRD change.
 
 ## Context
 
@@ -217,6 +217,8 @@ Every error is `application/problem+json`:
   the only code that renders a problem.
 
 ### 5. Security and the named public list
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** visitor operations (`visitor_token`) live under `/widget/conversations/**`, and the generator refuses a `visitor_token` operation on any other path (B1.3, B1.4). The bootstrap, `POST /widget/sessions`, is `public` and stays where it is. Read `/chat/sessions` in this section as `/widget/conversations`; the upload example is `POST /widget/conversations/{id}/uploads`.
 
 - Security schemes: `session` (HTTP-only cookie), `csrf` (`X-CSRF-Token`, required with the
   session on every unsafe method) and `visitor_token` (the widget's bearer JWT).
@@ -702,7 +704,7 @@ review kept or changed; every later story follows them.
 | Capability named | `tsc` | `access` names a capability outside the section 17 list |
 | Strict requests, snake_case paths, unique IDs, stale public entries, unsupported client keywords | the generator throws, so the drift test and `generate` fail | any of them is broken |
 | One credential per operation | `tsc` (`Access` is a union of three kinds) | an operation names two |
-| Visitor operations under `/chat/sessions`; `audience: 'all'` only with an end-user capability; a stream is the only success response | the generator throws | any of them is broken |
+| Visitor operations (`visitor_token`) under `/widget/conversations` (amended by ARCH-05, B1.3; the bootstrap `POST /widget/sessions` is `public`); `audience: 'all'` only with an end-user capability; a stream is the only success response | the generator throws | any of them is broken |
 | A stream names its events | spec lint rule `event-stream` | a `text/event-stream` response has no `x-event-schema` |
 | Optional session is still public | spec lint rule `public-operation` | an operation with `[{}, { session }]` is not on the list |
 | No free text in a stored payload | `src/events/event-payloads.test.ts` walks every schema in `eventPayloadSchemas` | a payload has a free string or an object that accepts unknown keys |

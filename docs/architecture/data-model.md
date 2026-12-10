@@ -104,7 +104,7 @@ erDiagram
 
   conversation {
     uuid id PK
-    bigint number "per workspace"
+    integer number "per workspace"
     uuid visitor_id "the browser; not a foreign key"
     uuid customer_id FK "NULL: never linked"
     text link_method "portal_session, signed_identity, agent_confirmed"

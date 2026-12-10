@@ -455,19 +455,23 @@ The next steps are:
 
 Mohsin approved this map on 9 December 2026. The chat redesign (conversations are their own
 object; one shared inbox; decisions 3a and 3b) changes the lines below and nothing else. No
-folder is added at the top level, no lane moves, and the dependency table is unchanged.
+folder is added at the top level and the dependency table is unchanged. No lane's paths change:
+row 6 names backend-dev in the CHT row because it already owns `apps/api/src/routes/**` and
+`packages/api-spec` (CLAUDE.md), not because a path moved. The list was completed in fix round 1
+(the second halves of rows 4 and 6, and row 10).
 
 | # | Where | Was | Now | Why |
 | --- | --- | --- | --- | --- |
 | 1 | Tree, `apps/web/src/app/(agent)/agent/` | Inbox, tickets/[number], chats, views | inbox (shared: chats and tickets in one list), conversations/[id], tickets/[number], views | WS-09: one shared inbox, no "chats" area, no home page |
 | 2 | Tree, `apps/widget/src/features/` | launcher, prechat, conversation, attachments, offline-form | adds `rating/` and `transcript/`; `prechat/` is optional | CHT-12, CHT-13, CHT-02a |
 | 3 | Tree, `packages/db/src/schema/` | area `chat` | area `conversations` | ADR 0014 section 17: `schema/chat.ts` is replaced by a later migration's `schema/conversations.ts` |
-| 4 | Tree and realtime-dev paragraph | ADR 0010 and ADR 0012 named for sequencing and routing | ADR 0014 and ADR 0015 | the superseding ADRs |
+| 4 | Tree and realtime-dev paragraph | ADR 0010 and ADR 0012 named for sequencing and routing; "the per-chat sequence number" | ADR 0014 and ADR 0015; "the two per-conversation numbers" (`seq` and `staff_seq`) | the superseding ADRs; ADR 0014 section 4 |
 | 5 | Epic map, WS | `routes/views`; web `inbox` | adds `routes/inbox`, inbox rooms, `svc/chat` (the inbox read), `conversationInScope`; realtime-dev also on WS-09 | WS-09 |
-| 6 | Epic map, CHT | `routes/chat`; web `chat`; `db` (chat) | `routes/conversations`, `routes/widget`, `jobs/email`; web `conversation` inside `inbox`; `db` (conversations); names CHT-11 to CHT-13; backend-dev added for routes and contract | ADR 0014 section 16; CHT-11 to CHT-13 |
+| 6 | Epic map, CHT | `routes/chat`; web `chat`; `db` (chat) | `routes/conversations`, `routes/widget`, `jobs/email`, `svc/storage` (`releaseAttachments`); web `conversation` inside `inbox`; `db` (conversations); names CHT-11 to CHT-13; backend-dev named for the routes and the contract, which are paths it already owns | ADR 0014 section 16; CHT-11 to CHT-13 |
 | 7 | Epic map, PRV | `jobs/retention` | also conversations (PRV-06), `routes/conversations` for delete-one, `purgeConversation` in `svc/privacy` | PRV-06, ADR 0016 section 7 |
 | 8 | Story changes table | | a row for ARCH-05 | this story |
 | 9 | `templates/fixture.md`, `templates/playwright-spec.md` | `ChatPanelPage`; a chat started through the pre-chat form | `ConversationPage`; the chat starts with a first message, no form | CHT-02a, WS-09 |
+| 10 | Header, the status lines | | one line: "Changed by ARCH-05 (#212, 10 December 2026), awaiting Mohsin's approval" | so a reader of the approved map knows changes are pending |
 
 Not changed, on purpose: `packages/services/src/chat/` keeps its name, because CLAUDE.md's lane
 table, rule 5 and CODEOWNERS name that path; `e2e/fixtures/chat.fixture.ts` keeps its name.

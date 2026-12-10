@@ -30,7 +30,7 @@ sequenceDiagram
 
   Note over U,P: NUMBER AND STORE, one transaction
   U->>P: BEGIN, set_config('app.tenant_id', tenant, true)
-  U->>P: SELECT the conversation row FOR NO KEY UPDATE (the only lock; RLS hides other workspaces)
+  U->>P: SELECT the conversation row FOR NO KEY UPDATE (the only lock, RLS hides other workspaces)
   U->>P: check the caller: the visitor of this conversation, or the agent who has it
   U->>P: look for a message with this conversation and client_msg_id
 

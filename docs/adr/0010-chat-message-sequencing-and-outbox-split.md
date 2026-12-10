@@ -12,6 +12,8 @@
 - **Superseded in part by ADR 0012 section 10:** chat offers and the queue are Postgres rows
   whose events ride the outbox, the re-queue event is `chat.requeued`, and `chat.ended` gains
   `reason`. Sections 7 and 10 and the follow-ups mark each place.
+  **ADR 0012 is itself superseded by ADR 0015 (ARCH-05):** read ADR 0015 section 12 for these
+  events. Queue counts no longer exist (ADR 0011 D4).
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-05a and CHT-10.
 - Changed in fix round 1 (10 Dec 2026) after the reviews of PR #186: question 7 carries the
   conditions for keeping recovery on, and nothing that is not public goes to the `/staff` chat
@@ -285,7 +287,9 @@ nothing was committed, or the event concerns one socket only, it is sent directl
 exceptions: `chat:message` is sent directly for speed and has an outbox twin, `chat:sync`; and
 `chat:seen` is sent directly because the next one, or the next read, corrects a lost one.
 
-**Superseded in part by ADR 0012 section 10** (written after this section, in the same story).
+**Superseded in part by ADR 0012 section 10** (written after this section, in the same story),
+which ADR 0015 section 12 has since replaced (ARCH-05): read the events there; queue counts no
+longer exist (ADR 0011 D4).
 The rule above stands. What changed is the last row of the table: chat offers and queue counts
 are not Valkey state. They are Postgres rows, so a commit is behind each and they ride the
 outbox. The re-queue event this section left open is `chat.requeued`.
@@ -662,9 +666,10 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 
 ## Questions Mohsin checks at G0
 
-> **Superseded (ARCH-05).** Questions 1, 2, 4, 8, 9 and 11 were written for "a chat is a
-> ticket" and are not asked. Questions 3, 5, 6, 7 and 10 are asked again, unchanged in
-> substance, as questions 8 to 10 of ADR 0014. Answer them there.
+> **Superseded (ARCH-05).** Questions 1, 2, 4, 9 and 11 were written for "a chat is a
+> ticket" and are not asked. Questions 3, 5, 8 and 10 are asked again, unchanged in substance,
+> as question 8 of ADR 0014; question 6 is its question 9 and question 7 its question 10.
+> Answer them there.
 
 1. **Lock order.** The ticket row is locked before the chat row (ADR 0006), not the order in
    PRD section 16 step 2. Accept, and the one-line PRD change?
