@@ -815,7 +815,7 @@
       "id": 9,
       "type": "stat",
       "title": "Budget runs out on",
-      "description": "The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent. Dates are in UK format (dateTimeAsUK).",
+      "description": "The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent. Dates are in UK format (day/month/year).",
       "gridPos": {
         "x": 9,
         "y": 5,
@@ -1075,7 +1075,7 @@
       "id": 13,
       "type": "table",
       "title": "Phases",
-      "description": "One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is \"on track\" (under 80% of budget); \"watch\" is 80% and over, \"over\" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end. Dates are in UK format (dateTimeAsUK).",
+      "description": "One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is \"on track\" (under 80% of budget); \"watch\" is 80% and over, \"over\" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end. Dates are in UK format (day/month/year).",
       "gridPos": {
         "x": 0,
         "y": 10,
@@ -3292,7 +3292,7 @@
       "id": 31,
       "type": "table",
       "title": "Top 20 sessions",
-      "description": "The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates. Dates are in UK format (dateTimeAsUK).",
+      "description": "The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates. Dates are in UK format (day/month/year).",
       "gridPos": {
         "x": 0,
         "y": 94,
@@ -4678,7 +4678,7 @@
       "id": 42,
       "type": "stat",
       "title": "Telemetry health",
-      "description": "Whether the Claude Code exporter is being scraped, and when it last reported. Good is \"Reporting\" with a recent time. \"Not reporting\" means every number on this page may be stale, so check that a Claude Code session is open. Dates are in UK format (dateTimeAsUK).",
+      "description": "Whether the Claude Code exporter is being scraped, and when it last reported. Good is \"Reporting\" with a recent time. \"Not reporting\" means every number on this page may be stale, so check that a Claude Code session is open. Dates are in UK format (day/month/year).",
       "gridPos": {
         "x": 18,
         "y": 123,

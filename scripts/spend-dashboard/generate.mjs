@@ -205,11 +205,10 @@ const row = (title, y) => ({
 });
 
 /**
- * UK day/month/year dates. Grafana has no built-in UK unit (the id "dateTimeAsUK" renders as literal
- * text), so a custom moment format is used; UK_NOTE keeps the name searchable in panel descriptions.
+ * UK day/month/year dates. Grafana has no built-in UK unit, so a custom moment format is used.
  */
 const UK_DATE = 'time:DD/MM/YYYY HH:mm';
-const UK_NOTE = ' Dates are in UK format (dateTimeAsUK).';
+const UK_NOTE = ' Dates are in UK format (day/month/year).';
 const money = { unit: 'currencyUSD', decimals: 2 };
 
 function stat(title, description, pos, targets, o = {}) {
