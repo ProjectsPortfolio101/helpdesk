@@ -134,7 +134,10 @@ Fable design review (commit 748df8a).
 ### ARCH-02a: API contract (ADR 0008, PR #166)
 
 **Accepted (Mohsin, 10 Dec 2026, group A):** questions 1, 2, 3, 5 to 10, 12 to 20, 23, 25, 26, and the
-first two operations of 18. Still open (group B): 22, 24, 27. Question 11 answered 10 Dec 2026: **A,** a customer-safe `/requests`
+first two operations of 18. Still open (group B): 24, 27. Question 22 answered 10 Dec 2026: **A,** Postmark inbound with a 256-bit or
+longer random Basic password from a secrets manager compared in constant time, Postmark's IP allowlist
+in production from day one, a replay check on the message ID, and reply threading that does not trust
+From alone (EML-01); SES signatures come with the planned move to SES. Question 11 answered 10 Dec 2026: **A,** a customer-safe `/requests`
 resource (PRD section 15, PRD PR to follow), built with the portal stories (WEB-03 #50); `/tickets` stays staff-only. Question 4 answered 10 Dec 2026: **B,** Google and Apple sign-in
 (IAM-03a #21, IAM-03b #117) moves to V1 with the stories kept unchanged (PRD PR #179); the OAuth
 callback is not on the MVP public list. The contract's three identity operations stay, unregistered, until V1.
