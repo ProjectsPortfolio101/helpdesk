@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { Timestamp, Uuid } from '../schemas/conventions.ts';
 import { UserRole } from '../schemas/sideloads.schema.ts';
 import {
+  CustomFieldInputValue,
   type Ticket,
   TicketPriority,
   TicketStatus,
@@ -129,14 +130,12 @@ export type TicketEventPayload = z.infer<typeof ticketEventPayloadSchema>;
 // 2. ticket_event.free_text (ADR 0006 section 1). The only schema here that may hold free strings.
 // ---------------------------------------------------------------------------------------------
 
-/** A custom field value as typed or picked; the field's type decides which JSON type it is. */
-const FreeTextValue = z.union([
-  z.string().max(10_000),
-  z.number(),
-  z.boolean(),
-  z.array(z.string().max(255)).max(100),
-  z.null(),
-]);
+/**
+ * A custom field value as typed or picked; the field's type decides which JSON type it is.
+ * The same schema the ticket requests accept (`TicketCustomFieldInput.value`), so the bounds of
+ * the request and of the event that records it cannot disagree.
+ */
+const FreeTextValue = CustomFieldInputValue;
 
 /**
  * The `ticket_event.free_text` column: old and new values of the fields classified `free_text`,

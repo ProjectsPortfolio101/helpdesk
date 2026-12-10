@@ -73,18 +73,27 @@ export const TicketCustomFieldValue = named(
   'The value of one custom field on a ticket.',
 );
 
-/** The same, as a request item (strict). */
+/**
+ * A custom field value as a request sends it: a text of at most 10 000 characters, a number, a
+ * boolean, a list of at most 100 options of at most 255 characters each, or null.
+ * ONE schema for the request and for the event that records the change: `ticket_event.free_text`
+ * (`src/events/event-payloads.ts`) imports it, so a value the API accepts always fits in its event.
+ * Rule for every request schema: each string has `.max(...)` and each array has `.max(...)`.
+ */
+export const CustomFieldInputValue = z.union([
+  z.string().max(10_000),
+  z.number(),
+  z.boolean(),
+  z.array(z.string().max(255)).max(100),
+  z.null(),
+]);
+
+/** The same, as a request item (strict, and bounded: see `CustomFieldInputValue`). */
 export const TicketCustomFieldInput = named(
   'TicketCustomFieldInput',
   z.strictObject({
     id: Uuid.describe('The ticket_field ID'),
-    value: z.union([
-      z.string().max(10_000),
-      z.number(),
-      z.boolean(),
-      z.array(z.string()),
-      z.null(),
-    ]),
+    value: CustomFieldInputValue,
   }),
   'Sets one custom field on a ticket.',
 );

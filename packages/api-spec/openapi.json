@@ -14723,7 +14723,7 @@
               { "type": "string", "maxLength": 10000 },
               { "type": "number" },
               { "type": "boolean" },
-              { "type": "array", "items": { "type": "string" } },
+              { "maxItems": 100, "type": "array", "items": { "type": "string", "maxLength": 255 } },
               { "type": "null" }
             ]
           }
