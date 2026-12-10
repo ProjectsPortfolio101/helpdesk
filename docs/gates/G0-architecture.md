@@ -111,8 +111,8 @@ Still open (group B): IP in clear, user agent, and ADR 0007's differences from P
 
 ### ARCH-01c: migrations under forced RLS (ADR 0002 amendment, PR #164)
 
-**Questions 1 to 3 accepted (Mohsin, 10 Dec 2026, group A).** Question 3: the orchestrator creates the
-production-shape test story before the first P1 migration.
+**Questions 1 to 3 accepted (Mohsin, 10 Dec 2026, group A).** Question 3: story INFRA-04 (#178), P0 step 2,
+before the first P1 migration.
 
 From the ADR 0002 section "Migrations under forced RLS" (questions 6 to 8 in the ADR), after the
 Fable design review (commit 748df8a).
