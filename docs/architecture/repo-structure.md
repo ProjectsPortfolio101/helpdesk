@@ -104,9 +104,11 @@ helpdesk/
 │   ├── api-spec/                           The contract: Zod 4 schemas, generated OpenAPI 3.1 and client
 │   │   ├── openapi.json                    Generated and committed; CI fails on drift
 │   │   └── src/
-│   │       ├── schemas/                    <resource>.schema.ts, wire format (snake_case)
-│   │       ├── rules/                      Condition and action JSON schemas for views, triggers, automations, macros
-│   │       ├── events/                     Outbox and webhook event payloads (resource.action)
+│   │       ├── schemas/                    <resource>.schema.ts, wire format (snake_case): operations, conventions, capabilities; rule-conditions and rule-actions JSON (RUL-01)
+│   │       ├── rules/                      The spec lint, lintSpec (ADR 0008)
+│   │       ├── fastify/                    registerContract and the RFC 9457 error handler (ADR 0008)
+│   │       ├── public-operations/          The named public list (security-reviewed; IAM-05 tests against it)
+│   │       ├── events/                     Stored event shapes: ticket_event payload and free_text, outbox and webhook payloads (resource.action), audit actions
 │   │       ├── problems/                   RFC 9457 problem types and error codes
 │   │       ├── client/                     Generated typed client (do not edit)
 │   │       └── generate/                   Script that writes openapi.json and the client
@@ -215,9 +217,9 @@ Each role below sets the rules for its own part of the tree. The architect revie
 
 ### Backend-dev: API, worker and shared packages
 
-- A request passes through four layers: **route** (`<area>.routes.ts`: path, Zod schemas from `api-spec`, auth `preHandler`, `requireCapability`), **handler** (`<area>.handlers.ts`: maps the request to a use-case call and the result to a response, with no SQL and no rules), **use case** (`packages/services`: opens `withTenant`, calls `domain` and `rules`, writes `ticket_event` and outbox) and **repository** (`<aggregate>.repository.ts`: Drizzle queries only, never `select *`).
+- A request passes through four layers: **route** (`<area>.routes.ts`: one `registerContract` call that maps each `operationId` to its handler; path, schemas and capability come from `api-spec`, never retyped, ADR 0008), **handler** (`<area>.handlers.ts`: maps the request to a use-case call and the result to a response, with no SQL and no rules), **use case** (`packages/services`: opens `withTenant`, calls `domain` and `rules`, writes `ticket_event` and outbox) and **repository** (`<aggregate>.repository.ts`: Drizzle queries only, never `select *`).
 - **Why `packages/services`.** Worker jobs need the same use cases as the API. Automations update tickets, inbound email creates them, and erasure redacts them. Apps cannot import each other, so the shared layer needs its own package (decision D1).
-- **Errors.** Domain and use cases throw typed `AppError`s, with codes defined in `api-spec/src/problems`. The `errors` plugin is the only place that turns them into RFC 9457 responses, and it logs unknown errors once with the request, tenant and user IDs.
+- **Errors.** Use cases throw `ProblemError` with a code from `PROBLEM_TYPES`, both defined in `api-spec/src/problems` (ADR 0008). The `errors` plugin is the only place that turns them into RFC 9457 responses, and it logs unknown errors once with the request, tenant and user IDs.
 - **Logging.** Fastify's built-in pino logger with OpenTelemetry trace IDs. Redaction paths are set in `observability/logger.ts`, and message bodies, emails and tokens are never logged.
 - **Migrations** are numbered SQL files in `packages/db/migrations`, written expand-then-contract and never edited after merge. From `0015` each one is copied from `docs/architecture/templates/migration.md` (ADR 0002, "Migrations under forced RLS") and checked by `pnpm --filter @helpdesk/db lint:migrations`. **Seeds** are split into `demo/` (TEN-04) and `test/`.
 - **Jobs:** one file per job in `apps/worker/src/jobs/<area>/`. Each job parses its payload with the queue's schema, runs one use case, and is idempotent by job ID.
@@ -312,7 +314,7 @@ The draft PR adds 12 templates under `docs/architecture/templates/`. They are wr
 | Template | Target path | Shows |
 | --- | --- | --- |
 | Component | `apps/web/src/features/<feature>/components/<name>.tsx` | `@helpdesk/ui` primitive, `next-intl` string, accessible status; the TanStack Query hook beside it |
-| API route and handler | `apps/api/src/routes/<area>/<area>.routes.ts`, `.handlers.ts` | Schemas from `api-spec`, `requireCapability`, `If-Match`; the handler calls a use case and nothing else |
+| API route and handler | `apps/api/src/routes/<area>/<area>.routes.ts`, `.handlers.ts` | `registerContract` from `api-spec` (ADR 0008), typed `ContractHandler`, `If-Match`; the handler calls a use case and nothing else |
 | Use case | `packages/services/src/<aggregate>/<verb>-<noun>.ts` | `withTenant`, pure domain and rules calls, `ticket_event` with `source`, outbox |
 | Repository | `packages/services/src/<aggregate>/<aggregate>.repository.ts` | Drizzle with explicit columns, row lock, cursor pagination, tenant transaction only |
 | Queue and job | `apps/worker/src/queues/<queue>.queue.ts`, `jobs/<area>/<name>.job.ts` | BullMQ 6 queue with a Zod payload, idempotent job, Job Scheduler note |
@@ -340,7 +342,7 @@ Every epic has a home in each layer it touches and a Playwright folder. Vitest t
 | WEB Web form and portal | `routes/tickets` (portal scope), `routes/users` | `svc/portal` | web: `web-form`, `portal-requests`, `portal-profile`; route groups `(portal)` and `(help)` | `specs/web` | frontend-dev, backend-dev |
 | CHT Live chat | `routes/chat`, `realtime/gateways`, `jobs/chat-routing` | `realtime` (protocol, client, server), `svc/chat`, `db` (chat) | widget: all `features/`; web: `chat` | `specs/cht` (two contexts) | realtime-dev, frontend-dev |
 | ADM Admin model | `routes/groups`, `routes/organizations`, `routes/ticket-fields`, `routes/schedule` | `domain/admin`, `svc/admin`, `db` (admin) | web: `admin-groups`, `admin-fields`, `admin-forms`, `admin-hours` | `specs/adm` | backend-dev, frontend-dev |
-| RUL Rule engine | `routes/views`, `routes/macros`, `routes/triggers`, `routes/automations`, `jobs/rules`, `jobs/automations` | `rules`, `api-spec/rules`, `svc/rules` | web: `rule-builder`, `macros`, `views` | `specs/rul` | backend-dev, frontend-dev |
+| RUL Rule engine | `routes/views`, `routes/macros`, `routes/triggers`, `routes/automations`, `jobs/rules`, `jobs/automations` | `rules`, `api-spec/schemas` (`rule-*.schema`), `svc/rules` | web: `rule-builder`, `macros`, `views` | `specs/rul` | backend-dev, frontend-dev |
 | SLA SLAs | `routes/sla`, `jobs/sla`, `schedulers/sla-tick` | `domain/sla` (business-hours maths), `svc/sla` | web: `sla` badges and admin | `specs/sla` (fake clock) | backend-dev, frontend-dev |
 | KB Knowledge base | `routes/help-center` | `domain/kb`, `svc/kb`, `db` (kb, full-text search) | web: `kb-editor`, `help-centre`; route group `(help)` | `specs/kb` | backend-dev, frontend-dev |
 | AI Agent assist | `routes/ai`, `jobs/ai` | `ai` (gateway, prompts, redaction), `svc/ai`, `evals/` | web: `ai-assist` | `specs/ai` plus `evals/cases` | ai-engineer, frontend-dev |
@@ -423,7 +425,7 @@ These are proposals only, and none of them is in the draft PR. Mohsin edits CLAU
 | ARCH-01a (#11) | Schema files are `packages/db/src/schema/<area>.ts`. Adds `rls.integration.test.ts` as the RLS fitness check and `withTenant` in `packages/db/src/tenant.ts`. |
 | ARCH-01b (#113) | Outbox and `ticket_event` helpers in `packages/services/src/{events,outbox}/`. Event payload schemas in `packages/api-spec/src/events/`. |
 | ARCH-01c (#162) | Adds `docs/architecture/templates/migration.md`, the migration lint `packages/db/src/migration-lint.ts` (`lint:migrations`, in `pnpm verify`) and its fixtures in `packages/db/src/__fixtures__/migrations/`. |
-| ARCH-02a (#12) | `api-spec` layout: `src/schemas`, `src/rules`, `src/events`, `src/problems`, `src/client`, `src/generate`, with `openapi.json` at the package root. Picks the Fastify Zod type provider in its ADR. |
+| ARCH-02a (#12) | `api-spec` layout: `src/schemas`, `src/rules` (the spec lint), `src/events`, `src/problems`, `src/client`, `src/generate`, plus `src/fastify` and `src/public-operations` added by ADR 0008, with `openapi.json` at the package root. ADR 0008 picks `fastify-type-provider-zod`. |
 | ARCH-02b (#114) | `packages/realtime` exports `protocol`, `client` and `server`. The gateway sits in `apps/api/src/realtime/gateways/`, and chat use cases in `packages/services/src/chat/`. |
 | ARCH-02c (#112) | Auth boundary is `apps/api/src/auth/` only. Capabilities are pure in `packages/domain/src/permissions/`. |
 | New: INFRA-03 | Scaffold `packages/services` and `packages/testing`, the `e2e` and `evals` workspaces, `check-boundaries` and `check-tokens`, and the ESLint boundary blocks. Owner devops-engineer; lanes architect and test-engineer. Runs after this plan is approved and before the first P1 story. |

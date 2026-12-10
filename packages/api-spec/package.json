@@ -4,14 +4,37 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "generate": "node src/generate/generate.cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
     "test:integration": "vitest run --passWithNoTests integration.test"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client/api-client.ts",
+    "./events": "./src/events/event-payloads.ts",
+    "./fastify": "./src/fastify/register-contract.ts",
+    "./fastify/event-stream": "./src/fastify/event-stream.ts",
+    "./fastify/problem-error-handler": "./src/fastify/problem-error-handler.ts",
+    "./generate": "./src/generate/build-openapi-document.ts",
+    "./operations": "./src/schemas/operations.ts",
+    "./problems": "./src/problems/problem.ts",
+    "./public-operations": "./src/public-operations/public-operations.ts",
+    "./rules": "./src/rules/lint-spec.ts",
+    "./schemas/*": "./src/schemas/*.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "fastify-type-provider-zod": "^7.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@helpdesk/typescript-config": "workspace:*"
+    "@apidevtools/swagger-parser": "^13.1.0",
+    "@helpdesk/typescript-config": "workspace:*",
+    "prettier": "^3.0.0",
+    "typescript": "^7.0.2"
   }
 }
