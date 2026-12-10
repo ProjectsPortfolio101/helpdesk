@@ -239,6 +239,26 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
     Recommended: owner transfer in V1 with a support runbook that verifies identity and writes an
     audit row; a workspace-deletion runbook (with backup expiry) before the first paying tenant (G4).
 
+### Live chat redesign (Mohsin, 10 Dec 2026)
+
+**Decision:** live chat is a separate product made of conversations, not tickets. An agent can turn
+a conversation into a ticket by taking the visitor's details, which creates or finds the customer
+record. Chat has its own tab and inbox; a unified home dashboard shows every product on one landing
+page. **All of G0 is held until live chat is redesigned** (Mohsin chose this over splitting the
+gate). Consequences:
+
+- ADR 0010, 0012 and 0013 assume "chat = ticket" and will be revised; 0009 and 0011 mostly stand.
+  The ARCH-02b group A and B questions below are on hold until the revision.
+- PRD: CHT-01 to CHT-10, sections 14 to 17, and WS-05, WS-08, IAM-08, PRV-01, PRV-02a, PRV-05,
+  RPT-01, RPT-02, INT-01, INT-03, ADM-05, TEN-05, TEN-06 to be reviewed; new stories for the
+  conversations inbox, "turn into ticket", the unified home dashboard, conversation reports and
+  conversation retention.
+- Merged groundwork built for "chat = ticket" (migration `0005_chat`, `schema/chat.ts`,
+  `chat.schema.ts`, `widget.schema.ts`) is changed by a follow-up, never by editing a merged
+  migration.
+- Plan: research, product decisions with Mohsin, PRD PRs, screen design, ADR revision, reviews,
+  then G0 is signed whole. Roles proposed: a product researcher and a product designer agent.
+
 ### ARCH-02b: real-time design
 
 From ADRs 0009 to 0013 (Fable, four runs, PR #186). 60 questions (0009: 11, 0010: 11, 0011: 9,
