@@ -37,3 +37,9 @@ All notable changes to this project are recorded here. The format follows
   (ADRs 0006 and 0007). The database keeps IP addresses in clear for 30 days, then hashes them, and
   keeps audit entries for 400 days. Migrations 0012 to 0014 add the three tables; the down step for
   0013 empties the webhook delivery log. (Issue #113, PR #158)
+
+### Cut
+
+- IAM-03 Linking a Google or Apple account for quicker sign-in moves to V1. Customers sign in with
+  email and password in the MVP. Decided at gate G0 on 10 Dec 2026; split into IAM-03a (Google, issue
+  #21) and IAM-03b (Apple, issue #117). (PRD PR #179)
