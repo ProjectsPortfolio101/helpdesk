@@ -3248,7 +3248,7 @@ Scenario: Agent must keep a group
 Scenario: Delete a group with open tickets
   Given Billing has 12 open tickets
   When Marco deletes Billing and chooses Support as the target group
-  Then the 12 tickets move to Support with an event whose source is "admin"
+  Then the 12 tickets move to Support, each with a history event whose source is "agent" and whose actor is Marco
   And Billing no longer appears in pickers
 
 @ADM-01 @api @security
@@ -5807,7 +5807,7 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 
 ## 15. API design
 
-One REST API serves the agent app, portal, widget and (from V1) public API keys. It is specified OpenAPI-first in `packages/api-spec/openapi.yaml`; server validation and the TypeScript client are generated from it. Resource names follow Zendesk's API so the importer and anyone who knows Zendesk can map them.
+One REST API serves the agent app, portal, widget and (from V1) public API keys. It is specified contract-first: Zod 4 schemas in `packages/api-spec` are the source, and from them come the committed OpenAPI 3.1 document `packages/api-spec/openapi.json`, the server validation and the TypeScript client (ADR 0001). Resource names follow Zendesk's API so the importer and anyone who knows Zendesk can map them.
 
 ### Conventions
 
