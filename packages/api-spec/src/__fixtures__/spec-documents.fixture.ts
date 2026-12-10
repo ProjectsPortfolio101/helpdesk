@@ -222,3 +222,39 @@ export function documentWithUnlistedPublicOperation(): Json {
   };
   return doc;
 }
+
+/**
+ * The clean document plus `GET /fixture_events`, a Server-Sent Events operation behind a session.
+ * `namesEvents` false leaves out `x-event-schema`, the one thing the `event-stream` rule checks;
+ * `eventRef` points it at a component (default: one that exists).
+ */
+export function documentWithEventStream(
+  options: { namesEvents?: boolean; eventRef?: string } = {},
+): Json {
+  const { namesEvents = true, eventRef = '#/components/schemas/FixtureEvent' } = options;
+  const doc = cleanDocument();
+  (doc['paths'] as Record<string, Json>)['/fixture_events'] = {
+    get: {
+      operationId: 'streamFixtureEvents',
+      security: session,
+      responses: {
+        '200': {
+          description: 'Server-Sent Events',
+          content: {
+            'text/event-stream': {
+              schema: { type: 'string' },
+              ...(namesEvents ? { 'x-event-schema': { $ref: eventRef } } : {}),
+            },
+          },
+        },
+        ...errorResponses(),
+      },
+    },
+  };
+  const schemas = (doc['components'] as Json)['schemas'] as Json;
+  schemas['FixtureEvent'] = {
+    type: 'object',
+    properties: { type: { type: 'string' }, id: { type: 'string' } },
+  };
+  return doc;
+}

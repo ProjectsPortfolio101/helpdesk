@@ -15,6 +15,9 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerContract } from '@helpdesk/api-spec/fastify';
+import { guardCommittedFiles } from '../__fixtures__/committed-files-guard.fixture.ts';
+
+guardCommittedFiles();
 
 describe('@ARCH-02a The same schemas validate requests', () => {
   const apps: Array<ReturnType<typeof Fastify>> = [];

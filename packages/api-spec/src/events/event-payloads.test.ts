@@ -14,6 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { auditActions, eventPayloadSchemas, freeTextSchema } from '@helpdesk/api-spec/events';
+import { guardCommittedFiles } from '../__fixtures__/committed-files-guard.fixture.ts';
 import { findFreeTextFields } from '../__fixtures__/free-text-walker.fixture.ts';
 import {
   cleanPayload,
@@ -21,6 +22,8 @@ import {
   leakyNested,
   leakySubject,
 } from '../__fixtures__/leaky-payloads.fixture.ts';
+
+guardCommittedFiles();
 
 describe('@ARCH-02a the free-text walker (proves the payload test can fail)', () => {
   it('@ARCH-02a @unit catches a free-text string field', () => {

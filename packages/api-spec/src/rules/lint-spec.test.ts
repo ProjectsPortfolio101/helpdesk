@@ -20,12 +20,16 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { lintSpec } from '@helpdesk/api-spec/rules';
 import { publicOperations } from '@helpdesk/api-spec/public-operations';
+import { guardCommittedFiles } from '../__fixtures__/committed-files-guard.fixture.ts';
 import {
   brokenCases,
   cleanDocument,
+  documentWithEventStream,
   documentWithUnlistedPublicOperation,
   unlistedPublicOperation,
 } from '../__fixtures__/spec-documents.fixture.ts';
+
+guardCommittedFiles();
 
 const committed = JSON.parse(
   readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8'),
@@ -128,5 +132,31 @@ describe('@ARCH-02a @security Unauthenticated access is explicit', () => {
       }
     }
     expect(unlisted).toEqual([]);
+  });
+});
+
+describe('@ARCH-02a a Server-Sent Events response names its events', () => {
+  it('@ARCH-02a @unit a stream that names its event schema lints clean (baseline)', () => {
+    expect(lintSpec(documentWithEventStream())).toEqual([]);
+  });
+
+  it('@ARCH-02a @unit fails a stream that names no events, naming the operation', () => {
+    const problems = lintSpec(documentWithEventStream({ namesEvents: false }));
+    expect(problems.length).toBeGreaterThan(0);
+    for (const problem of problems) {
+      expect(
+        names(problem, 'GET', '/fixture_events', 'streamFixtureEvents'),
+        JSON.stringify(problem),
+      ).toBe(true);
+    }
+    expect(JSON.stringify(problems)).toContain('event-stream');
+  });
+
+  it('@ARCH-02a @unit fails a stream whose event schema does not exist', () => {
+    const problems = lintSpec(
+      documentWithEventStream({ eventRef: '#/components/schemas/NoSuchEvent' }),
+    );
+    expect(problems.length).toBeGreaterThan(0);
+    expect(JSON.stringify(problems)).toContain('NoSuchEvent');
   });
 });
