@@ -8,6 +8,9 @@
   this story cover sequencing and the outbox split, presence and routing, and the unverified
   requester.
 - Longer than one page on purpose: it is realtime-dev's brief for every socket story.
+- Changed in fix round 1 (10 Dec 2026) after the security review of PR #186: connection state
+  recovery off is the recommendation for the MVP, and section 8 says what the gate must also do
+  if it stays on (finding M1).
 
 ## Context
 
@@ -66,10 +69,10 @@ next ADR). Revisit on the signals under "Revisit when".
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. On, with a gate before the replay and the middleware after it (chosen) | Keeps ADR 0001: a short drop needs no REST call. The gate uses the adapter's public `restoreSession` method, about 30 lines. | Our own code around a library seam; must be re-tested on every Socket.IO or adapter upgrade. |
+| A. On, with a gate before the replay and the middleware after it (only if Mohsin keeps recovery on; section 8 is then built in full) | Keeps ADR 0001: a short drop needs no REST call. The gate uses the adapter's public `restoreSession` method, about 30 lines. | Our own code around a library seam; must be re-tested on every Socket.IO or adapter upgrade. A stored session is not tied to its namespace, and the gate can only run after the adapter has read the stream (security finding M1), so it also needs a namespace check and a restore limit. |
 | B. On, with `skipMiddlewares: false` and nothing else | No code of ours. | The finding above: missed events are sent before the check. An agent deactivated during a drop still receives up to 2 minutes of events. |
 | C. On, with `skipMiddlewares: true` (the library default) | Fastest reconnect. | No check at all on reconnect. Socket.IO's own documentation warns that blocked users can reconnect. |
-| D. Off; clients replay by sequence only | Nothing to gate. One reconnect path instead of two. | Changes the stack line of ADR 0001 and the CHT-10 definition of "Replay"; every blip costs one replay call. **This is the fallback** if the gate cannot be built or breaks twice on upgrades. |
+| D. Off; clients replay by sequence only (**recommended for the MVP**: ADR 0010 question 7 and the security review, finding M1) | Nothing to gate and nothing to replay to the wrong socket. One reconnect path instead of two. Clients read by number after every connect anyway (ADR 0010 section 6), so no message depends on recovery. | Changes the stack line of ADR 0001 and the CHT-10 definition of "Replay"; every blip costs one read by number. |
 
 **Keeping an open socket honest**
 
@@ -115,7 +118,10 @@ next ADR). Revisit on the signals under "Revisit when".
 - Namespaces: `/staff` (agents, admins, owners; the session cookie only) and `/visitor` (the
   widget; `visitor_jwt` only). The default namespace `/` refuses every connection. No dynamic
   namespaces. Customers signed in to the portal get no socket in the MVP.
-- `connectionStateRecovery: { maxDisconnectionDuration: 120_000, skipMiddlewares: false }`.
+- **Connection state recovery is off for the MVP (recommended; section 8, question 2):** the
+  `connectionStateRecovery` option is left out of the server options. Only if Mohsin keeps it
+  on: `connectionStateRecovery: { maxDisconnectionDuration: 120_000, skipMiddlewares: false }`,
+  together with everything in section 8.
 - **Never emit without a room.** `io.emit(...)` and `namespace.emit(...)` reach every workspace,
   and the adapter also replays a room-less event to every recovered socket. Every emit goes
   through `emitToRoom(room, event, payload)` (section 10).
@@ -296,19 +302,55 @@ A right can end three ways; each has a bound.
 
 ### 8. Connection state recovery
 
+**Recommendation: off for the MVP.** It is ADR 0010 question 7's recommendation and the security
+review's (PR #186, finding M1); Mohsin decides at G0 (question 2).
+
+- **What "off" is.** The `connectionStateRecovery` option is not set. Socket.IO then stores no
+  session when a socket drops and never calls `restoreSession` (read in `socket.io`
+  `lib/socket.ts`, `_onclose`, and `lib/namespace.ts`, `_createSocket`; not run). A `pid` a
+  client presents is ignored. Every reconnect is a plain connect: the full handshake of section
+  3 or 4, the rooms of section 5 joined afresh, then the read by number of ADR 0010 section 6.
+- **No message depends on recovery** under either answer, so nothing else in this ADR changes.
+  With it off, the gate below is not built, and its CHT-10 tests are replaced by the one
+  "recovery off" test under "How it is tested".
+- **Why off (M1).** The adapter stores a dropped socket's session under `sio:session:<pid>`.
+  Neither that key nor the stored value names the namespace, and the room name
+  `t:<tenant>:chat:<id>` is the same string in `/staff` and in `/visitor`. So a visitor who
+  drops their `/visitor` socket and presents its `pid` on `/staff` would be sent up to 2 minutes
+  of the `/staff` events of their own chat before the `/staff` handshake refuses them. The gate
+  as first written passed that session: its stored `data` is a valid visitor context and its
+  room starts with the right workspace. Section 1's "no shared room to get wrong" would be
+  undone through recovery. And each attempt makes the API read what every workspace emitted
+  since an offset the client chose (ADR 0010 finding F3) before any check of ours can run.
+
+**Everything below applies only if Mohsin keeps recovery on.** Then all of it is required. The
+namespace check and the restore limit are the security review's conditions, not options.
+
 What Socket.IO does on a reconnect that presents its private session ID (`pid`) and last offset,
 and where we check:
 
 | Step | Socket.IO | Our check |
 | --- | --- | --- |
-| 1 | The adapter's `restoreSession(pid, offset)` reads the stored session (ID, rooms, `data`) from Valkey and deletes it | **The gate.** Our wrapper around `restoreSession` opens a tenant transaction for the stored `data.tenantId` and runs `revalidate` (section 7) on the stored `data` and rooms. Every room name, apart from the socket's own ID (Socket.IO always stores it as a room), must parse and start with `t:<data.tenantId>:`. If anything fails, throws or cannot be decided, it returns no session |
+| 1 | The adapter's `restoreSession(pid, offset)` reads the stored session (ID, rooms, `data`) from Valkey and deletes it | **The gate.** Our wrapper around `restoreSession` opens a tenant transaction for the stored `data.tenantId` and runs `revalidate` (section 7) on the stored `data` and rooms. Every room name, apart from the socket's own ID (Socket.IO always stores it as a room), must parse and start with `t:<data.tenantId>:`. **The stored `data.kind` must be the kind of the namespace whose adapter is restoring:** `'staff'` on `/staff`, `'visitor'` on `/visitor`; a missing or other `kind` returns no session (M1). If anything fails, throws or cannot be decided, it returns no session |
 | 2 | With a session: the socket gets its old ID, rooms and `data`, and the missed events are written to the client | none possible here, which is why the gate is at step 1 |
 | 3 | The namespace middleware runs (`skipMiddlewares: false`) | **The handshake of section 3 or 4, in full,** on the credential presented now. Its result must name the same principal as the restored `data` (staff: workspace, user and session; visitor: workspace and chat). For `/visitor`, the restored rooms, apart from the socket's own ID, must be exactly the chat room of the JWT's chat. A mismatch refuses the connection. On success `socket.data` is replaced by the fresh context |
 | 4 | `connection` fires with `socket.recovered === true` | the gateway starts the re-validation timer, as for any connection |
 
 - **No session at step 1 is not an error.** The client connects as new, the handshake runs, the
-  rooms of section 5 are joined afresh and the client replays by sequence (the next ADR). The
-  stored session is read with `GETDEL`, so a refused restore cannot be tried twice.
+  rooms of section 5 are joined afresh and the client replays by sequence (ADR 0010 section 6).
+  The stored session is read with `GETDEL`, so a refused restore cannot be tried twice.
+- **The namespace check (M1).** Each namespace has its own adapter instance, so the wrapper
+  knows which namespace is restoring. A session stored by `/visitor` is never restored on
+  `/staff`, and the reverse. Without this check a visitor's `pid` replays staff events.
+- **Restores are rate limited per IP address (M1).** The gate cannot make a restore cheap: the
+  wrapper sees the stored `data` only after the adapter's own method has deleted the session
+  and read the stream. A session is stored only when a transport drops, so every restore
+  attempt is a new WebSocket connection whose connect packet carries a `pid`. Those attempts
+  are counted per IP address with the limiter of SEC-08; over the limit the connection is
+  refused with `rate_limited` and the adapter is not called. The wrapper is not given the
+  address, so CHT-10 names the hook that sees both the address and the `pid`. If the library
+  offers none, the per-IP handshake limit (SEC-08) is the restore limit and its number is set
+  for that. Numbers: CHT-10.
 - **What the gate does and does not prove.** It proves the person the stored session belongs to
   still has every right the session holds, before one event is replayed: an agent deactivated
   during the drop, a visitor whose chat credentials ended, a ticket that left the agent's scope
@@ -322,7 +364,7 @@ and where we check:
   agent signs out and another signs in) closes its socket and creates a new one. It never reuses
   a socket object, because the object remembers the `pid`.
 - **If recovery fails or is off, nothing is lost.** Recovery is a shortcut; the sequence replay
-  of the next ADR is the guarantee (PRD section 16).
+  of ADR 0010 section 6 is the guarantee (PRD section 16).
 
 ### 9. Visitor credentials: rotation, reuse and tabs
 
@@ -404,8 +446,9 @@ and where we check:
 - A visitor whose token was copied loses the chat too, and starts a new one.
 - Rights that change quietly (scope, group, a shared view) can be up to 60 seconds stale on an
   open socket. Writes are never stale: the use case checks them.
-- Our own glue around Socket.IO, re-tested on every upgrade: the recovery gate. Renovate must not
-  auto-merge `socket.io` or `@socket.io/redis-streams-adapter`.
+- With recovery off there is no code of ours around Socket.IO's reconnect. If it stays on, the
+  recovery gate is our own glue around a library seam, re-tested on every upgrade. Either way
+  Renovate must not auto-merge `socket.io` or `@socket.io/redis-streams-adapter`.
 - ADR 0005 listed the socket handshake under "Not proven by the spike". It is designed here and
   still not proven by code: the first socket story proves it with the tests below.
 - **G4:** nothing here blocks the move. WebSocket only, so no sticky sessions; all shared state
@@ -431,9 +474,11 @@ is added to the named story's acceptance criteria by the orchestrator.
 | JWT expiry: `auth:expired` then a disconnect at `exp`; `auth:renew` with a good JWT keeps the socket; with a JWT for another chat or workspace it is disconnected | CHT-03 | expiry is ignored, or renewal accepts another chat |
 | Token rotation: the current token rotates; the previous one inside 30 seconds rotates; after 31 seconds, and any older one at any time, ends the credentials, the visitor sockets are disconnected, the JWT gets 404 on REST, and the body equals the answer to an expired token | CHT-03 | reuse is not detected, or a lost answer ends the chat |
 | Two tabs (Playwright, two pages in one context) bootstrap at once: one call, or two in sequence, and the chat survives | CHT-03 | tabs rotate each other out |
-| **Recovery, first test to write:** with the gate removed, an agent deactivated during a drop receives a missed event before the refusal (this pins the finding; if it stops being true the gate can go). With the gate: no event | CHT-10 | the library's order changed, or the gate is missing |
-| Recovery: chat credentials ended during the drop, and a ticket out of scope during the drop: plain connect, no replay. A recovered `/visitor` socket presenting a JWT for another chat is refused. A kicked socket is never `recovered` | CHT-10 | recovery skips a check |
-| The stored session in Valkey (`sio:session:*`) after a drop holds exactly the keys of section 2 | CHT-10 | a secret or personal data is in `socket.data` |
+| **Recovery off (the recommendation; replaces the four rows below).** The server options have no `connectionStateRecovery`. On each namespace, a client drops and reconnects presenting its `pid` and an offset: `socket.recovered === false`, no event emitted during the drop arrives, and no `sio:session:*` key exists in Valkey after the drop | the first story that attaches Socket.IO (CHT-04a by the PRD's order) | recovery is switched on without the gate, the namespace check and the restore limit |
+| *Only if recovery stays on.* **Recovery, first test to write:** with the gate removed, an agent deactivated during a drop receives a missed event before the refusal (this pins the finding; if it stops being true the gate can go). With the gate: no event | CHT-10 | the library's order changed, or the gate is missing |
+| *Only if recovery stays on.* **A visitor `pid` presented on `/staff` gets no replay:** a visitor drops its `/visitor` socket; events are emitted to the `/staff` room of its chat; a client presents that `pid` and offset on `/staff`: it receives no event and is refused. The same with a staff `pid` on `/visitor`. More restore attempts from one IP address than the limit: `rate_limited`, and `restoreSession` is not called | CHT-10 | a session is replayed in a namespace that did not store it (M1), or restores are unlimited |
+| *Only if recovery stays on.* Recovery: chat credentials ended during the drop, and a ticket out of scope during the drop: plain connect, no replay. A recovered `/visitor` socket presenting a JWT for another chat is refused. A kicked socket is never `recovered` | CHT-10 | recovery skips a check |
+| *Only if recovery stays on.* The stored session in Valkey (`sio:session:*`) after a drop holds exactly the keys of section 2 | CHT-10 | a secret or personal data is in `socket.data` |
 | No socket before a chat: loading the widget without a chat opens no WebSocket; the client lists only `websocket` | CHT-01 | a page view costs a socket |
 
 ## Follow-ups this decision causes
@@ -451,8 +496,11 @@ is added to the named story's acceptance criteria by the orchestrator.
 
 ## Revisit when
 
-- The recovery gate breaks on a Socket.IO or adapter upgrade twice, or the pinned test shows the
-  library now checks before it replays: switch recovery off (option D) or drop the gate.
+- Recovery is off and the read after each reconnect shows in load (QA-04), or a Socket.IO
+  release checks before it replays and ties a stored session to its namespace: recovery can be
+  looked at again, with section 8 in full and a new security review.
+- Recovery was kept on and the gate breaks on a Socket.IO or adapter upgrade twice: switch it
+  off (option D).
 - Re-validation shows in database load (more than about 5,000 open sockets): check per workspace
   in one query, or lengthen the interval for sockets that only listen.
 - Customers in the portal need live updates: a third namespace, never a wider `/staff`.
@@ -465,11 +513,16 @@ is added to the named story's acceptance criteria by the orchestrator.
 
 1. **Two namespaces.** Staff and visitors never share a room, so an event for both sides of a
    chat is sent twice, once in each shape. Accept, over one shared room?
-2. **Recovery sends missed events before it checks who is asking** (read in the library's
-   source, not yet run). Recommendation: keep recovery on, as ADR 0001 says, with our gate in
-   front of it, and make the first CHT-10 test pin the behaviour. The alternative is to switch
-   recovery off and replay by sequence only, which changes ADR 0001 and CHT-10's definition of
-   "Replay". Which do you want?
+2. **Connection state recovery: switch it off for the MVP (recommended; changed from run 1,
+   and the same decision as ADR 0010 question 7).** Recovery gives a socket that dropped for
+   under 2 minutes its missed events without a REST read. Three facts speak against it.
+   Socket.IO sends the missed events before it checks who is asking (read in the library's
+   source, not yet run). The security review (M1) found that a visitor could use it to replay
+   the staff side of their own chat, because a stored session is not tied to staff or visitor.
+   And clients read by number after every connect anyway, so recovery protects no message. Off
+   costs one line in ADR 0001 and changes CHT-10's "Replay" to "a database read by number". If
+   you keep it on, section 8 is built in full: the gate, the namespace check, the per-IP
+   restore limit and their CHT-10 tests. Which do you want?
 3. **30 seconds of grace for the previous visitor token.** Without it, a bootstrap answer lost
    to a page change ends the real visitor's chat. With it, a copied token works for 30 seconds
    after the visitor's own rotation. It softens security finding L1 and changes one sentence of

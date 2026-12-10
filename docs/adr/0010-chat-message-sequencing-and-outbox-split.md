@@ -7,6 +7,9 @@
   visitor credentials) and ADR 0009 (namespaces, rooms, the recovery gate). The next ADRs of this
   story cover presence and routing, and the unverified requester.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-05a and CHT-10.
+- Changed in fix round 1 (10 Dec 2026) after the reviews of PR #186: question 7 carries the
+  conditions for keeping recovery on, and nothing that is not public goes to the `/staff` chat
+  room (security finding M1).
 
 ## Context
 
@@ -376,6 +379,16 @@ record, so a socket and a REST read can never disagree.
   from the `source` of the history step that added the comment (`end_user`: `visitor`; `agent`:
   `agent`; anything else: `system`), never from comparing the author with today's requester,
   which a merge changes (ADR 0013).
+- **Nothing that is not public is emitted to the `/staff` chat room** (security finding M1).
+  The room `t:<tenant>:chat:<id>` has the same name in both namespaces, so it is treated as a
+  room whose events a visitor could one day be replayed. Every `comment` in a `chat:message`
+  sent to it has `public = true` and a `chat_seq`; the mapper that builds the `/staff`
+  `chat:message` payload throws on any other comment, as `toChatMessage` does. No event sent to
+  that room carries an internal note: not its body and not its ID. **The transfer's internal
+  note (ADR 0012 section 7) is never emitted to it.** Staff learn that a note exists from the
+  thin `ticket.*` poke of section 7 and read it over REST, which applies IAM-06; the chat panel
+  draws a note from that read, never from a chat-room event. The rule holds with recovery on
+  or off.
 - A payload a client sends is checked by a Zod validator in
   `packages/realtime/src/server/validators/`, typed against the protocol type. `protocol/` holds
   types and constants only, so the widget never loads Zod (`repo-structure.md`).
@@ -465,6 +478,7 @@ marked. Each row is added to the named story's acceptance criteria by the orches
 | Unit tests of the client ordering function with fake timers: 3, 1, 2 is shown as 1, 2, 3 with no read; a hole older than 250 ms causes one read; a repeat is dropped; `chat:sync` ahead causes one read | CHT-05a (unit) | the client shows out of order, twice, or never notices a hole |
 | The direct emit is switched off in the test: the other side still shows the message within 2 seconds | CHT-05a | `chat:sync` or the read is missing |
 | An internal note added during a chat: `chat_seq` NULL, `last_seq` unchanged, nothing on `/visitor`, the visitor's numbers stay 1, 2, 3. `toChatMessage` throws on a non-public comment (unit) | CHT-05a | a note takes a number or reaches a visitor |
+| **Nothing that is not public reaches the `/staff` chat room.** A `/staff` socket in the chat room records every event it receives. An internal note is added during the chat, and the chat is transferred with a note (ADR 0012 section 7): no recorded event contains the note's body or its comment ID, and every recorded `chat:message` has `comment.public === true` and a `chat_seq`. The `/staff` `chat:message` mapper throws on a non-public comment (unit) | CHT-05a (the note during a chat, the mapper); CHT-07 (the transfer's note) | a note or other staff-only content is sent to a room whose name a visitor's socket also holds (M1) |
 | The two CHECK constraints refuse a non-public comment with a number, and a `client_msg_id` without one | CHT-05a (`packages/db`) | the rule lives in code only |
 | A chat message writes exactly one outbox row, `chat.message_created` | CHT-05a | webhooks would receive chat messages |
 | A source scan: `chat_seq`, `client_msg_id` and `last_seq` are written only in `insertChatMessage` | CHT-05a | a second writer appears |
@@ -473,8 +487,8 @@ marked. Each row is added to the named story's acceptance criteria by the orches
 | Lint rule `no-direct-room-access` (ADR 0009) also covers the emitter's `to`, `in`, `emit`, `socketsJoin`, `socketsLeave`, `disconnectSockets`; only `realtime/server` imports `@socket.io/redis-streams-emitter` (`boundaries.json`) | the first story that attaches Socket.IO | a job builds a room name or emits on its own |
 | Every server event type takes exactly one object argument (a type test on the two event lists) | the first story that attaches Socket.IO | F5 |
 | The trim job removes entries older than 3 minutes and keeps newer ones | the first story that attaches Socket.IO | text stays in Valkey's memory |
-| Plain reconnect and recovered reconnect: missed messages are shown once, in order; two messages sent while offline are stored once each, in order | CHT-10 | replay duplicates or loses |
-| Recovery fails safe: with the client's offset trimmed out of the stream, with a malformed offset, and with Valkey stopped during the restore, the socket connects with `recovered === false`, the handshake has run and the client has read by number | CHT-10 | a failed restore is not a plain connect |
+| Plain reconnect (and recovered reconnect, only if recovery stays on: question 7): missed messages are shown once, in order; two messages sent while offline are stored once each, in order | CHT-10 | replay duplicates or loses |
+| *Only if recovery stays on.* Recovery fails safe: with the client's offset trimmed out of the stream, with a malformed offset, and with Valkey stopped during the restore, the socket connects with `recovered === false`, the handshake has run and the client has read by number | CHT-10 | a failed restore is not a plain connect |
 | A visitor JWT for chat 7 reading `after_seq` of chat 8, and an agent reading a ticket outside their scope: 404 | CHT-10 | replay crosses chats |
 | Valkey paused for 30 seconds: sends are stored and acknowledged, clients get `realtime:degraded`, read every 5 seconds and show the message within 6; afterwards nothing is shown twice | CHT-10 | the send path depends on Valkey |
 | k6 at the PERF-03 load for 10 minutes: p95 under 500 ms; the stream stays under `STREAM_MAX_LEN` and its oldest entry is at least 120 seconds old; one API restart at peak, after which every client holds every number; Valkey memory is reported | QA-04 (P6) | the estimate of section 9 is wrong |
@@ -531,13 +545,19 @@ F1 and F5 with the tests above; CHT-10 proves F3.
    small Valkey with no disk persistence and a memory cap (one more container; a devops story).
    The alternative is one Valkey with a daily file rewrite, accepting up to a day on disk and
    the shared memory. The code reads its connection from its own setting either way. Which?
-7. **Connection state recovery (adds to ADR 0009 question 2).** New facts: clients read by
-   number after every connect anyway, so recovery protects no message; one restore reads what
-   every workspace emitted since that socket's last event; typing can be replayed late; and the
-   gate is our own code around a library seam. With recovery off, sections 1 to 8 here are
-   unchanged and ADR 0009's gate is not built. **My recommendation changes from run 1: switch it
-   off for the MVP** (one line in ADR 0001; CHT-10's "Replay" becomes "a database read by
-   number"). If you keep it on, this ADR is sized for it and QA-04 decides.
+7. **Connection state recovery: switch it off for the MVP (the same decision as ADR 0009
+   question 2).** The facts: clients read by number after every connect anyway, so recovery
+   protects no message; one restore reads what every workspace emitted since an offset the
+   client chose; typing can be replayed late; the gate is our own code around a library seam;
+   and the security review (M1) found that with recovery on a visitor could replay the staff
+   side of their own chat, because a stored session is not tied to staff or visitor. With
+   recovery off, sections 1 to 8 here are unchanged and ADR 0009's gate is not built.
+   **Recommendation, mine since run 2 and the security review's: off for the MVP** (one line in
+   ADR 0001; CHT-10's "Replay" becomes "a database read by number"). If you keep it on, three
+   conditions from the security review apply (ADR 0009 section 8): the restore check requires
+   the stored `data.kind` to match the namespace that is restoring; restores are rate limited
+   per IP address; and CHT-10 gets the test that a visitor `pid` presented on `/staff` gets no
+   replay. The stream is sized for either answer and QA-04 decides the numbers.
 8. **Agents send chat messages over the socket only;** with no socket their messages wait. The
    visitor can also send over REST. A public reply added from the ticket screen during a live
    chat is a ticket reply, not a chat message, so CHT-09 disables that box while the chat is
