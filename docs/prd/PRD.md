@@ -1496,7 +1496,7 @@ Scenario: Result counts are announced
 
 | Term or number | Value |
 | --- | --- |
-| Grouped by type | Tickets, customers and organisations in separate groups; mixed versus grouped is open in #110 question 2 |
+| Grouped by type | Tickets, customers and organisations in separate groups, each ranked on its own (decided at G0, Mohsin, 10 Dec 2026: grouped, not one mixed list) |
 
 **Rules:**
 
