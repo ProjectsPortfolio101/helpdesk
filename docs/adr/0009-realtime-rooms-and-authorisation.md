@@ -10,7 +10,9 @@
 - Longer than one page on purpose: it is realtime-dev's brief for every socket story.
 - Changed in fix round 1 (10 Dec 2026) after the security review of PR #186: connection state
   recovery off is the recommendation for the MVP, and section 8 says what the gate must also do
-  if it stays on (finding M1).
+  if it stays on (finding M1); the 30-second grace is used at most once per rotation, the JWT
+  carries the token generation (`gen`), and the token and the JWT each carry their own `typ`
+  (sections 4 and 9, findings M2 and L2).
 
 ## Context
 
@@ -94,7 +96,7 @@ next ADR). Revisit on the signals under "Revisit when".
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. The token carries a generation number; an old generation ends the chat's credentials, except the one just before the current one for 30 seconds (chosen) | Reuse of any old token is detected with one column, no table of old tokens. The 30 seconds save the chat when an answer is lost: a visitor who clicks a link while bootstrap is in flight loads the next page with the old token. | A copied token still works for 30 seconds after the real visitor's rotation. Softens security finding L1; the security review must agree. |
+| A. The token carries a generation number; an old generation ends the chat's credentials, except the one just before the current one for 30 seconds, once per rotation (chosen) | Reuse of any old token is detected with one column, no table of old tokens. The 30 seconds save the chat when an answer is lost: a visitor who clicks a link while bootstrap is in flight loads the next page with the old token. | A copied token still works for 30 seconds after the real visitor's rotation. Softens security finding L1. The security review (PR #186, M2) accepts it on two conditions, both in section 9: the grace is used at most once per rotation, and the JWT carries the generation. |
 | B. The same with no grace period | L1 exactly as written. | Every bootstrap answer lost to a page change or a weak signal ends the chat for the real visitor. Bootstrap runs on every page view, so this is common. |
 | C. A table of every old token hash | Tokens can stay random values. | A row per rotation per chat for the same result as a counter. |
 
@@ -133,7 +135,8 @@ next ADR). Revisit on the signals under "Revisit when".
 ### 2. What a socket carries
 
 `socket.data` is the socket's context. The handshake sets it and every reconnect replaces it.
-Only renewal and re-validation (section 7) change `expiresAt`; no gateway handler writes to it.
+Only renewal and re-validation (section 7) change `expiresAt`, and only renewal changes `gen`; no
+gateway handler writes to it.
 It holds identity only:
 
 | Key | Staff | Visitor |
@@ -143,6 +146,7 @@ It holds identity only:
 | `userId` | the signed-in user | absent |
 | `authSessionId` | the `auth_session` row's ID | absent |
 | `chatSessionId` | absent | the chat the JWT is bound to |
+| `gen` | absent | the JWT's `gen`: the token generation it was issued with (section 9) |
 | `expiresAt` | when the session expires | the JWT's `exp` |
 
 - **No permissions in the context.** Role, `ticket_scope` and group membership are read from the
@@ -179,28 +183,34 @@ In this order; any failure is `unauthorized`:
 2. Read `visitor_jwt` from the `auth` payload. The widget passes `auth` as a function that reads
    the stored credentials at each attempt.
 3. Verify it with the one function REST uses for `visitor_token` operations
-   (`apps/api/src/auth/`): signature, a fixed algorithm, `exp`. Never a second verifier.
+   (`apps/api/src/auth/`): signature, a fixed algorithm, `exp`, and `typ` equal to
+   `visitor_jwt` (section 9: a visitor token presented here is refused). Never a second
+   verifier.
 4. The JWT's `tenant_id` must equal the workspace from step 1 (CHT-03 "Token from another
    workspace is refused": on the socket this is the refused connection).
 5. The JWT must carry `chat_session_id`. A JWT from before a chat exists is refused: the widget
    opens a socket only once it holds a chat that is `queued` or `active`, so a page view on a
    customer's website never costs a socket.
 6. Inside the tenant transaction, load that `chat_session`: it exists, its state is `queued` or
-   `active`, and its credentials have not ended (section 9).
+   `active`, its credentials have not ended, and the JWT's `gen` passes the generation check
+   (both section 9).
 7. Set the context and join the one room of section 5.
 
 There is no `Origin` rule here: the JWT is sent by the widget's own code, not by the browser, so
 another website cannot ride it.
 
-**Claims the socket reads:** `tenant_id`, `chat_session_id`, `exp`. CHT-01 chooses the signing
-key and library under these rules: one algorithm, named in the verifier, never taken from the
-token; the key comes from the environment with a key ID so it can be replaced (KMS at G4).
+**Claims the socket reads:** `typ`, `tenant_id`, `chat_session_id`, `gen`, `exp`. CHT-01 chooses
+the signing key and library under these rules: one algorithm, named in the verifier, never taken
+from the token; the key comes from the environment with a key ID so it can be replaced (KMS at
+G4); `typ` is required and checked (section 9).
 
-**Lifetimes** are those of ADR 0008 question 16 (recommended, awaiting Mohsin): the visitor token
-lasts 24 hours and is replaced at every bootstrap; the JWT lasts 15 minutes. If Mohsin chooses
-one 24-hour JWT instead, nothing here changes shape: `expiresAt` is 24 hours away, `auth:renew`
-is rarely used, and a copied JWT is good for a day instead of 15 minutes unless reuse is
-detected. Sections 7 and 9 already check the chat's credentials without relying on the short life.
+**Lifetimes: the visitor token lasts 24 hours and is replaced at every bootstrap; the JWT lasts
+15 minutes.** That is the recommended answer to ADR 0008 question 16 (awaiting Mohsin, question
+11 here), and the security review of PR #186 (M2) asks for the same. A copied JWT is then good
+for 15 minutes at most, and for less once the visitor bootstraps again (the generation check of
+section 9). If Mohsin chooses one 24-hour JWT instead, nothing here changes shape: `expiresAt` is
+24 hours away and `auth:renew` is rarely used. But a copied JWT then works until the visitor's
+next bootstrap (their next page view), and for the whole day if there is none.
 
 ### 5. Rooms
 
@@ -271,9 +281,10 @@ A right can end three ways; each has a bound.
   sooner, it runs `revalidate(tx, context, rooms)` in one tenant transaction: (a) the principal is
   still good, with the same checks as the handshake steps that read the database (staff: the
   session row exists and has not expired, the user is active and has a membership; visitor:
-  `expiresAt` has not passed, the chat is `queued` or `active` and its credentials have not
-  ended); (b) each watched room still passes `authoriseJoin`. If (a) fails the socket is
-  disconnected. For each room that fails (b) the socket leaves it and is told
+  `expiresAt` has not passed, the chat is `queued` or `active`, its credentials have not ended
+  and `socket.data.gen` passes the generation check of section 9); (b) each watched room still
+  passes `authoriseJoin`. If (a) fails the socket is disconnected. For each room that fails (b)
+  the socket leaves it and is told
   `room:left { kind, id }`. Re-validation never writes to the database, so it never extends a
   session. A timer is per connection and lives in the process that holds the connection;
   nothing else is kept in process memory.
@@ -284,8 +295,8 @@ A right can end three ways; each has a bound.
 - **Renewal (`/visitor` only).** The widget bootstraps 60 seconds before
   `visitor_jwt_expires_at` and sends `auth:renew { visitor_jwt }`. The handler runs handshake
   steps 3 to 6 on it through the same function as the handshake. The new JWT must name the same
-  workspace and the same chat as `socket.data`; then `expiresAt` is replaced. Anything else
-  disconnects the socket. Staff sockets have no renewal: the session cookie is not readable by
+  workspace and the same chat as `socket.data`; then `expiresAt` and `gen` are replaced. Anything
+  else disconnects the socket. Staff sockets have no renewal: the session cookie is not readable by
   the page, and a live session is seen by re-validation.
 - **The kick** is `disconnectRoom(room)`: Socket.IO's `disconnectSockets(true)` on one room,
   which reaches every API instance through the adapter. Rooms: `t:<tenant>:session:<id>` for one
@@ -372,21 +383,60 @@ and where we check:
 
 - **The token carries its generation.** The visitor token is a signed value holding `tenant_id`,
   `chat_session_id`, a generation number, a random ID and `exp` (opaque to the widget).
-  `chat_session` stores the hash of the current token (`visitor_token_hash`, SEC-03) and three
-  new columns: `visitor_token_generation`, `visitor_token_rotated_at` and `credentials_ended_at`.
+  `chat_session` stores the hash of the current token (`visitor_token_hash`, SEC-03) and four
+  new columns: `visitor_token_generation`, `visitor_token_rotated_at`,
+  `visitor_token_grace_used` and `credentials_ended_at`.
+- **Two types that cannot be mistaken for each other (security finding L2).** The token and the
+  JWT are both signed and both hold `tenant_id`, `chat_session_id` and `exp`. Each also carries
+  a `typ` inside what is signed: `visitor_token` in the token, `visitor_jwt` in the JWT (the
+  JOSE header's `typ` where the library signs it there, RFC 8725 section 3.11). The token
+  verifier requires `visitor_token` and the JWT verifier requires `visitor_jwt`; a missing or
+  other `typ` fails exactly like a bad signature. `aud`, required and checked the same way,
+  takes the place of `typ` only if CHT-01's library cannot require `typ`. Separate signing keys
+  may be added on top, never instead.
 - **Bootstrap with a token** (`POST /widget/sessions`), after the checks of ADR 0008 section 14,
   with the chat row locked:
 
   | The presented token | Result |
   | --- | --- |
   | Bad signature, expired, another workspace, unknown chat, issued before a chat existed, or the current generation with a hash that does not match | fresh credentials, `chat_session: null` (ADR 0008: not an error) |
-  | Current generation and the hash matches | **rotate**: generation plus 1, new hash, `visitor_token_rotated_at = now()`; answer with the new token and a new JWT |
-  | The generation just before the current one, within 30 seconds of `visitor_token_rotated_at` | treated as a repeat of a lost answer: **rotate** as above |
-  | Any other older generation, or the previous one after 30 seconds | **reuse: end the chat's credentials** |
+  | Current generation and the hash matches | **rotate**: generation plus 1, new hash, `visitor_token_rotated_at = now()`, `visitor_token_grace_used = false`; answer with the new token and a new JWT, both of the new generation |
+  | The generation just before the current one, within 30 seconds of `visitor_token_rotated_at`, and `visitor_token_grace_used` is false | treated as a repeat of a lost answer: **rotate** as above, except that it sets `visitor_token_grace_used = true` |
+  | The generation just before the current one when `visitor_token_grace_used` is true, or after 30 seconds; any older generation at any time | **reuse: end the chat's credentials** |
   | Credentials already ended | fresh credentials, `chat_session: null` |
 
   The status and body are the same for every row that does not resume (200, fresh credentials,
   `chat_session: null`), so a caller cannot tell a reused token from an expired one.
+- **The grace is used at most once per rotation (security finding M2).** A rotation granted
+  under the grace opens no new grace; the next normal rotation opens one again. Without the
+  flag, a copier and the visitor holding the same token could rotate each other every few
+  seconds for ever, and reuse would never be detected. With it: the visitor rotates (generation
+  n+1), the copier presents n inside 30 seconds and gets n+2 (the grace, now used), and the
+  visitor's next bootstrap, with n+1, ends the credentials whenever it comes. The honest case
+  still works: one lost answer is repeated once. Two answers lost in a row end the chat's
+  credentials and the visitor starts a new chat.
+- **The JWT carries the generation (`gen`, M2).** A JWT that names a chat carries `gen`: the
+  generation of the visitor token issued in the same answer (bootstrap, or
+  `POST /chat/sessions`). A JWT with no chat has no `gen` and opens no socket (section 4
+  step 5).
+- **The generation check** is one function next to the verifier, given the chat row (which every
+  caller has already read) and a `gen`:
+  1. `gen = visitor_token_generation`: pass;
+  2. `gen = visitor_token_generation - 1` and `now() < visitor_token_rotated_at + 30 seconds`:
+     pass;
+  3. anything else, a missing `gen` included: refuse.
+
+  It runs in four places and nowhere is it copied: the socket handshake (section 4 step 6),
+  `auth:renew`, every re-validation (section 7, on `socket.data.gen`) and every REST visitor
+  operation that names a chat. A refused `gen` is answered exactly like an expired JWT:
+  `unauthorized` at the handshake, `auth:expired` and a disconnect on an open socket, and on
+  REST the status an expired JWT gets. **It never ends the chat's credentials:** only a reused
+  token does that. The widget treats it as an expiry: it renews as under "Tabs" below and
+  connects again.
+- **What a rotation now cuts.** Every JWT of an earlier generation stops working 30 seconds
+  after the rotation on REST and at a handshake, and within 90 seconds on an open socket (the
+  30 seconds plus one re-validation interval). The visitor's own tabs are not cut: each sends
+  `auth:renew` when it sees the new credentials ("Tabs").
 - **Ending a chat's credentials** is one use case in `packages/services/src/chat/`: set
   `credentials_ended_at = now()` and `visitor_token_hash = NULL`, then kick the `/visitor` chat
   room (section 7). From then on every JWT of that chat is refused: by the socket handshake, by
@@ -407,9 +457,11 @@ and where we check:
 
   The answer to `POST /chat/sessions` also carries credentials; it is stored inside the same
   lock under the same rule. Each tab has its own socket and sends the stored JWT. A tab that
-  sees the stored value change (the `storage` event) sends `auth:renew` with the new JWT. Where
-  `navigator.locks` is missing, the widget runs steps 1 to 4 without the lock; the 30 seconds
-  and "newer wins" cover the race.
+  sees the stored value change (the `storage` event) sends `auth:renew` with the new JWT at
+  once, because its old JWT's `gen` is refused 30 seconds after the rotation. A tab that misses
+  the event gets `auth:expired`, is disconnected, reads the stored JWT and connects again; it
+  loses nothing (ADR 0010 section 6). Where `navigator.locks` is missing, the widget runs steps
+  1 to 4 without the lock; the 30 seconds and "newer wins" cover the race.
 
 ### 10. Where the code goes
 
@@ -433,7 +485,9 @@ and where we check:
 - `t:<tenant>:session:<id>` is new. The `chat` room exists once per namespace.
 - "The Redis adapter" is the Redis Streams adapter (ADR 0001).
 - ADR 0008 section 14 says a rotated token "is refused from then on"; here the token just before
-  the current one is accepted for 30 seconds (question 3).
+  the current one is accepted for 30 seconds, once per rotation (question 3).
+- The token and the JWT gain `typ`, and the JWT gains `gen`. Both are inside the signed values;
+  `VisitorCredentials` and every other contract shape are unchanged.
 - CHT-03 "Token from another workspace is refused ... with 403": bootstrap answers 200 with
   fresh credentials (ADR 0008 section 14); the refusal the scenario describes is the socket's.
 
@@ -443,7 +497,10 @@ and where we check:
   disconnects only through the functions of section 10.
 - An internal note cannot reach a visitor through a shared room, because there is none.
 - An event for both sides of a chat costs two emits, built from two schemas.
-- A visitor whose token was copied loses the chat too, and starts a new one.
+- A visitor whose token was copied loses the chat too, and starts a new one. So does a visitor
+  who loses two bootstrap answers in a row.
+- A rotation also ends every JWT issued before it, so a tab that misses the new credentials
+  reconnects once.
 - Rights that change quietly (scope, group, a shared view) can be up to 60 seconds stale on an
   open socket. Writes are never stale: the use case checks them.
 - With recovery off there is no code of ours around Socket.IO's reconnect. If it stays on, the
@@ -472,7 +529,10 @@ is added to the named story's acceptance criteria by the orchestrator.
 | The `/visitor` event types accept no staff-only payload (a type test, `tsc`) | CHT-05a | an internal note type-checks as a visitor event |
 | Revoked session, deactivated agent: the socket is disconnected; with the kick switched off in the test, within 60 seconds (fake clock) | the first story that attaches Socket.IO | a revoked session keeps its socket |
 | JWT expiry: `auth:expired` then a disconnect at `exp`; `auth:renew` with a good JWT keeps the socket; with a JWT for another chat or workspace it is disconnected | CHT-03 | expiry is ignored, or renewal accepts another chat |
-| Token rotation: the current token rotates; the previous one inside 30 seconds rotates; after 31 seconds, and any older one at any time, ends the credentials, the visitor sockets are disconnected, the JWT gets 404 on REST, and the body equals the answer to an expired token | CHT-03 | reuse is not detected, or a lost answer ends the chat |
+| Token rotation: the current token rotates; the previous one inside 30 seconds rotates (a lost answer); after 31 seconds, and any older one at any time, ends the credentials, the visitor sockets are disconnected, the JWT gets 404 on REST, and the body equals the answer to an expired token | CHT-03 | reuse is not detected, or a lost answer ends the chat |
+| The grace is used once: after a rotation granted under the grace, the token of the generation just before it, presented inside 30 seconds, ends the credentials; after the next normal rotation the grace works again. Ping-pong: two holders of one token bootstrap in turn every 10 seconds, and the third call ends the credentials | CHT-03 | two holders of one token can keep rotating each other and reuse is never detected (M2) |
+| The JWT's `gen`: after a rotation, a JWT of the generation before it is accepted for 30 seconds, then refused at the handshake, by `auth:renew` and by a REST visitor operation, each with the answer an expired JWT gets; an open socket holding it gets `auth:expired` and is disconnected within 90 seconds (fake clock); a JWT two generations old and a JWT with no `gen` are refused at once; none of these ends the chat's credentials. A second tab that sends `auth:renew` on the `storage` event keeps its socket | CHT-01 (the claim and the check); CHT-03 (after a rotation) | a copied JWT outlives the visitor's next bootstrap, or a stale JWT ends the chat |
+| `typ`, both directions: a visitor token presented as `visitor_jwt` (handshake, `auth:renew`, REST) is refused; a JWT presented to bootstrap as `visitor_token` gets fresh credentials and `chat_session: null`; a correctly signed value with no `typ` fails both verifiers | CHT-01 | one credential is accepted in place of the other (L2) |
 | Two tabs (Playwright, two pages in one context) bootstrap at once: one call, or two in sequence, and the chat survives | CHT-03 | tabs rotate each other out |
 | **Recovery off (the recommendation; replaces the four rows below).** The server options have no `connectionStateRecovery`. On each namespace, a client drops and reconnects presenting its `pid` and an offset: `socket.recovered === false`, no event emitted during the drop arrives, and no `sio:session:*` key exists in Valkey after the drop | the first story that attaches Socket.IO (CHT-04a by the PRD's order) | recovery is switched on without the gate, the namespace check and the restore limit |
 | *Only if recovery stays on.* **Recovery, first test to write:** with the gate removed, an agent deactivated during a drop receives a missed event before the refusal (this pins the finding; if it stops being true the gate can go). With the gate: no event | CHT-10 | the library's order changed, or the gate is missing |
@@ -485,7 +545,9 @@ is added to the named story's acceptance criteria by the orchestrator.
 
 | What | Story |
 | --- | --- |
-| Expand migration on `chat_session`: `visitor_token_generation integer NOT NULL DEFAULT 0`, `visitor_token_rotated_at timestamptz`, `credentials_ended_at timestamptz` (security review) | CHT-03 |
+| Expand migration on `chat_session`: `visitor_token_generation integer NOT NULL DEFAULT 0`, `visitor_token_rotated_at timestamptz`, `visitor_token_grace_used boolean NOT NULL DEFAULT false`, `credentials_ended_at timestamptz` (security review) | CHT-03 |
+| `typ` on the token and the JWT; `gen` in every JWT that names a chat; the generation check, in the one verifier | CHT-01 |
+| The G0 list: question 16's recommendation is the 15-minute JWT, and question 3's grace is once per rotation | orchestrator |
 | REST: every visitor operation that names a chat answers 404 once `credentials_ended_at` is set | CHT-03 |
 | Audit action `room.join_refused` in `auditActions` (`@helpdesk/api-spec/events`): `details: ['room_kind']`; area per question 5 | CHT-05a |
 | Lint rule `no-direct-room-access` | devops-engineer, with the first socket story |
@@ -504,8 +566,8 @@ is added to the named story's acceptance criteria by the orchestrator.
 - Re-validation shows in database load (more than about 5,000 open sockets): check per workspace
   in one query, or lengthen the interval for sockets that only listen.
 - Customers in the portal need live updates: a third namespace, never a wider `/staff`.
-- More than 1 in 1,000 chats end through reuse detection: look at the 30 seconds before
-  suspecting theft.
+- More than 1 in 1,000 chats end through reuse detection: look at the 30 seconds and the
+  once-only grace before suspecting theft.
 - The socket endpoint moves to another origin than the agent app: the `Origin` rule and the
   cookie's scope change.
 
@@ -523,11 +585,16 @@ is added to the named story's acceptance criteria by the orchestrator.
    costs one line in ADR 0001 and changes CHT-10's "Replay" to "a database read by number". If
    you keep it on, section 8 is built in full: the gate, the namespace check, the per-IP
    restore limit and their CHT-10 tests. Which do you want?
-3. **30 seconds of grace for the previous visitor token.** Without it, a bootstrap answer lost
-   to a page change ends the real visitor's chat. With it, a copied token works for 30 seconds
-   after the visitor's own rotation. It softens security finding L1 and changes one sentence of
-   ADR 0008 section 14 and the CHT-03 scenario "The token is rotated when a chat resumes" (the
-   old token is refused after 30 seconds). Accept 30, choose another number, or 0?
+3. **30 seconds of grace for the previous visitor token, usable once per rotation.** Without a
+   grace, a bootstrap answer lost to a page change ends the real visitor's chat. With it, a
+   copied token works for 30 seconds after the visitor's own rotation. The security review (M2)
+   accepts 30 seconds on two conditions, both now in section 9. First, the grace is used at
+   most once per rotation, so two holders of one token cannot keep rotating each other for
+   ever. Second, the JWT carries the token's generation, so a rotation also cuts copied JWTs:
+   after 30 seconds on REST, within 90 seconds on an open socket. It still softens security
+   finding L1 and changes one sentence of ADR 0008 section 14 and the CHT-03 scenario "The
+   token is rotated when a chat resumes" (the old token is refused after 30 seconds, or at once
+   if the grace was already used). Accept 30 with these conditions, choose another number, or 0?
 4. **When a token is reused, the real visitor loses the chat as well** and starts a new one; the
    agent sees the visitor gone. We cannot tell the two apart. Accept?
 5. **A refused room subscription is audited in the caller's workspace only** (CHT-05a says "an
@@ -545,5 +612,7 @@ is added to the named story's acceptance criteria by the orchestrator.
 10. **Room names differ from PRD section 16** (`t:<tenant_id>:` in front, one extra room per
     session). Accept the differences listed above, and the one-line change to
     `repo-structure.md` (room name builders move from `protocol/` to `server/`)?
-11. **Visitor token lifetime (ADR 0008 question 16)** is still open. This ADR is written to the
-    recommendation (24-hour token, 15-minute JWT) and works with either answer.
+11. **Visitor token lifetime (ADR 0008 question 16): the recommendation is the 15-minute JWT**
+    with the 24-hour visitor token, and the security review (M2) asks for the same. With one
+    24-hour JWT, a copied JWT works until the visitor's next page view, and for the whole day
+    if there is none. The design works with either answer. Choose the 15-minute JWT?
