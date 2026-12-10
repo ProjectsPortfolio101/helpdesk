@@ -166,6 +166,11 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
 24. Search: mixed list or groups (#110 question 2). Recommended: groups on screen; the contract
     serves both.
 25. Person export becomes an export record of kind `person_json`. Accept?
+27. Answered 10 Dec 2026 (security M1, PR #166): **B.** A chat links to an existing customer only on a
+    verified identity (signed in to the portal, or the IAM-08 signed widget identity). An email typed
+    in the pre-chat form never links the chat to an existing customer; an agent can merge after
+    confirming. CHT-02 "Returning customer is matched" changes (PRD PR to follow); ARCH-02b designs
+    how an unverified chat requester is stored.
 26. (Fix round 1, security H1) `PATCH /users/{id}` splits three ways: `PATCH /users/me` for
     everyone's own name, locale and timezone (`user.update_self`); `PATCH /users/{id}` staff only for
     customer profiles; `PATCH /users/{id}/agent_settings` for role, scope and chat capacity
