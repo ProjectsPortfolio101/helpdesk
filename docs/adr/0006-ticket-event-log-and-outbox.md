@@ -111,11 +111,14 @@ explains it. Migration `0012_ticket-events.sql`.
   changes a ticket by hand is `agent` with their user ID as `actor_id`; that includes the tickets
   moved when an admin deletes a group (ADM-01, Mohsin, 9 Dec 2026). There is no `admin` or
   `owner` source.
-- **Who picks `agent` or `end_user`.** When a person acts directly, the use case takes the source
-  from the actor's role in that workspace, never from the request: owner, admin or agent is
-  `agent`; an end user is `end_user`. An email reply, a web form submission and a chat message
-  are `end_user` with the ticket's requester (or the copied-in person who wrote) as actor; a chat
-  visitor always has a user row because `ticket.requester_id` is NOT NULL.
+- **Who picks `agent` or `end_user`.** The caller of the use case (a handler, a worker job)
+  passes the source. It is never read from a body field, header or query parameter. A staff-only
+  operation (ADR 0008 section 5) passes `agent`, as `templates/api-route.md` does. An operation
+  a customer can call passes `end_user` when the actor's role is end user and `agent` when it is
+  owner, admin or agent. An email reply, a web form submission and a chat message are `end_user`
+  with the person who wrote as actor; a chat visitor always has a user row because
+  `ticket.requester_id` is NOT NULL. The use case refuses `agent` with an end-user actor and
+  `end_user` with a staff actor (tested by TKT-01a).
 - **Not yet in the database.** `0012_ticket-events.sql` as merged has the list without
   `end_user` and the actor rule for `agent` only, so an `end_user` insert fails the CHECK today.
   A new migration (the next free number; never edit `0012`) replaces both CHECKs with the two

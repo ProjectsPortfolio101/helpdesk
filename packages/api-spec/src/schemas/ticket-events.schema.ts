@@ -9,13 +9,18 @@ import { named } from './registry.ts';
 import { SideloadedUser } from './sideloads.schema.ts';
 import { ticketParams } from './tickets.schema.ts';
 
-/** The `source` values of ADR 0006, as stored. */
+/**
+ * The `source` values of ADR 0006, as stored: what kind of thing made the change, never the
+ * person's role. `agent` is any staff member acting by hand (agent, admin or owner; there is no
+ * `admin` source). `end_user` is the customer (an email reply, the portal, the web form, a chat
+ * message). The pattern must stay equal to the CHECK on `ticket_event.source`.
+ */
 export const EventSource = z
   .string()
   .regex(
-    /^(agent|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/,
+    /^(agent|end_user|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/,
   )
-  .describe('agent, ai, api, system, rule:trigger:<id>, automation:<id> or macro:<id>');
+  .describe('agent, end_user, ai, api, system, rule:trigger:<id>, automation:<id> or macro:<id>');
 
 /** A value before or after a change: IDs, enum values, numbers, booleans, timestamps or text. */
 const ChangeValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);

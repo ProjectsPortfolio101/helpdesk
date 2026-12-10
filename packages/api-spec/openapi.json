@@ -14774,8 +14774,8 @@
           },
           "source": {
             "type": "string",
-            "pattern": "^(agent|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
-            "description": "agent, ai, api, system, rule:trigger:<id>, automation:<id> or macro:<id>"
+            "pattern": "^(agent|end_user|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+            "description": "agent, end_user, ai, api, system, rule:trigger:<id>, automation:<id> or macro:<id>"
           },
           "source_name": {
             "description": "Current name of the trigger, automation or macro, or \"Deleted trigger\"",

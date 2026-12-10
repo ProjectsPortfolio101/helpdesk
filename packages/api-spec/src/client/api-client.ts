@@ -1156,7 +1156,7 @@ export type TicketEvent = {
   ticket_id: string;
   /** Position in the ticket history: 1, 2, 3, no gaps */
   seq: number;
-  /** agent, ai, api, system, rule:trigger:<id>, automation:<id> or macro:<id> */
+  /** agent, end_user, ai, api, system, rule:trigger:<id>, automation:<id> or macro:<id> */
   source: string;
   /** Current name of the trigger, automation or macro, or "Deleted trigger" */
   source_name: string | null;

@@ -46,6 +46,8 @@ export const createTicketHandler: ContractHandler<'createTicket'> = async (reque
   const ticket = await createTicket({
     tenantId: request.tenant.id,
     actor: request.actor,
+    // A staff-only operation, so `agent` (also for an admin or owner). An operation a customer
+    // can call passes `end_user` when `request.actor` is an end user (ADR 0006 section 1).
     source: 'agent',
     input: request.body,
   });

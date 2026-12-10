@@ -597,11 +597,13 @@ listed keys and throws on an unlisted action (ADR 0007).
     every session operation is staff only unless it says `audience: 'all'`; nine do. Accept? It
     also means the portal's ticket screens have no operation until question 11 is answered
     (recommended there: `/requests`).
-21. **ADM-01 says moved tickets get an event "whose source is admin"; ADR 0006 has no such
-    source** (agent, ai, api, system, a trigger, an automation, a macro). Recommendation: change
-    the story to source `agent` with the admin as actor. The source says what kind of thing
-    acted; the person's role is already on the actor. A new source would be a migration and a
-    new value in every consumer for one case.
+21. **Answered (Mohsin, 9 Dec 2026): source `agent`, with the admin as actor.** ADM-01 said
+    moved tickets get an event "whose source is admin"; ADR 0006 has no such source and gets
+    none (PRD PR #169 changes the story). The source says what kind of thing acted; the person's
+    role is already on the actor. `DELETE /groups/{id}` names no source, so the contract did not
+    change. The one new source is `end_user`, for changes made by a customer (ADR 0006
+    question 1, same date): it is in `EventSource`, and in the database once the migration ADR
+    0006 section 1 describes has merged (TKT-01a).
 22. **Inbound email is "provider-signed" in the PRD, but Postmark does not sign inbound
     webhooks.** Its documentation offers HTTP Basic credentials in the webhook URL and a list of
     source IP addresses. Recommendation: "provider signature" means "whatever the provider's
