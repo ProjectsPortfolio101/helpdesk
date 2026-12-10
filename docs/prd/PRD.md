@@ -108,7 +108,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 
 ## 4. Scope and the MVP cut line
 
-The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
+The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0), less IAM-03 (Google and Apple sign-in, moved to V1 at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
 
 | Epic | Code | Build phase | Weeks | Depends on |
 | --- | --- | --- | --- | --- |
@@ -639,7 +639,7 @@ Scenario: An admin cannot reset a second factor in another workspace
 
 **As** Tom, a customer with a portal account, **I want** to link my Google or Apple account from my Security settings, **so that** I can sign in with one tap next time.
 
-Phase P1 · Size L (split IAM-03a Google linking and guards, 7 scenarios; IAM-03b Apple sign-in, 2 scenarios; tagged per split) · Depends on: IAM-01, WEB-04
+Phase V1 (moved out of the MVP at G0, Mohsin, 10 Dec 2026; the story is kept unchanged for V1) · Size L (split IAM-03a Google linking and guards, 7 scenarios; IAM-03b Apple sign-in, 2 scenarios; tagged per split) · Depends on: IAM-01, WEB-04
 
 ```gherkin
 @IAM-03a @ui
@@ -1496,7 +1496,7 @@ Scenario: Result counts are announced
 
 | Term or number | Value |
 | --- | --- |
-| Grouped by type | Tickets, customers and organisations in separate groups; mixed versus grouped is open in #110 question 2 |
+| Grouped by type | Tickets, customers and organisations in separate groups, each ranked on its own (decided at G0, Mohsin, 10 Dec 2026: grouped, not one mixed list) |
 
 **Rules:**
 
@@ -2525,7 +2525,7 @@ Scenario: Statuses are not shown by colour alone
 
 **As** Tom, **I want** to update my name, preferred language and password and manage linked sign-ins, **so that** my account stays accurate and secure.
 
-Phase P1 · Size S · Depends on: IAM-03, IAM-04
+Phase P1 · Size S · Depends on: IAM-04 (linked sign-ins arrive with IAM-03 in V1)
 
 ```gherkin
 @WEB-04 @api
@@ -5934,7 +5934,7 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 | Attachments | `POST /uploads` (returns token), `GET /attachments/{id}/download` | Upload then reference token in comment. |
 | Search | `GET /search?query=` | Mixed results with `result_type`. |
 | Users | `GET/POST /users`, `GET/PATCH/DELETE /users/{id}`, `GET /users/me`, `POST /users/{id}/export`, `POST /users/{id}/erase` | DELETE deactivates; erase is PRV-02. |
-| Identities | `GET /users/me/identities`, `POST /users/me/identities/{provider}/link`, `DELETE /users/me/identities/{id}` | IAM-03. |
+| Identities | `GET /users/me/identities`, `POST /users/me/identities/{provider}/link`, `DELETE /users/me/identities/{id}` | IAM-03 (V1). |
 | Sessions | `GET /users/me/sessions`, `DELETE /users/me/sessions/{id}` |  |
 | Organisations | `GET/POST /organizations`, `GET/PATCH/DELETE /organizations/{id}` |  |
 | Groups | `GET/POST /groups`, `GET/PATCH/DELETE /groups/{id}`, `/group_memberships` |  |
