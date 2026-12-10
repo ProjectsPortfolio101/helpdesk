@@ -8,7 +8,7 @@
 //        node scripts/spend-dashboard/generate.mjs --check    exit 1 when the file differs (as data)
 //        node scripts/spend-dashboard/generate.mjs --watch    keep the file current (compose service)
 //        add --file <path> to read or write another file (the drift test uses a tampered copy)
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -1387,4 +1387,20 @@ async function main() {
   if (writeIfChanged(file, wanted)) console.log(`wrote ${file}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
+/**
+ * True when this file is the script being run, not an import. Node gives `import.meta.url` with symlinks
+ * resolved but leaves `process.argv[1]` as typed, so a link anywhere in the path (macOS `/tmp`, a linked
+ * checkout) would make a plain compare false, and `--check` would then exit 0 without checking anything.
+ * No `argv[1]` (`node -e`) or a path that does not exist means "imported".
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) await main();
