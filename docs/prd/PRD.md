@@ -6206,7 +6206,7 @@ Every story in sections 5 to 13 was checked against Appendix A for a success pat
 - [ ] Seeded intent list for AI triage: use the generic 10 or tailor to ecommerce and SaaS demo tenants.
 - [ ] Whether agents may edit KB by default (current: yes, admins can revoke).
 - [ ] Bot check on the web form. Recommendation: Cloudflare Turnstile, as Cloudflare is already a sub-processor; confirm its cookie use at G4.
-- [ ] Owner transfer and workspace delete (in the permissions matrix, no story yet). Recommendation: V1, with a manual operations runbook until then.
+- [x] Owner transfer and workspace delete (in the permissions matrix, no story yet). Decided at G0 (Mohsin, 10 Dec 2026): self-service in V1; until then support follows written runbooks. Owner transfer verifies both people's identity, writes an audit row and notifies both. Workspace deletion covers export, deletion and backup expiry, and must exist before the first paying tenant (gate G4).
 - [ ] Dead-letter queue page (OPS-03). Recommendation: a platform-operator page behind Cloudflare Access, never in tenant admin; tenant admins see only their own rule errors and webhook failures (OBS-04).
 - [x] Ticket delete and spam clean-up for agents. Decided at G0 (Mohsin, 10 Dec 2026): ticket delete is in the MVP as a soft delete with a 30-day recoverable "Deleted tickets" view, as in Zendesk (TKT-09, P1). Bulk "mark as spam" stays in V1.
 - [ ] Should customers see when a reply started as an AI draft? AI-06's story is written for Tom, but its scenarios only label AI output for agents. Recommendation: no customer label in the MVP (a human always edits and sends), and say so in the privacy notice template; revisit with the V1 customer-facing bot.
