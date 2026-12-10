@@ -128,9 +128,9 @@ helpdesk/
 │   │       └── rls.integration.test.ts     Fitness test: every tenant table has RLS enabled, forced and a policy
 │   ├── realtime/                           Chat protocol and server logic
 │   │   └── src/
-│   │       ├── protocol/                   Browser-safe: event names, payload types, room name builders
+│   │       ├── protocol/                   Browser-safe: event names, payload types (no room names: clients never build one, ADR 0009)
 │   │       ├── client/                     Browser-safe, framework-free: seq gap detection, replay, ack timeouts
-│   │       └── server/                     Room auth, sequencing, presence, routing (Lua script), recovery checks
+│   │       └── server/                     Room names and room auth (rooms/, auth/, ADR 0009), sequencing, presence, routing (Lua script), recovery checks
 │   ├── email/                              Provider adapter: sendEmail, parseInbound, verifyWebhook
 │   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/
 │   ├── ai/                                 LLM gateway; the only package that imports a model SDK
