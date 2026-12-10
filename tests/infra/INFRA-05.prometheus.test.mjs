@@ -282,12 +282,12 @@ describe('@INFRA-05 The figures reconcile with the budget gate (@integration)', 
     const agentSums = await byLabel(T.agents, 'agent_name');
     assert.ok(
       agentSums.some((s) => Math.abs(s - want) < 0.005),
-      `no agent-table query sums to ${want}; sums: ${agentSums}`,
+      `no agent-table query sums to ${want}; sums: ${agentSums.join(', ')}`,
     );
     const modelSums = await byLabel(T.spendByModel, 'model');
     assert.ok(
       modelSums.some((s) => Math.abs(s - want) < 0.005),
-      `no model query sums to ${want}; sums: ${modelSums}`,
+      `no model query sums to ${want}; sums: ${modelSums.join(', ')}`,
     );
   });
 
@@ -302,7 +302,7 @@ describe('@INFRA-05 The figures reconcile with the budget gate (@integration)', 
       ],
     ]) {
       const want = total(await query(gate(selector), T_END));
-      assert.ok(want > 0, `fixture has no spend for ${selector}`);
+      assert.ok(want > 0, `fixture has no spend for ${JSON.stringify(vars)}`);
       const got = total(await query(firstExpr(T.recon.phase, vars), T_END));
       near(got, want, `phase total sliced by ${JSON.stringify(vars)}`);
     }

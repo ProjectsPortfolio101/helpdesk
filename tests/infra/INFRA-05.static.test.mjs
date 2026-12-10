@@ -42,6 +42,27 @@ const ids = {
 const dashboard = () => loadDashboard();
 const hasCostOrTokens = (e) => FILTERED_METRIC.test(e);
 
+/** Grafana 13 has no UK date unit id; the UK format is a custom unit (day/month/year, 24-hour). */
+const UK_DATE_UNIT = /^time:DD\/MM\/YYYY( HH:mm)?$/;
+/** Any date or time unit that is not UK: the dateTimeAs* family, or a custom time: unit in another order. */
+const isDateUnit = (u) => /^dateTimeAs|^time:/.test(u);
+
+/**
+ * Every unit a panel sets, from field defaults and overrides only. Descriptions, titles and
+ * queries are deliberately not read, so prose cannot satisfy a unit check.
+ */
+function unitsOf(panel) {
+  const units = [];
+  const defaultUnit = panel.fieldConfig?.defaults?.unit;
+  if (typeof defaultUnit === 'string') units.push(defaultUnit);
+  for (const o of panel.fieldConfig?.overrides ?? []) {
+    for (const x of o.properties ?? []) {
+      if (x.id === 'unit' && typeof x.value === 'string') units.push(x.value);
+    }
+  }
+  return units;
+}
+
 describe(`${ids.headline} (@unit)`, () => {
   test('@INFRA-05 all ten headline panels exist and sit above every other panel', () => {
     const d = dashboard();
@@ -112,12 +133,12 @@ describe(`${ids.headline} (@unit)`, () => {
     assert.equal(
       colourAt.get(80).size,
       1,
-      `threshold 80 uses several colours: ${[...colourAt.get(80)]}`,
+      `threshold 80 uses several colours: ${[...colourAt.get(80)].join(', ')}`,
     );
     assert.equal(
       colourAt.get(100).size,
       1,
-      `threshold 100 uses several colours: ${[...colourAt.get(100)]}`,
+      `threshold 100 uses several colours: ${[...colourAt.get(100)].join(', ')}`,
     );
     assert.match([...colourAt.get(80)][0], /orange|amber|yellow/i, 'the 80% colour must be amber');
     assert.match([...colourAt.get(100)][0], /red/i, 'the 100% colour must be red');
@@ -131,10 +152,9 @@ describe(`${ids.headline} (@unit)`, () => {
     const fable = JSON.stringify(panelByTitle(d, 'Fable spend vs cap'));
     assert.match(fable, /fable/i, 'Fable panel must select the Fable model');
     assert.match(fable, /150/, 'Fable panel must carry the cap from .claude/budget.json (150)');
-    assert.match(
-      JSON.stringify(panelByTitle(d, 'Budget runs out on')),
-      /dateTimeAsUK|dd\/MM\/yyyy/,
-      'the date must be UK format',
+    assert.ok(
+      unitsOf(panelByTitle(d, 'Budget runs out on')).some((u) => UK_DATE_UNIT.test(u)),
+      'the date must use the custom UK unit time:DD/MM/YYYY (HH:mm)',
     );
   });
 });
@@ -157,7 +177,8 @@ describe(`${ids.breakdown} (@unit)`, () => {
   test('@INFRA-05 the phase table covers P0 to P6 with budgets and start dates generated from the repo files', () => {
     const budget = JSON.parse(readFileSync(join(ROOT, '.claude', 'budget.json'), 'utf8'));
     const phase = JSON.parse(readFileSync(join(ROOT, 'docs', 'phase.json'), 'utf8'));
-    const json = JSON.stringify(panelByTitle(dashboard(), T.phases));
+    const phaseTable = panelByTitle(dashboard(), T.phases);
+    const json = JSON.stringify(phaseTable);
     for (const [id, cfg] of Object.entries(budget.phases)) {
       assert.ok(json.includes(id), `phase table does not mention ${id}`);
       assert.ok(
@@ -174,7 +195,10 @@ describe(`${ids.breakdown} (@unit)`, () => {
     for (const word of ['on track', 'watch', 'over']) {
       assert.ok(json.includes(word), `verdict word "${word}" missing from phase table`);
     }
-    assert.match(json, /dateTimeAsUK/, 'phase dates must use the UK format');
+    assert.ok(
+      unitsOf(phaseTable).some((u) => UK_DATE_UNIT.test(u)),
+      'phase dates must use the custom UK unit time:DD/MM/YYYY (HH:mm)',
+    );
   });
 
   test('@INFRA-05 the agent table reads cost, tokens, sessions, active time and pull requests', () => {
@@ -415,8 +439,16 @@ describe(`${ids.rules} (@unit)`, () => {
 
   test('@INFRA-05 dollars show 2 decimals, tokens are in millions, dates are UK', () => {
     const d = dashboard();
-    const raw = rawDashboard();
-    assert.ok(!/dateTimeAs(US|ISO)/.test(raw), 'US or ISO date units found; use dateTimeAsUK');
+    const wrongDateUnits = dataPanels(d).flatMap((p) =>
+      unitsOf(p)
+        .filter((u) => isDateUnit(u) && !UK_DATE_UNIT.test(u))
+        .map((u) => `${p.title}: ${u}`),
+    );
+    assert.deepEqual(
+      wrongDateUnits,
+      [],
+      'date units must be the UK custom unit, not US, ISO or a built-in id',
+    );
     for (const p of dataPanels(d)) {
       const exprs = exprsOf(p).filter(Boolean);
       const money = exprs.some((e) => /claude_code_cost_usage_total/.test(e));
@@ -444,10 +476,9 @@ describe(`${ids.rules} (@unit)`, () => {
         );
       }
     }
-    assert.match(
-      JSON.stringify(panelByTitle(d, T.sessions)),
-      /dateTimeAsUK/,
-      'session start must be a UK date',
+    assert.ok(
+      unitsOf(panelByTitle(d, T.sessions)).some((u) => UK_DATE_UNIT.test(u)),
+      'session start must use the custom UK unit time:DD/MM/YYYY (HH:mm)',
     );
   });
 
