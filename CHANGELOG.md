@@ -12,6 +12,9 @@ All notable changes to this project are recorded here. The format follows
   every night as an encrypted file. (Issue #10, PR #143)
 - ARCH-01a Design the tenancy model and data model. The database schema for the MVP is in place, and
   the database itself stops one workspace from reading another workspace's data. (Issue #11, PR #151)
+- ARCH-02a Developers have one published API contract. It covers all 139 MVP operations and generates
+  an OpenAPI 3.1 document and a typed client, and CI fails if they fall out of date. Every signed-in
+  operation is staff-only unless it is on the public list. (Issue #12, PR #166)
 
 ### Changed
 
