@@ -130,7 +130,7 @@ helpdesk/
 │   │   └── src/
 │   │       ├── protocol/                   Browser-safe: event names, payload types (no room names: clients never build one, ADR 0009)
 │   │       ├── client/                     Browser-safe, framework-free: seq gap detection, replay, ack timeouts
-│   │       └── server/                     Room names and room auth (rooms/, auth/, ADR 0009), sequencing, presence, routing (Lua script), recovery checks
+│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence, routing (Lua script), recovery checks. Message sequencing is in services/src/chat (ADR 0010)
 │   ├── email/                              Provider adapter: sendEmail, parseInbound, verifyWebhook
 │   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/
 │   ├── ai/                                 LLM gateway; the only package that imports a model SDK
@@ -226,9 +226,10 @@ Each role below sets the rules for its own part of the tree. The architect revie
 
 ### Realtime-dev: chat, presence and sockets
 
-- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, sequencing, presence and routing.
+- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers, presence and routing. The per-chat sequence number is given by SQL inside the chat use case, so it lives in `packages/services/src/chat/` (ADR 0010): `server` may not import `services`.
 - `apps/api/src/realtime/` only attaches Socket.IO to Fastify and wires gateways to `@helpdesk/realtime/server` and to chat use cases in `packages/services/src/chat`. It never imports `routes/`, and routes never import it. Both meet only through services and the outbox, which keeps the gateway replaceable.
 - The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane.
+- The jobs that turn outbox events into socket events, and that disconnect the sockets of a revoked session, live in `apps/worker/src/jobs/realtime/` (ADR 0010). Proposed for the realtime lane; until Mohsin adds the lane line they belong to backend-dev like the rest of `apps/worker`.
 
 ### AI-engineer: prompts, gateway and evals
 
@@ -296,7 +297,7 @@ Imports run one way: apps depend on services, services depend on the pure packag
 - In `apps/api`, `routes/` and `realtime/` never import each other, and handlers never import `drizzle-orm`.
 - In `apps/web`, a feature never imports another feature, and a `'use client'` file never imports a `*.server.ts` file.
 - Only `apps/api/src/auth/` imports `better-auth`, and only `apps/worker` imports `bullmq`.
-- Only `apps/api/src/realtime/` and `realtime/server` import `socket.io`, and only `realtime/client` imports `socket.io-client`.
+- Only `apps/api/src/realtime/` and `realtime/server` import `socket.io`, only `realtime/client` imports `socket.io-client`, and only `realtime/server` imports `@socket.io/redis-streams-emitter` (ADR 0010).
 - Only `email/providers/*` imports a provider SDK.
 
 **How it is enforced:**
