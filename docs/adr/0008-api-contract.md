@@ -67,8 +67,9 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
   depend on it. Question W1 below.
 - **Section 14, the widget.** `chat_session` in the bootstrap answer is `conversation`;
   `POST /chat/sessions` is `POST /widget/conversations`; the bootstrap body gains `page_url`
-  (origin and path, ADR 0014 section 2); the credentials carry the claim `vid` (ADR 0016
-  section 2). "Who the chat belongs to (option B)" is replaced by ADR 0016: a typed address
+  (origin and path, ADR 0014 section 2); once a browser has started a conversation its credentials carry the
+  claims `vid` and `vid_iat`, with a fixed life from that first chat; a page view alone gets
+  neither (ADR 0016 R3, R4). "Who the chat belongs to (option B)" is replaced by ADR 0016: a typed address
   still never links by itself, but there is no unverified requester and no merge; an agent
   confirms a suggested match.
 - **Section 11.** The `ticket_event` payload gains `created_from` (ADR 0006 amendment, A5).

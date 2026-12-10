@@ -69,11 +69,14 @@ differ, ADR 0014 to 0016 and this amendment win.
   "a use case reads `ticket.requester_id`" no longer applies: a visitor has no user row and
   writes as `sender = 'visitor'` of the JWT's conversation.
 - **C8. The visitor handshake (section 4)** reads the claims `typ`, `tenant_id`,
-  `conversation_id`, `gen`, `exp`; step 6 requires `ended_at IS NULL`. The JWT and the visitor
-  token also carry `vid` (ADR 0016 section 2), which the handshake ignores.
+  `conversation_id`, `gen`, `exp`; step 6 requires `ended_at IS NULL`. Once the browser
+  has started a conversation, the JWT and the visitor token also carry `vid` and `vid_iat`
+  (ADR 0016 R3, R4), which the handshake ignores; before that they carry neither.
 - **C9. Credentials (section 9)** are columns of `conversation` with the same names. A visitor
-  token that has expired but is younger than `VISITOR_REMEMBER_DAYS` keeps its `vid` in the
-  fresh credentials (ADR 0016 R4); the answer is otherwise the same as for any expired token.
+  token whose signature and workspace are right, expired or not, has its `vid` and `vid_iat`
+  copied unchanged into the fresh credentials while `now - vid_iat < VISITOR_REMEMBER_DAYS`,
+  and dropped after that; `vid_iat` is never moved, so the identifier has a fixed life from the
+  browser's first chat (ADR 0016 R4). The answer is otherwise the same as for any expired token.
   After a conversation ends, its JWT still works on the REST operations of ADR 0015 R18 for 15
   minutes and opens no socket.
 - **C10. Connection state recovery (section 8)** is unchanged, and off stays the
@@ -259,7 +262,7 @@ Never read from `auth`, the query string or any header: a workspace, a user ID o
 
 ### 4. Visitor handshake (`/visitor`)
 
-> **Amended by ARCH-05 (see the amendment at the top of this file):** the claim is `conversation_id`, the conversation must be open (`ended_at IS NULL`), and the credentials also carry `vid` (C8).
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the claim is `conversation_id`, the conversation must be open (`ended_at IS NULL`), and the credentials carry `vid` and `vid_iat` once the browser has started a conversation (C8).
 
 In this order; any failure is `unauthorized`, except the cap of step 7:
 

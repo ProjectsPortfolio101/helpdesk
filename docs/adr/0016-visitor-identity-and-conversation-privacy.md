@@ -60,7 +60,7 @@ when, the copy limits, the retention numbers and how long a browser is remembere
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. A `vid` claim inside the visitor token, honoured for a fixed number of days after the token was issued (chosen) | One stored value, as PRV-05 says. Signed, so it cannot be forged. Authorises nothing. | An identifier lives in the browser for that long (question 9). |
+| A. A `vid` claim inside the visitor token, made at the browser's first chat and honoured for a fixed time from that moment, never extended (chosen) | One stored value, as PRV-05 says. Signed, so it cannot be forged. Authorises nothing. A page view alone creates none. | A browser that has chatted holds an identifier for that long (question 9). |
 | B. A second value in localStorage | Simple. | PRV-05 "stores only the visitor token". |
 | C. Recognise by IP address and browser details | Nothing stored in the browser. | Wrong often, and it is tracking the visitor cannot clear. |
 
@@ -94,21 +94,38 @@ Rules are numbered R1, R2 and so on.
 
 ### 2. The browser
 
-- **R3.** `visitor_id` is a random UUID made by the server the first time a browser bootstraps
-  without a valid one. It travels as the claim `vid` inside the signed visitor token and the
-  visitor JWT (ADR 0009 amendment). `startConversation` copies it from the verified JWT to the
-  row, never from a request body.
-- **R4.** A visitor token whose signature and workspace are right, whose `exp` has passed, and
-  whose `iat` is less than `VISITOR_REMEMBER_DAYS` (90; question 9) old gets what every expired
-  token gets, fresh credentials and `conversation: null`, but the new token carries the same
-  `vid`. Any other bad token, a token whose reuse ended a conversation's credentials, and a
-  change of signed identity (IAM-08 "A new identity on a shared browser") get a new `vid`.
+- **R3 (made at the first chat, never on a page view).** `visitor_id` is a random UUID made by
+  `startConversation` when the verified credential it was called with carries no `vid` that R4
+  still honours. From then on it travels as two signed claims in the visitor token and the
+  visitor JWT (ADR 0009 amendment): `vid`, and `vid_iat`, the Unix time of that minting.
+  **Bootstrap never mints one:** the credentials of a browser that has not started a
+  conversation carry neither claim, so a visitor who only loads pages has no identifier.
+  `startConversation` takes `visitor_id` from the verified JWT or mints it, never from a
+  request body.
+- **R4 (a fixed lifetime, never extended).** `vid_iat` is written once, at minting, and copied
+  unchanged ever after: no code path sets it to a later time. Whenever new credentials are
+  issued (every bootstrap, every start), `vid` and `vid_iat` are copied from the presented token
+  if and only if both hold:
+
+  1. its signature and workspace are right (its `exp` may have passed);
+  2. `now - vid_iat < VISITOR_REMEMBER_DAYS` (one constant in `apps/api/src/auth/`: 90 or 1,
+     question 9).
+
+  Otherwise the new credentials carry neither claim, and the next `startConversation` mints a
+  new `vid`. **So a browser's `vid` ends exactly `VISITOR_REMEMBER_DAYS` after its first chat,
+  however often it comes back;** the token's own `iat` and `exp` play no part in that. Never
+  copied: from an altered token, another workspace's token, a token whose reuse ended a
+  conversation's credentials (ADR 0009 section 9), or across a change of signed identity
+  (IAM-08 "A new identity on a shared browser"). An expired token still gets what every expired
+  token gets: fresh credentials and `conversation: null`. A conversation that is running when
+  its browser's `vid` ends is not affected: the row keeps its `visitor_id`.
 - **R5.** `vid` authorises nothing. No visitor operation finds, reads or resumes a conversation
   by it; a conversation is reached only through the token bound to it (CHT-03).
 - **R6.** Staff see a browser's other conversations as a count and a list, in scope only
   (ADR 0015 R22): `GET /conversations?visitor_id=`.
 - The widget stores one value, as PRV-05 says. Bootstrap still writes nothing to the database
-  when there is no conversation (ADR 0008 section 14): the pre-chat token is stateless.
+  when there is no conversation (ADR 0008 section 14): the pre-chat token is stateless, and
+  before a first chat it identifies nobody (R3).
 
 ### 3. Starting a conversation: who it belongs to
 
@@ -267,7 +284,7 @@ their content with `conversation_id` NULL.
 | The retention job dies mid-run | each batch is its own transaction; the next night continues |
 | A ticket still shows a file of a purged conversation | ADR 0014 R21: the share keeps it |
 | A customer is erased while their conversation is being linked or is open | R25 |
-| Another workspace's customer, conversation or token anywhere above | RLS shows no row (404); the foreign keys carry `tenant_id`; a token of another workspace fails the verifier and gets a new `vid` |
+| Another workspace's customer, conversation or token anywhere above | RLS shows no row (404); the foreign keys carry `tenant_id`; a token of another workspace fails the verifier and its `vid` is not carried forward (R4) |
 
 ### 10. Where the code goes
 
@@ -277,15 +294,18 @@ their content with `conversation_id` NULL.
 | `purgeConversation`, `listPersonConversationData`, the erasure and export steps | `packages/services/src/privacy/` | backend-dev (security review by path) |
 | The retention job; the copy job | `apps/worker/src/jobs/retention/`; `jobs/email/` | backend-dev |
 | `findCustomerByEmail` | `packages/services/src/users/` | backend-dev |
-| The `vid` claim, minting and the R4 rule | `apps/api/src/auth/` | backend-dev (security review by path) |
+| The `vid` and `vid_iat` claims, the minting inside `startConversation`'s credential step, the R4 rule, `VISITOR_REMEMBER_DAYS` | `apps/api/src/auth/` | backend-dev (security review by path) |
 
 ### Differences from the PRD, and conflicts not settled here
 
 - **Conflict 1 (security).** CHT-02b and CHT-11 link during a live chat. The security review of
   ADR 0013 (M4) refused that. This ADR follows the PRD and keeps the `typed` label; question 8.
-- **Conflict 2.** PRV-05's guide must say why no consent banner is needed. The visitor token now
-  also remembers the browser for up to 90 days. I could not verify that this stays inside the
-  "strictly necessary" exemption; it needs Mohsin's judgement or legal advice (question 9).
+- **Conflict 2.** PRV-05's guide must say why no consent banner is needed. The visitor token of
+  a browser that has chatted also remembers that browser for a fixed 90 days or 24 hours from
+  its first chat (question 9); a browser that never chats is not remembered at all (R3). I
+  could not verify that 90 days stays inside the "strictly necessary" exemption; it needs
+  Mohsin's judgement or legal advice. The security reviewer reads the exemption as covering the
+  chat the visitor asked for, and probably not showing agents a browser's earlier chats.
 - CHT-03 says the visitor token is "bound to tenant_id and chat_id": before a conversation
   exists it has none, and it now carries `vid`.
 - The PRD's permissions matrix names no permission for linking or for editing a visitor's
@@ -319,7 +339,7 @@ Fake clock for every time rule. "The two-tenant helper" is in `packages/testing`
 | **No oracle.** Three starts (a customer's address, an unknown address, none) and three copy requests the same way: equal status and body keys, and a statement recorder shows the same statements in the same order with none reading `user` (R7) | CHT-02b, CHT-13 | failure 2 |
 | Verified paths link at once; a typed address links nothing; after an agent's confirmation the conversation is linked, `email_status` is `typed`, a recording `/visitor` socket and every visitor read show no change (R2, R12, R13) | CHT-02b, IAM-08 | failures 1 and 5 |
 | A browser with 2 earlier unlinked chats: linking the current one leaves the other two unchanged; the panel says 2; each is linked by its own call. Two links at once: one 200, one 409. A correction moves the conversation and its transcript notes' `customer_id` together (R11, R14) | CHT-02b | failures 3 and 4 |
-| `vid`: an expired token 89 days old gets the same `vid` and `conversation: null`; 91 days old, an altered token, another workspace's token, a reused token and a new signed identity get a new one; no visitor operation returns a conversation for a `vid` (R4, R5); the widget's localStorage holds one key (PRV-05) | CHT-03, PRV-05 | failures 5 and 8 |
+| **`vid`** (unit on the credential functions in `apps/api/src/auth/` with the fake clock, and one integration test through bootstrap and start). A bootstrap with no token, and each renewal of it, issues credentials with no `vid` and no `vid_iat`; the first `startConversation` mints both. **A chain:** start on day 0 (`vid` V, `vid_iat` day 0); a bootstrap with the expired token on day 80 carries V and `vid_iat` still day 0; a bootstrap on day 160 carries neither, and the next start gets a `vid` that is not V. With the constant at 1: carried at 23 hours, dropped at 25. An altered token, another workspace's token, a reused token and a new signed identity carry none; no visitor operation returns a conversation for a `vid`; the widget's localStorage holds one key (R3 to R5, PRV-05) | CHT-01 (bootstrap), CHT-02a (minting), CHT-03 (renewal), PRV-05 | failures 5 and 8: a browser is remembered past the fixed time, or before it ever chatted |
 | **The copy** (fake clock). Off by default: 404. On: one mail after the end with the public messages and no note; asked twice: one mail; a fourth request for one address inside 24 hours, across conversations: 429 and nothing recorded; allowed again after 24 hours; an unanswered conversation: none; another conversation's JWT: 403; a reply creates a ticket linked with `origin = 'email_reply'` (R16 to R18) | CHT-13 (EML-02 for the reply) | failure 6 |
 | **Retention** (fake clock). 12 months: a conversation ended 12 months and a day ago is gone with its messages, events, offers and unshared files; one ended 11 months ago stays. Setting 120: an unlinked one ended 91 days ago is gone, a linked one stays. An open one is never touched. A's setting 1 and B's 12: only A's go. The ticket of a purged conversation keeps its note and shared file. 0, 121 and "off" are refused; an admin gets 403; the audit row has the counts (R19, R20, R22) | PRV-06 | failure 7 |
 | Delete by hand: an agent 403; an open conversation 409; an admin deletes an ended one, the audit row names it, and a source scan finds `DELETE FROM conversation` only in `purgeConversation` (R21) | PRV-06 | a second deleter appears |
@@ -380,10 +400,19 @@ not run: every rule above. Not verified: the legal reading of PRV-05 (conflict 2
    The security reviewer refused the same thing in the old design, so expect a challenge. What
    would change it: one wrong link found in a customer's export.
 9. **How long is a browser remembered, so agents see "2 earlier chats from this browser"?**
-   (A) 90 days, the same as the rule that deletes unlinked chats. (B) 24 hours, the life of the
-   visitor token: almost no earlier chats will ever show. Either is one number. The risk with A
-   is the claim "no consent banner needed" (PRV-05): **I could not verify it holds for a 90-day
-   identifier.** **Recommended: A, with a check of that claim before G4.**
+   The identifier is made at a browser's first chat, never on a page view, and ends a fixed
+   time later; coming back does not extend it. (A) 90 days from the first chat: an agent sees
+   that browser's chats of the last 90 days at most, and on day 91 the browser is a stranger
+   again. It is the same number as the rule that deletes unlinked chats. Cost: every browser
+   that has chatted holds an identifier for up to 90 days, which needs a sentence in the widget
+   and in the customer's privacy notice, and the claim "no consent banner needed" (PRV-05) is
+   unproven for it: **I could not verify it.** (B) 24 hours from the first chat: an agent sees
+   only chats of the same day ("1 earlier chat" for someone who wrote this morning) and nothing
+   the day after. The identifier then does no more than serve the chat the visitor asked for.
+   Either is one number and can be changed later without a migration.
+   **Architect's recommendation: A, with the legal check of the consent claim a condition of
+   G4.** **Security reviewer's view: B unless legal advice backs A;** A is acceptable for demo
+   data only. What would change mine: advice that A needs consent.
 10. **Who may link a chat to a customer and edit a visitor's details?** (A) Any agent who can
     see the chat. (B) Admins and owners only: safer, slower, and agents could not make tickets
     for existing customers. **Recommended: A.** The PRD's permissions table needs a new line.
