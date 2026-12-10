@@ -2736,7 +2736,7 @@ Scenario Outline: Widget works with a keyboard and a screen reader
 
 #### CHT-02 Start a chat with a pre-chat form
 
-**As** Tom, a customer, **I want** to give my name, email and question before chatting, **so that** the agent knows who I am and I don't repeat myself. Phase P2 · Size S · Depends on: CHT-01 · NFR: PRIV-01
+**As** Tom, a customer, **I want** to give my name, my question and, if I choose, my email before chatting, **so that** the agent knows how to address me and I don't repeat myself. Phase P2 · Size S · Depends on: CHT-01, IAM-08 · NFR: PRIV-01
 
 ```gherkin
 @CHT-02 @realtime
@@ -2757,12 +2757,24 @@ Scenario Outline: Validation errors
     | email   | not-email | Enter a valid email       |
     | message | (blank)   | Tell us how we can help   |
 
+@CHT-02 @realtime
+Scenario: Visitor starts a chat without an email
+  Given the pre-chat form has "Require email" turned off
+  When Tom submits his name and message and leaves email blank
+  Then a chat ticket is created with channel "chat" and a new requester named Tom
+  And the agent sees that the chat cannot continue by email
+
 @CHT-02 @realtime @security
-Scenario: Returning customer is matched
-  Given a user with email "tom@example.com" exists in the workspace
-  When Tom starts a chat with that email without signing in
-  Then the chat is linked to the existing user and no duplicate is created
-  And the widget shows none of Tom's other tickets
+Scenario Outline: Only a verified identity links a chat to an existing customer
+  Given a customer with email "tom@example.com" exists in the workspace
+  When a visitor starts a chat <how>
+  Then the chat <result>
+  And the widget shows none of the customer's other tickets
+  Examples:
+    | how                                                    | result                                                                            |
+    | signed in to the portal as tom@example.com             | is linked to the existing customer                                                |
+    | with the website's signed identity for tom@example.com | is linked to the existing customer                                                |
+    | typing "tom@example.com" without signing in            | gets a new, unverified requester, and the response is the same as for a new email |
 
 @CHT-02 @api @security
 Scenario: Too many chats from one visitor
@@ -2785,7 +2797,18 @@ Scenario: Pre-chat form errors are announced
   Then the error is announced and focus moves to the email field
 ```
 
-**Rules:** the privacy notice link is shown on the form; consent text is admin-editable (checked by: Playwright test).
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Require email | Workspace setting, off by default. When on, email is a required field of the pre-chat form |
+| Verified identity | The visitor is signed in to the customer portal, or the website passes the signed identity of IAM-08 |
+| Unverified requester | A requester created from what the visitor typed; it is never merged with an existing customer automatically. An agent can merge it after confirming who it is (decided at G0, Mohsin, 10 Dec 2026) |
+
+**Rules:**
+
+- [ ] The privacy notice link is shown on the form; consent text is admin-editable (checked by: Playwright test).
+- [ ] Whether an email already belongs to a customer never changes the response, how long it takes, or what the widget shows (checked by: integration test, security review).
 
 #### CHT-03 Resume my chat after a page change
 
