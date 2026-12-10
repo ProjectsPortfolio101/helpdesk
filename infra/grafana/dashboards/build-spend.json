@@ -715,7 +715,7 @@
       "id": 8,
       "type": "stat",
       "title": "Forecast landing spend",
-      "description": "Where the phase spend lands if the last seven days of daily spend carry on to the planned end of the phase. Good is a figure under the phase budget; amber from 80% of budget, red from 100%.",
+      "description": "Where the phase spend lands if the last seven days of daily spend carry on to the planned end of the phase. Good is a figure under the phase budget; amber from 80% of budget, red from 100%. It reads n/a until the phase has two days of data, because a daily average over a few hours is noise.",
       "gridPos": {
         "x": 4,
         "y": 5,
@@ -733,7 +733,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) + (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[7d])) / clamp_max((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400, 7)) * clamp_min((max(label_replace(label_replace(vector(1797983375), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\")) - vector(time())) / 86400, 0))",
+          "expr": "((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) + (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[7d])) / clamp_max((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400, 7)) * clamp_min((max(label_replace(label_replace(vector(1797983375), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\")) - vector(time())) / 86400, 0)) * ((((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400) >= 2) ^ 0 or ((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400) * NaN))",
           "instant": true,
           "range": false,
           "legendFormat": "Forecast"
@@ -774,7 +774,18 @@
               }
             ]
           },
-          "mappings": []
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "n/a",
+                  "color": "text"
+                }
+              }
+            }
+          ]
         },
         "overrides": [
           {
@@ -815,7 +826,7 @@
       "id": 9,
       "type": "stat",
       "title": "Budget runs out on",
-      "description": "The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent. Dates are in UK format (day/month/year).",
+      "description": "The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent. It reads n/a until the phase has two days of data. Dates are in UK format (day/month/year).",
       "gridPos": {
         "x": 9,
         "y": 5,
@@ -833,7 +844,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(vector(time()) + clamp_min(sum(label_replace(label_replace(vector(600), \"phase\", \"P0\", \"\", \"\") or label_replace(vector(200), \"phase\", \"P1\", \"\", \"\") or label_replace(vector(110), \"phase\", \"P2\", \"\", \"\") or label_replace(vector(130), \"phase\", \"P3\", \"\", \"\") or label_replace(vector(60), \"phase\", \"P4\", \"\", \"\") or label_replace(vector(70), \"phase\", \"P5\", \"\", \"\") or label_replace(vector(100), \"phase\", \"P6\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\")) - sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), 0) / (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[7d])) / clamp_max((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400, 7)) * 86400) * 1000",
+          "expr": "(((vector(time()) + clamp_min(sum(label_replace(label_replace(vector(600), \"phase\", \"P0\", \"\", \"\") or label_replace(vector(200), \"phase\", \"P1\", \"\", \"\") or label_replace(vector(110), \"phase\", \"P2\", \"\", \"\") or label_replace(vector(130), \"phase\", \"P3\", \"\", \"\") or label_replace(vector(60), \"phase\", \"P4\", \"\", \"\") or label_replace(vector(70), \"phase\", \"P5\", \"\", \"\") or label_replace(vector(100), \"phase\", \"P6\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\")) - sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), 0) / (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[7d])) / clamp_max((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400, 7)) * 86400) * 1000) * ((((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400) >= 2) ^ 0 or ((vector(time()) - min(label_replace(label_replace(vector(1796773775), \"phase\", \"P0\", \"\", \"\"), \"sel\", \"1\", \"phase\", \"$phase\") and on(sel) label_replace(vector(1), \"sel\", \"1\", \"\", \"\"))) / 86400) * NaN))",
           "instant": true,
           "range": false,
           "legendFormat": "Runs out"
@@ -865,7 +876,18 @@
               }
             ]
           },
-          "mappings": []
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "n/a",
+                  "color": "text"
+                }
+              }
+            }
+          ]
         },
         "overrides": [
           {
@@ -962,7 +984,7 @@
       "id": 11,
       "type": "stat",
       "title": "Fable spend vs cap",
-      "description": "Spend on the Fable model for the whole project against its cap of 150 dollars. The architect stops when it is reached. Good is well under the cap; amber from 80%, red at the cap.",
+      "description": "Spend on the Fable model for the whole project against its cap of 150 dollars. The architect stops when it is reached. Good is well under the cap; amber from 80%, red at the cap. This panel ignores the agent, model and effort filters, because the cap is for the whole project.",
       "gridPos": {
         "x": 19,
         "y": 5,
@@ -980,7 +1002,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\",model=~\"claude-fable.*\"}[180d])) or vector(0))",
+          "expr": "(sum(increase(claude_code_cost_usage_total{model=~\"claude-fable.*\"}[180d])) or vector(0))",
           "instant": true,
           "range": false,
           "legendFormat": "Fable"
@@ -1075,7 +1097,7 @@
       "id": 13,
       "type": "table",
       "title": "Phases",
-      "description": "One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is \"on track\" (under 80% of budget); \"watch\" is 80% and over, \"over\" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end. Dates are in UK format (day/month/year).",
+      "description": "One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is \"on track\" (under 80% of budget); \"watch\" is 80% and over, \"over\" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end. Closed phases are fixed; the open phase counts the dashboard time range, so keep the range on that phase (the links at the top do this). The open phase forecast reads n/a until it has two days of data. Dates are in UK format (day/month/year).",
       "gridPos": {
         "x": 0,
         "y": 10,
@@ -1126,7 +1148,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or vector(0))) or vector(0)), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) or vector(0)), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1137,7 +1159,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace((((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or vector(0))) or vector(0)) * 100 / 600), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace(((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) or vector(0)) * 100 / 600), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1148,7 +1170,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace((600 - ((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or vector(0))) or vector(0))), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace((600 - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) or vector(0))), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1159,7 +1181,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace((((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or vector(0))) or vector(0)) + (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[7d])) / clamp_max(vector((time() - 1796773775) / 86400), 7)) * clamp_min((1797983375 - vector(time())) / 86400, 0)), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace((((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) or vector(0)) + (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[7d])) / clamp_max(vector((time() - 1796773775) / 86400), 7)) * clamp_min((1797983375 - vector(time())) / 86400, 0)) * (((vector((time() - 1796773775) / 86400)) >= 2) ^ 0 or (vector((time() - 1796773775) / 86400)) * NaN)), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1170,7 +1192,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace((((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or vector(0))) or vector(0)) * 100 / 600), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace(((sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) or vector(0)) * 100 / 600), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1467,7 +1489,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace((sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) * 0)), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace(sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1586,7 +1608,7 @@
       "id": 16,
       "type": "table",
       "title": "Agents",
-      "description": "Every agent ranked by dollars, with its share, runs (distinct sessions), average and median per run, its most expensive run, tokens in and out in millions, cache-read share, active hours and dollars per pull request. Good is a cheap median run and a high cache-read share. Active hours are recorded for the main session only, and pull requests only where Claude Code names the agent, so other rows show a dash.",
+      "description": "Every agent ranked by dollars, with its share, runs (distinct sessions), average and median per run, its most expensive run, tokens in and out in millions, cache-read share, active hours and dollars per pull request. Good is a cheap median run and a high cache-read share. Claude Code records active time and pull requests without naming the agent in most cases, so those two columns show n/a for any agent with no named series; the figures for the whole build are in the headline and efficiency panels.",
       "gridPos": {
         "x": 0,
         "y": 28,
@@ -1703,7 +1725,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (agent_name) (increase(claude_code_active_time_total{agent_name=~\"$agent\"}[$__range])) / 3600, \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\")",
+          "expr": "sum by (agent_name) (increase(claude_code_active_time_total{agent_name=~\"$agent\",agent_name!=\"\"}[$__range])) / 3600 or label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\") * NaN",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1714,7 +1736,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) / (((sum by (agent_name) (increase(claude_code_pull_request_count_total{agent_name=~\"$agent\"}[$__range])) or sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) * 0) > 0) or ((sum by (agent_name) (increase(claude_code_pull_request_count_total{agent_name=~\"$agent\"}[$__range])) or sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) * 0) * NaN)), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\")",
+          "expr": "label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\") / (((sum by (agent_name) (increase(claude_code_pull_request_count_total{agent_name=~\"$agent\",agent_name!=\"\"}[$__range])) or label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\") * 0) > 0) or ((sum by (agent_name) (increase(claude_code_pull_request_count_total{agent_name=~\"$agent\",agent_name!=\"\"}[$__range])) or label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\") * 0) * NaN))",
           "instant": true,
           "range": false,
           "format": "table"
@@ -2859,7 +2881,7 @@
       "id": 23,
       "type": "timeseries",
       "title": "Fable spend vs cap over time",
-      "description": "Running total of Fable spend for the whole project against its cap of 150 dollars. Good is a line that stays well below the dashed cap line until the end of the build.",
+      "description": "Running total of Fable spend for the whole project against its cap of 150 dollars. Good is a line that stays well below the dashed cap line until the end of the build. This panel ignores the agent, model and effort filters.",
       "gridPos": {
         "x": 0,
         "y": 57,
@@ -2877,7 +2899,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\",model=~\"claude-fable.*\"}[180d])) - (sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\",model=~\"claude-fable.*\"}[180d] @ 1796773775)) or vector(0))) or vector(0)",
+          "expr": "(sum(increase(claude_code_cost_usage_total{model=~\"claude-fable.*\"}[180d])) - (sum(increase(claude_code_cost_usage_total{model=~\"claude-fable.*\"}[180d] @ 1796773775)) or vector(0))) or vector(0)",
           "instant": false,
           "range": true,
           "legendFormat": "Fable spend"
@@ -3096,7 +3118,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(label_replace((sum by (agent_name)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum by (agent_name)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or sum by (agent_name)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) * 0)), \"phase\", \"P0\", \"\", \"\"), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\")",
+          "expr": "label_replace(label_replace(sum by (agent_name)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"phase\", \"P0\", \"\", \"\"), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -3157,7 +3179,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace((sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) - (sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d] @ 1796773775)) or sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[180d])) * 0)), \"phase\", \"P0\", \"\", \"\")",
+          "expr": "label_replace(sum by (model)(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])), \"phase\", \"P0\", \"\", \"\")",
           "instant": true,
           "range": false,
           "format": "table"
@@ -3981,14 +4003,14 @@
     },
     {
       "id": 36,
-      "type": "bargauge",
-      "title": "Dollars per pull request by agent",
-      "description": "Dollars spent for each pull request an agent opened. Good is a low, steady figure. A high one is a bad sign: the agent spends a lot per delivered change. Pull requests are credited only where Claude Code names the agent, so most rows may read n/a.",
+      "type": "stat",
+      "title": "Dollars per pull request (all agents)",
+      "description": "Total spend in the range divided by every pull request opened in the range, by anyone. Good is a low, steady figure; a rising one is a bad sign, because the same money buys fewer delivered changes. n/a means no pull request in the range. Claude Code does not record pull requests per agent, so there is no per-agent version; the agent, model and effort filters change the spend side only.",
       "gridPos": {
         "x": 0,
         "y": 114,
         "w": 12,
-        "h": 8
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -4001,16 +4023,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) / (((sum by (agent_name) (increase(claude_code_pull_request_count_total{agent_name=~\"$agent\"}[$__range])) or sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) * 0) > 0) or ((sum by (agent_name) (increase(claude_code_pull_request_count_total{agent_name=~\"$agent\"}[$__range])) or sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) * 0) * NaN)), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\")",
+          "expr": "(sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) / sum(increase(claude_code_pull_request_count_total[$__range]))) or vector(NaN)",
           "instant": true,
-          "range": false,
-          "legendFormat": "{{agent_name}}"
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
           "mappings": [
             {
               "type": "special",
@@ -4024,222 +4057,30 @@
             }
           ]
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "orchestrator"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#94A3B8"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "architect"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#8B5CF6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "backend-dev"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#0EA5E9"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "code-reviewer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#F59E0B"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "devops-engineer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#14B8A6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "docs-writer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#A3E635"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "frontend-dev"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EC4899"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "realtime-dev"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#F97316"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "security-reviewer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EF4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "test-engineer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22C55E"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "ai-engineer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#6366F1"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "product-researcher"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#06B6D4"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "product-designer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#D946EF"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
         "reduceOptions": {
-          "calcs": ["lastNotNull"]
-        }
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center"
       }
     },
     {
       "id": 37,
-      "type": "bargauge",
-      "title": "Dollars per commit by agent",
-      "description": "Dollars spent for each commit an agent made. Good is a low, steady figure. A high one means a bad ratio of money to delivered change. Commits are credited only where Claude Code names the agent, so many rows may read n/a.",
+      "type": "stat",
+      "title": "Dollars per commit (all agents)",
+      "description": "Total spend in the range divided by every commit opened in the range, by anyone. Good is a low, steady figure; a rising one is a bad sign, because the same money buys fewer delivered changes. n/a means no commit in the range. Claude Code does not record commits per agent, so there is no per-agent version; the agent, model and effort filters change the spend side only.",
       "gridPos": {
         "x": 12,
         "y": 114,
         "w": 12,
-        "h": 8
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -4252,16 +4093,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) / (((sum by (agent_name) (increase(claude_code_commit_count_total{agent_name=~\"$agent\"}[$__range])) or sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) * 0) > 0) or ((sum by (agent_name) (increase(claude_code_commit_count_total{agent_name=~\"$agent\"}[$__range])) or sum by (agent_name) (increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) * 0) * NaN)), \"agent_name\", \"orchestrator\", \"agent_name\", \"^$\")",
+          "expr": "(sum(increase(claude_code_cost_usage_total{agent_name=~\"$agent\",model=~\"$model\",effort=~\"$effort\"}[$__range])) / sum(increase(claude_code_commit_count_total[$__range]))) or vector(NaN)",
           "instant": true,
-          "range": false,
-          "legendFormat": "{{agent_name}}"
+          "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
           "mappings": [
             {
               "type": "special",
@@ -4275,210 +4127,18 @@
             }
           ]
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "orchestrator"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#94A3B8"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "architect"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#8B5CF6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "backend-dev"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#0EA5E9"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "code-reviewer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#F59E0B"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "devops-engineer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#14B8A6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "docs-writer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#A3E635"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "frontend-dev"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EC4899"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "realtime-dev"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#F97316"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "security-reviewer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EF4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "test-engineer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22C55E"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "ai-engineer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#6366F1"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "product-researcher"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#06B6D4"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "product-designer"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#D946EF"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
         "reduceOptions": {
-          "calcs": ["lastNotNull"]
-        }
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center"
       }
     },
     {
