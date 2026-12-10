@@ -1,6 +1,9 @@
 # ADR 0010: A chat message is numbered and stored in one transaction, acknowledged only after the commit, and healed by its number; every socket event with a commit behind it rides the outbox
 
-- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Status: **Superseded in part by ADR 0014** (ARCH-05, #212, 10 Dec 2026: a conversation is its
+  own record, not a ticket). Sections 1, 2, 3, 10, 11 and 12, "Differences", the fitness table and
+  the G0 questions are replaced and must not be built. Sections 4 to 9 stand, read with the
+  substitutions in ADR 0014 section 12. Each section below says which it is. Nothing is deleted.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114), run 2 of 4. Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter),
   ADR 0006 (event log, outbox, lock order), ADR 0008 sections 10, 11 and 14 (event payloads,
@@ -126,6 +129,8 @@ the event names and the two payload shapes are expensive (every client changes);
 
 ### 1. The number
 
+> **Superseded by ADR 0014 sections 4 and 5 (ARCH-05). Kept for the record; do not build from this section.**
+
 - `comment.chat_seq` is a chat message's position in its chat: 1, 2, 3, **no gaps**, in commit
   order. `chat_session.last_seq` is the highest number given out.
 - It is given by one statement inside the write transaction (section 2, step 5):
@@ -144,6 +149,8 @@ the event names and the two payload shapes are expensive (every client changes);
   `chat_seq IS NULL OR public` and `client_msg_id IS NULL OR chat_seq IS NOT NULL`.
 
 ### 2. The write, in one transaction
+
+> **Superseded by ADR 0014 section 5 (ARCH-05). Kept for the record; do not build from this section.**
 
 `sendChatMessage(context, { chatSessionId, clientMsgId, body, attachmentIds })` in
 `packages/services/src/chat/`. Both gateways and the visitor's REST operation call it. Inside
@@ -173,6 +180,8 @@ one `withTenant`, in this order:
 
 ### 3. The client message ID and retries
 
+> **Superseded by ADR 0014 section 5 (R9) (ARCH-05). Kept for the record; do not build from this section.**
+
 - The sender makes `client_msg_id` once per message, as a random UUID (`crypto.randomUUID()`),
   and sends the same value on every retry, over the socket or REST. A UUID, not free text: it is
   stored, logged and shown to the other side.
@@ -186,6 +195,8 @@ one `withTenant`, in this order:
 - REST keeps ADR 0008's statuses: 201 for a new message, 200 for a repeat.
 
 ### 4. The acknowledgement
+
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** the answer is `{ ok, duplicate, message }` in both namespaces, and `forbidden` may carry `reason: 'not_assigned'`.
 
 - `chat:send` is sent with a Socket.IO acknowledgement. The gateway calls it **only with what
   the use case returned**: `{ ok: true, duplicate, message }` on `/visitor`,
@@ -202,6 +213,8 @@ one `withTenant`, in this order:
   is stored and acknowledged with Valkey down (PRD section 16).
 
 ### 5. Fan-out: a fast path and a guaranteed path
+
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** the rooms are `t:<tenant>:conversation:<id>:staff` and `...:visitor`; `chat:sync` carries `conversation_id`, and `last_staff_seq` on `/staff`.
 
 - **Fast path.** After the acknowledgement, the gateway emits `chat:message` twice through
   `emitToRoom` (ADR 0009): the staff shape to the `/staff` chat room and the visitor shape to
@@ -224,6 +237,8 @@ one `withTenant`, in this order:
   late (not run; the CHT-10 "Valkey paused" test proves it).
 
 ### 6. The client: order, gaps, replay and sending
+
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** the visitor reads `/widget/conversations/{id}/messages?after_seq=`; staff order and heal by `staff_seq` and read `/conversations/{id}/messages` and `/events`. No read goes through `/tickets`.
 
 One implementation in `packages/realtime/src/client/` (pure, no framework), used by the widget
 and the agent app. Per chat it holds `lastSeq` (the highest number applied with none missing
@@ -263,6 +278,8 @@ below it), a buffer of messages that arrived early, and a queue of its own unsen
 
 ### 7. The outbox split
 
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** the outbox events are `conversation.*` (ADR 0014 section 13, ADR 0015 section 10); no chat step writes a `ticket_event`.
+
 **The rule: if a database commit is the reason for the event, the event rides the outbox. If
 nothing was committed, or the event concerns one socket only, it is sent directly.** Two
 exceptions: `chat:message` is sent directly for speed and has an outbox twin, `chat:sync`; and
@@ -296,6 +313,8 @@ outbox. The re-queue event this section left open is `chat.requeued`.
   itself after 5 seconds (CHT-05b), so the cost is a short false "typing".
 
 ### 8. From a use case or the worker to the sockets
+
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** `chat.*` event names become `conversation.*`; the `visitor_chat` kick disconnects `t:<tenant>:conversation:<id>:visitor`.
 
 - **One publisher, two backings,** in `packages/realtime/src/server/rooms/`:
   `createServerPublisher(io)` for the API process and `createWorkerPublisher(valkey)` for the
@@ -340,6 +359,8 @@ outbox. The re-queue event this section left open is `chat.requeued`.
   that reconnects in between is refused by the handshake, which reads the database.
 
 ### 9. The adapter stream: size, age, and what recovery does when it is too short
+
+> **Stands, as amended by ADR 0014 section 12 (ARCH-05):** "the ticket lock" is the conversation row lock, `chat_session` is `conversation`, and a lease member is `<conversation_id>:<socket_id>`.
 
 **Estimate at the PERF-03 load** (500 sockets, 50 messages a second). Entries a second:
 
@@ -435,6 +456,8 @@ outbox. The re-queue event this section left open is `chat.requeued`.
 
 ### 10. Two payload shapes per chat event
 
+> **Superseded by ADR 0014 section 13 (ARCH-05). Kept for the record; do not build from this section.**
+
 Types live in `packages/realtime/src/protocol/`, one event list per namespace (ADR 0009). Each
 shape is built by one mapper in `packages/services/src/chat/`, the same one REST uses for that
 record, so a socket and a REST read can never disagree.
@@ -487,6 +510,8 @@ No code is changed by this story. Every change is listed under "Follow-ups" with
 
 ### 11. Where the code goes
 
+> **Superseded by ADR 0014 section 16 (ARCH-05). Kept for the record; do not build from this section.**
+
 | What | Where | Lane |
 | --- | --- | --- |
 | `sendChatMessage`; `insertChatMessage(tx, ...)`, **the only code that writes `comment.chat_seq`, `comment.client_msg_id` or `chat_session.last_seq`**; the mappers `toChatMessage` and the staff comment mapper | `packages/services/src/chat/` | realtime-dev |
@@ -504,6 +529,8 @@ changed in this PR.
 
 ### 12. Cross-workspace
 
+> **Superseded by ADR 0014 section 15 and its fitness table (ARCH-05). Kept for the record; do not build from this section.**
+
 - This ADR adds no room and no join. How a subscription to another workspace's room is refused,
   audited and tested is ADR 0009 section 6.
 - A send or a read that names another workspace's chat is refused the same way: RLS shows no row
@@ -513,6 +540,8 @@ changed in this PR.
   "Cross-workspace send" row under "How it is tested" (CHT-05a) and the `after_seq` row (CHT-10).
 
 ### Differences from PRD sections 15 and 16 and from earlier ADRs
+
+> **Superseded by ADR 0014 "Differences from the PRD" (ARCH-05). Kept for the record; do not build from this section.**
 
 - **Lock order.** PRD section 16 step 2 locks `chat_session` first. This ADR locks the ticket
   row first, then `chat_session` (ADR 0006).
@@ -555,6 +584,9 @@ changed in this PR.
 
 ## How it is tested (fitness checks)
 
+> **Superseded by the fitness table of ADR 0014 (ARCH-05),** whose last row says which rows here
+> stand with the new names. The orchestrator copies rows from ADR 0014, not from here.
+
 Socket tests are `*.realtime.test.ts` (two API processes and the worker, Testcontainers) unless
 marked. Each row is added to the named story's acceptance criteria by the orchestrator.
 
@@ -594,6 +626,9 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 
 ## Follow-ups this decision causes
 
+> **Superseded by the follow-ups of ADR 0014 and ADR 0015 (ARCH-05)** wherever a row names a
+> ticket, a comment or `chat_session`. The Valkey, emitter and stream rows stand.
+
 | What | Story |
 | --- | --- |
 | `StartChatRequest.client_msg_id` becomes a UUID; the first message goes through `insertChatMessage` | CHT-02 |
@@ -626,6 +661,10 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 - The emitter falls a release behind the adapter, or its format test fails twice.
 
 ## Questions Mohsin checks at G0
+
+> **Superseded (ARCH-05).** Questions 1, 2, 4, 8, 9 and 11 were written for "a chat is a
+> ticket" and are not asked. Questions 3, 5, 6, 7 and 10 are asked again, unchanged in
+> substance, in the PR for ARCH-05 and in ADR 0015. Answer them there.
 
 1. **Lock order.** The ticket row is locked before the chat row (ADR 0006), not the order in
    PRD section 16 step 2. Accept, and the one-line PRD change?

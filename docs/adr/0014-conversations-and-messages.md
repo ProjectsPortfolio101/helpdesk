@@ -1,0 +1,588 @@
+# ADR 0014: A conversation is its own record with its own messages and two gapless numbers; a ticket is made from it only by an explicit step, and a chat message never touches a ticket
+
+- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5:
+  schema, RLS, personal data, uploads).
+- Story: ARCH-05 (#212). Builds on ADR 0002 (tenancy, RLS), ADR 0003 (IDs, per-workspace
+  numbers), ADR 0004 (files), ADR 0006 (outbox), ADR 0008 (contract) and ADR 0009 (rooms).
+  Its twins are ADR 0015 (routing, ending, timers, the inbox) and ADR 0016 (who the visitor is,
+  retention, erasure, export, the emailed copy).
+- **Supersedes ADR 0010 sections 1, 2, 3, 10, 11 and 12, its "Differences", its fitness table
+  and its G0 questions.** ADR 0010 sections 4 to 9 (the acknowledgement, the two delivery paths,
+  the client, the outbox split, the publishers, the adapter stream) stand, read with the
+  substitutions of section 12 here.
+- Longer than one page on purpose: it is the brief for CHT-02a, CHT-05a, CHT-05b, CHT-06,
+  CHT-09, CHT-11, CHT-12 and the data side of WS-09.
+
+## Context
+
+Mohsin decided on 10 Dec 2026 that live chat is a separate product made of conversations (PRD
+section 8; `docs/planning/chat-redesign-decisions.md` on `plan/P0`). ADR 0010 stored a chat
+message as a `comment` on a ticket, numbered under the ticket's lock, with one `ticket_event`
+per message. None of that survives: a conversation has no ticket until an agent makes one
+(CHT-11). Seven failures to prevent:
+
+1. A chat message, a chat event or a chat timer changes a ticket, starts an SLA clock or fires
+   a trigger (decisions 6a and 6b).
+2. A message is acknowledged and lost, stored twice, or shown in different orders (ADR 0010's
+   failures 1 to 3, which still apply).
+3. An internal note reaches a visitor, or a visitor can count notes (ADR 0010's failure 5).
+4. A colleague who is only reading a chat sends the visitor a message (WS-09).
+5. A ticket made from a chat shows the customer the transcript note, or a file is stored twice,
+   or a file is deleted while a ticket still shows it (CHT-11, PRV-06).
+6. A row of one workspace is read or written from another.
+7. Text a visitor typed is copied somewhere erasure does not reach.
+
+**Findings that shaped the decision** (read on `origin/main` at `843cbbb`, 10 Dec 2026):
+
+- **F1.** `0005_chat.sql` creates `chat_session` with `ticket_id NOT NULL` and
+  `UNIQUE (tenant_id, ticket_id)`. `0004_tickets.sql` gives `comment` the columns `chat_seq` and
+  `client_msg_id` with two unique keys per ticket. No application code writes any of them yet.
+- **F2.** `attachment` (`0004`) has `comment_id`, `article_id` and
+  `CHECK (num_nonnulls(comment_id, article_id) <= 1)`, and no `ON DELETE` action on purpose: the
+  row is the only way to a stored file (ADR 0004 rule 7).
+- **F3.** `packages/api-spec` publishes ten chat operations under `/chat/sessions/**` and
+  `/widget/sessions`, and four outbox events named `chat.*`. PRD section 15 now names the events
+  `conversation.*` and the staff resource `/conversations`.
+- **F4.** ADR 0010's security finding M1 rested on one fact: the staff and the visitor chat
+  rooms had the same name in two namespaces.
+
+**Forecast.** Prevents the seven failures above. Cost to change later: "a visitor's message is
+not a comment and a visitor is not a `user` row" is a **one-way door** once real people chat
+(G4); "the visitor's number counts public messages only" and "the acknowledgement means
+committed" are one-way doors once clients ship; table, event and room names are expensive once
+P2 stories merge; every number is a named constant and cheap. Revisit on the signals under
+"Revisit when".
+
+## Options
+
+**Where a conversation and its messages live**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. New tables `conversation` and `conversation_message`; nothing on `ticket` or `comment` (chosen) | Failure 1 is impossible by construction: no ticket row exists to change. Retention and erasure of chats are plain deletes and updates on their own tables. | New tables, a new migration, and the merged groundwork (F1, F3) is replaced. |
+| B. Keep `chat_session` and `comment`, make `ticket_id` nullable | Smallest migration. | A `comment` needs a ticket; rules, SLA and history code read `comment` and would each need an "unless it is a chat" check. One missed check is failure 1. |
+| C. A hidden ticket per conversation | No schema change. | It is the model Mohsin replaced. Reports, retention and ticket numbers all count the hidden ticket. |
+
+**How staff order notes and events among messages**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Two numbers per conversation: `seq` for public messages (what the visitor sees) and `staff_seq` for every entry staff see (chosen) | Both sides get a gapless order they can heal by number. A colleague's unread count is one comparison. | Two counters, raised under one row lock. |
+| B. One number for public messages; notes placed by time (ADR 0010) | One counter. | A staff client cannot notice a missed note, and "read after time T" can skip a row that committed late. |
+| C. One number for everything | Simplest. | The visitor sees holes where notes are (failure 3). |
+
+**How a ticket keeps the transcript**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. One internal `comment` of kind `transcript`, whose content is a structured copy in `transcript_note` (chosen) | The ticket keeps it after the conversation is deleted (PRV-06). Erasure can blank one person's lines (PRV-02a). | A second copy of message text that erasure and export must cover. |
+| B. A link only; the ticket shows the live conversation | No copy. | The ticket loses the transcript when the conversation is deleted, which PRV-06 forbids. |
+| C. Rendered text in `comment.body_md` | No new table. | Erasure cannot blank one sender's lines in free text. |
+
+**How a file is shared with a ticket**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. One `attachment` row per stored file; `attachment_share` rows say which transcript notes also show it; one function releases files (chosen) | Stored once. "Kept while any side needs it" is one query. | Deleting a file is no longer "delete the owner's rows". |
+| B. Copy the object | Each side owns its file. | Stored twice, which CHT-11 forbids, and twice the storage bill. |
+| C. Two `attachment` rows with one `storage_key` | No new table. | `UNIQUE (tenant_id, storage_key)` forbids it, rightly: nobody knows when to delete the object. |
+
+## Decision
+
+Rules are numbered R1, R2 and so on; a test can check each. "Conversation" is the record;
+"chat" is the word in the UI and in socket event names.
+
+### 1. Names
+
+| ADR 0009 to 0013 said | Now |
+| --- | --- |
+| table `chat_session`, key `chat_session_id` | table `conversation`, key `conversation_id` |
+| `comment.chat_seq`, `comment.client_msg_id`, `chat_session.last_seq` | `conversation_message.seq`, `.client_msg_id`, `conversation.last_seq` |
+| table `chat_offer` | table `conversation_offer` (ADR 0015) |
+| `chat_session.state`, `ticket.assignee_id`, `ticket.group_id` of the chat's ticket | no state column; `conversation.ended_at`, `conversation.agent_id`, `conversation.group_id` (ADR 0015) |
+| outbox events `chat.*` | `conversation.*` (section 13) |
+| rooms `t:<tenant>:chat:<chat_session_id>` in both namespaces | `t:<tenant>:conversation:<id>:staff` in `/staff`, `t:<tenant>:conversation:<id>:visitor` in `/visitor` (ADR 0009 amendment) |
+| REST `/chat/sessions/**`, `/chat/offers`, `/chat/queue` | `/widget/conversations/**` (visitor), `/conversations/**`, `/conversation_offers`, `/inbox/chats` (staff) (section 14) |
+| socket events `chat:send`, `chat:message`, `chat:sync`, `chat:typing`, `chat:seen`, `chat:agent_joined`, `chat:ended`, `chat:requeued`, `chat:offer`, `chat:offer_closed`, `chat:visitor_presence` | **unchanged names**; the key `chat_session_id` becomes `conversation_id` and `ticket_id` is removed |
+| `sendChatMessage`, `insertChatMessage` | `sendConversationMessage`, `insertConversationMessage` |
+
+- **R1.** No table, column, event, operation or room named above on the left exists after the
+  follow-up migration and contract change of section 17.
+- **R2.** `ticket`, `comment`, `ticket_event`, `ticket_metrics` and `ticket_sla_timer` are
+  written by a chat flow in exactly one place: the conversion of section 9.
+
+### 2. Tables
+
+Every table below has `tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE CASCADE`, a
+primary key that starts with `tenant_id`, foreign keys that carry `tenant_id`, an index that
+leads with `tenant_id`, and the ADR 0002 policy, in raw SQL, in the form the merged migrations
+use. The sketch for `conversation`; the other tables repeat it with their own names:
+
+```sql
+-- conversation: one live chat between a website visitor and the team (CHT-02). Holds who has
+-- it, why it ended and what the visitor typed about themselves. Isolation by tenant (ADR 0002).
+ALTER TABLE conversation ENABLE ROW LEVEL SECURITY;
+ALTER TABLE conversation FORCE ROW LEVEL SECURITY;
+-- Protects every visitor's chat: a session reads and writes only rows of the tenant in
+-- app.tenant_id; unset or '' matches no row (fails closed).
+CREATE POLICY conversation_tenant_isolation ON conversation
+  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+```
+
+**`conversation`** (replaces `chat_session`)
+
+| Columns | Rule |
+| --- | --- |
+| `id uuid DEFAULT uuidv7()`, `number bigint NOT NULL` | `UNIQUE (tenant_id, number)`; the number comes from `conversation_counter` exactly as a ticket's does (ADR 0003). An unnamed visitor is shown as "Visitor" and this number. |
+| `visitor_id uuid NOT NULL` | The browser (ADR 0016). Not a foreign key: there is no visitor table. Index `(tenant_id, visitor_id)`. |
+| `customer_id`, `link_method`, `linked_at`, `linked_by_id` | The linked customer (`user`), or NULL: ADR 0016. |
+| `visitor_name text`, `visitor_email text` | What the visitor typed or an agent entered. `CHECK (visitor_email = lower(visitor_email))`, at most 200 and 254 characters. A claim, never matched on a visitor's request (ADR 0016). |
+| `current_page_url text`, `current_page_at` | The page the widget last loaded on: origin and path only, never the query string or fragment; at most 2,000 characters. |
+| `tags text[] NOT NULL DEFAULT '{}'` | Copied to a ticket at conversion (CHT-11). |
+| `group_id`, `agent_id`, `previous_agent_id`, `waiting_since`, `first_accepted_at`, `ended_at`, `end_reason`, `ended_by_id` | Routing and ending: ADR 0015. |
+| `started_at timestamptz NOT NULL DEFAULT now()` | The commit of the first message. |
+| `last_seq integer NOT NULL DEFAULT 0`, `last_staff_seq integer NOT NULL DEFAULT 0` | The two counters (section 4). |
+| `last_visitor_message_at`, `last_agent_message_at`, `oldest_unanswered_at` | Set by the write of section 5; they drive the reminder and the silence end (ADR 0015). |
+| `visitor_seen_seq`, `staff_seen_seq integer NOT NULL DEFAULT 0` | `chat:seen` (ADR 0010 section 7). |
+| `visitor_token_hash`, `visitor_token_generation`, `visitor_token_rotated_at`, `visitor_token_grace_used`, `credentials_ended_at` | ADR 0009 section 9, unchanged. `UNIQUE (tenant_id, visitor_token_hash)`. |
+| `visitor_send_window_started_at`, `visitor_send_count integer NOT NULL DEFAULT 0` | ADR 0010 section 9, unchanged. |
+| `rating_choice`, `rating_comment`, `rated_at` | Section 10. |
+| `transcript_requested_at`, `transcript_email`, `transcript_sent_at` | ADR 0016 section 6. |
+
+**`conversation_message`**: a public message or an internal note.
+
+| Columns | Rule |
+| --- | --- |
+| `id`, `conversation_id` | Foreign key to `conversation` `ON DELETE CASCADE`. |
+| `staff_seq integer NOT NULL`, `seq integer` | `UNIQUE (tenant_id, conversation_id, staff_seq)`, `UNIQUE (tenant_id, conversation_id, seq)`. |
+| `public boolean NOT NULL` | `CHECK ((seq IS NOT NULL) = public)`. |
+| `sender text NOT NULL`, `author_id uuid` | `sender IN ('visitor', 'agent', 'system')`; `CHECK ((sender = 'agent') = (author_id IS NOT NULL))`; `CHECK (sender <> 'visitor' OR public)`. `author_id` is a staff `user`. |
+| `client_msg_id uuid` | `UNIQUE (tenant_id, conversation_id, client_msg_id)`; `CHECK (sender = 'system' OR client_msg_id IS NOT NULL)`. |
+| `body text NOT NULL`, `redacted_at`, `created_at` | Plain text, `CHECK (char_length(body) <= 10000)` (CHT-05b). No HTML and no Markdown is stored. |
+
+**`conversation_event`**: what happened to the conversation, for the thread and for reports.
+Append-only: it joins `APPEND_ONLY_TABLES` (ADR 0006 section 2) and goes only with its
+conversation (cascade).
+
+| Columns | Rule |
+| --- | --- |
+| `id`, `conversation_id`, `staff_seq integer NOT NULL` | `staff_seq` is unique per conversation **across this table and `conversation_message`**: both take it from `last_staff_seq` under the row lock. |
+| `type text NOT NULL` | `started`, `agent_joined`, `requeued`, `customer_linked`, `customer_unlinked`, `details_changed`, `ticket_created`, `ended`, `rated`. |
+| `source text NOT NULL`, `actor_id uuid` | The vocabulary of `ticket_event.source` (ADR 0006): `agent`, `end_user`, `system`. `actor_id` is a staff user or NULL; a visitor has no user row. |
+| `payload jsonb NOT NULL DEFAULT '{}'`, `created_at` | A closed schema per type in `@helpdesk/api-spec/events`: IDs, enum values and timestamps only. No name, address or text can be written, so erasure never edits this table. |
+
+**`conversation_ticket`**: the link, both ways.
+
+| Columns | Rule |
+| --- | --- |
+| `conversation_id`, `ticket_id` | Primary key `(tenant_id, conversation_id, ticket_id)`; `UNIQUE (tenant_id, ticket_id)`: a ticket comes from at most one conversation. Both foreign keys `ON DELETE CASCADE`: the link goes when either side is deleted for good. |
+| `origin text NOT NULL` | `agent` (CHT-11), `offline_message` (CHT-04b), `email_reply` (CHT-11 "A reply to a chat email"). |
+| `transcript_comment_id uuid`, `created_by_id uuid`, `created_at` | The transcript note on that ticket; NULL when `origin` is not `agent` (question 4). |
+
+**`transcript_note`**: the content of one transcript note.
+
+| Columns | Rule |
+| --- | --- |
+| `comment_id` | Primary key `(tenant_id, comment_id)`; foreign key to `comment` `ON DELETE CASCADE`. |
+| `ticket_id`, `conversation_id` | `conversation_id` is `ON DELETE SET NULL (conversation_id)`: the note outlives the conversation (PRV-06). |
+| `through_seq integer NOT NULL` | The last `seq` copied. |
+| `entries jsonb NOT NULL` | An array of `{ seq, sender, author_id, sent_at, body, attachment_ids }`, **public messages only**. |
+
+`comment` gains `kind text NOT NULL DEFAULT 'comment' CHECK (kind IN ('comment', 'transcript'))`
+and `CHECK (kind <> 'transcript' OR NOT public)`.
+
+**`conversation_read`**: `conversation_id`, `user_id`, `last_read_staff_seq integer NOT NULL`,
+`updated_at`; primary key `(tenant_id, conversation_id, user_id)`; cascade from both parents.
+
+**`conversation_counter`**: `tenant_id` (primary key), `last_number bigint NOT NULL`. Filled by
+`next_conversation_number()`, a copy of `next_ticket_number()` (ADR 0003).
+
+**`attachment`** gains `conversation_id uuid` (set at upload) and `conversation_message_id uuid`
+(set when the message is sent), both foreign keys **with no `ON DELETE` action**, and its check
+becomes `num_nonnulls(comment_id, article_id, conversation_id) <= 1`.
+
+**`attachment_share`**: `attachment_id`, `comment_id`, `created_at`; primary key
+`(tenant_id, attachment_id, comment_id)`; no `ON DELETE` action on either foreign key.
+
+**Personal data, column by column**
+
+| Column | Kept until | Erasure (PRV-02a, ADR 0016 section 8) |
+| --- | --- | --- |
+| `conversation.visitor_name`, `visitor_email`, `transcript_email`, `current_page_url`, `rating_comment` | the conversation is deleted (retention, the 90-day rule or by hand: ADR 0016 section 7) | set to NULL |
+| `conversation_message.body` where `sender = 'visitor'` | the same | `'[erased]'`, `redacted_at = now()` |
+| `conversation_message.body` of agents and notes | the same | kept; PRV-02b's flagging of notes that name the person covers them |
+| `transcript_note.entries[].body` where `sender` is `visitor` | the ticket is deleted (PRV-03) | `'[erased]'` in place |
+| Files the visitor sent (`attachment` with `conversation_id`, and their `attachment_share` rows) | no conversation and no share needs them (R21) | object and rows deleted, shares included |
+| `conversation.visitor_id`, `conversation_read`, `conversation_event`, `conversation_ticket` | the conversation is deleted | not personal data on their own; not edited |
+
+### 3. What a conversation's state is
+
+There is no status column (decision 10a). Three facts are read from the row:
+
+- **R3.** *Open* means `ended_at IS NULL`. *Waiting* means open and `agent_id IS NULL`. *With an
+  agent* means open and `agent_id IS NOT NULL`. Two CHECK constraints:
+  `(ended_at IS NULL) = (end_reason IS NULL)` and
+  `(waiting_since IS NOT NULL) = (ended_at IS NULL AND agent_id IS NULL)`.
+- **R4.** An ended conversation never opens again: no statement sets `ended_at` back to NULL
+  (CHT-03 "A finished chat does not resume"; decision 5b).
+
+### 4. The two numbers
+
+- **R5.** `seq` is a public message's position: 1, 2, 3, no gaps, in commit order. A note has
+  `seq` NULL. The visitor's side orders, heals and reads by `seq` only.
+- **R6.** `staff_seq` is the position of every entry staff see (public messages, notes and
+  `conversation_event` rows): 1, 2, 3, no gaps, in commit order. Staff clients order, heal and
+  keep their read position by `staff_seq` only.
+- **R7.** Both are given by one statement inside the write transaction, which also takes the
+  conversation's row lock:
+  `UPDATE conversation SET last_staff_seq = last_staff_seq + 1, last_seq = last_seq + $public::int, ... WHERE id = $1 RETURNING ...`.
+  A rollback undoes both. When number n is committed, every lower number is committed.
+- **R8.** Nothing sent to `/visitor`, and no answer to a visitor credential, carries
+  `staff_seq`, `last_staff_seq` or a note. A visitor cannot count notes.
+
+### 5. The write, in one transaction
+
+`sendConversationMessage(context, { conversationId, clientMsgId, body, attachmentIds, public })`
+in `packages/services/src/chat/`. Both gateways, the visitor's REST send and the staff note
+operation call it. Inside one `withTenant`, in this order:
+
+| Step | Statement | Refusal |
+| --- | --- | --- |
+| 1 | `SELECT ... FROM conversation WHERE id = $1 FOR NO KEY UPDATE` | no row (another workspace's ID, an unknown ID): `not_found` |
+| 2 | Check the caller (section 8) | `forbidden`, or `not_found` when the conversation is outside the caller's scope |
+| 3 | Look for a message with this `(conversation_id, client_msg_id)`. Same sender: return it, write nothing, `duplicate: true`. Another sender: `conflict` | |
+| 4 | Visitor sends only: the per-conversation send limit (ADR 0010 section 9) | `rate_limited` |
+| 5 | `ended_at IS NULL` | `chat_closed` |
+| 6 | The `UPDATE` of R7, which also sets: for a visitor message `last_visitor_message_at = now()` and `oldest_unanswered_at = coalesce(oldest_unanswered_at, now())`; for an agent's public message `last_agent_message_at = now()` and `oldest_unanswered_at = NULL`; for a note neither | |
+| 7 | `insertConversationMessage`; set `conversation_message_id` on the named `attachment` rows, which must have this `conversation_id` and no message yet | an attachment of another conversation: `invalid` |
+| 8 | `enqueueOutboxEvent(tx, { type: 'conversation.message_created', payload: { conversation_id, message_id, staff_seq, seq, public } })` | |
+| 9 | `COMMIT` | failure: `unavailable`, nothing emitted |
+
+- **R9.** "Same sender" in step 3 is `sender = 'visitor'` for a visitor credential and
+  `author_id =` the caller for staff. The first write wins whatever body a retry carries.
+- **R10.** A message writes no `ticket_event`, no `comment` and exactly one outbox row.
+- **R11.** The use case returns after `COMMIT` and never touches a socket, Valkey or BullMQ.
+  The acknowledgement and both delivery paths are ADR 0010 sections 4 and 5.
+
+### 6. The lock order
+
+- **R12.** Every chat use case locks **the conversation row first** (`FOR NO KEY UPDATE`), then
+  reads everything again. Offer rows are read and written only under it. The agent slot lock of
+  ADR 0015 is last. One conversation per transaction.
+- **R13.** No use case holds a ticket lock and then takes a conversation lock. The conversion
+  (section 9) locks the conversation and then *creates* its ticket; ticket use cases never read
+  or lock a conversation row. ADR 0006's "the ticket row before any `chat_session` row" is
+  replaced by this rule (ADR 0006 amendment).
+
+### 7. Starting a conversation
+
+`startConversation` behind `POST /widget/conversations` (CHT-02a), with the bootstrap JWT, after
+the checks and rate limits of ADR 0008 section 14. One transaction: the number, the
+`conversation` row (waiting, `group_id` per ADR 0015 section 3, `visitor_id` and identity per
+ADR 0016), a `started` event (`staff_seq` 1), the first message (`seq` 1, `staff_seq` 2) through
+`insertConversationMessage`, and the outbox rows `conversation.started` and
+`conversation.message_created`.
+
+- **R14.** Starting a conversation creates no ticket and no `user` row (CHT-02a).
+- **R15.** The pre-chat form is a workspace setting, off by default
+  (`tenant_settings.chat_prechat_enabled`, `chat_prechat_name` and `chat_prechat_email`, each
+  `off`, `optional` or `required`). The request schema makes `name` and `email` optional; a
+  field the settings require and the body lacks is a 422 on that field, and nothing is stored.
+  The first message is always required.
+
+### 8. Who may write what
+
+| Caller | Public message | Internal note |
+| --- | --- | --- |
+| The visitor (the JWT's conversation; any other ID is `not_found`, ADR 0009 section 5) | yes, while open | never |
+| The agent who has it (`conversation.agent_id =` caller) | yes, over the socket only (ADR 0010 question 8 stands) | yes |
+| Any other staff member with `conversation.note` and the conversation in scope (ADR 0015 section 9) | **no: `forbidden` with reason `not_assigned`** ("Lee has this chat") | yes, while the conversation is open (waiting included) |
+| Anyone, once it has ended | `chat_closed` | `chat_closed` (question 5) |
+
+- **R16.** The check is in the use case, under the row lock, so a transfer and a send cannot
+  cross: a message is accepted only from whoever has the chat at the commit.
+- **R17.** A note is written through `POST /conversations/{id}/notes` (REST, staff). It reaches
+  staff as `chat:sync` and a read, never as a socket payload (section 13).
+
+### 9. Turning a conversation into a ticket (CHT-11)
+
+`createTicketFromConversation(context, { conversationId, subject, customer })` behind
+`POST /conversations/{id}/tickets`, with an `Idempotency-Key`. The caller needs
+`conversation.ticket_create` and the conversation in scope; it may be open or ended, and need
+not be the caller's own (question 6). One transaction:
+
+1. Lock the conversation (R12).
+2. Resolve the requester through ADR 0016 section 5: the linked customer, or a customer the
+   agent has confirmed or created in this request. No customer: 422 `customer_required`. An
+   existing customer with that address the agent has not confirmed: 409 `confirm_match`.
+3. Create the ticket with the ordinary create-ticket use case: `channel = 'chat'`, requester
+   from step 2, assignee the caller, tags copied from the conversation. Its first `ticket_event`
+   has source `agent`, the caller as actor, and a new closed payload key
+   `created_from: { conversation_id }`.
+4. Insert the transcript note: a `comment` with `kind = 'transcript'`, `public = false`, the
+   caller as author, and its `transcript_note` row holding every public message up to
+   `last_seq`. Insert one `attachment_share` per attachment of those messages.
+5. Insert the `conversation_ticket` row (`origin = 'agent'`), a `ticket_created` event, and the
+   outbox rows `conversation.ticket_created` plus whatever the ticket use case raises.
+
+- **R18.** A conversion never changes `agent_id`, `ended_at` or any message: the chat continues.
+- **R19.** One conversation may have any number of tickets; each has its own note. No operation
+  turns a ticket into a conversation: the path does not exist (404).
+- **R20.** A transcript note is never public, never editable and never sent: no operation
+  updates a `comment` of kind `transcript`; the portal and outbound email read `public` comments
+  only; `/requests` never returns it. Its content is the public messages only, so a chat's
+  internal notes are never copied into a ticket.
+- **R21.** A stored file is deleted only by `releaseAttachments(tx, ...)` in
+  `packages/services/src/storage/`, and only when no owner (`comment_id`, `article_id`,
+  `conversation_id`) and no `attachment_share` remains. Deleting a conversation sets
+  `conversation_id` and `conversation_message_id` to NULL on files that still have a share and
+  releases the rest. Purging a ticket deletes its shares, then releases files left with none.
+- **R22.** A shared file is downloaded by staff through whichever side they may read (the
+  conversation or the ticket), by the visitor only through their own open conversation
+  (CHT-06), and never through the portal.
+- **R23.** Tickets with `origin` `offline_message` (CHT-04b) and `email_reply` (CHT-11) are made
+  by their own use cases (CHT-08, EML-02); each inserts the `conversation_ticket` row in the
+  transaction that creates the ticket. The ticket's first event has source `end_user`.
+
+### 10. Rating (CHT-12)
+
+`rateConversation` behind `POST /widget/conversations/{id}/rating`, with the visitor JWT of that
+conversation.
+
+- **R24.** One statement decides: `UPDATE conversation SET rating_choice = $1, rating_comment = $2, rated_at = now() WHERE id = $3 AND rating_choice IS NULL AND ended_at IS NOT NULL AND end_reason IN ('agent_ended', 'visitor_ended', 'silence') AND first_accepted_at IS NOT NULL AND ended_at > now() - interval '15 minutes'`.
+  No row changed and a rating exists: 409. No row changed otherwise: 422.
+- **R25.** `rating_choice IN ('great', 'okay', 'not_good')`;
+  `CHECK (char_length(rating_comment) <= 500)`; `tenant_settings.chat_rating_enabled boolean NOT
+  NULL DEFAULT true`, and the operation is 404 when it is false.
+- **R26.** The credited agent is `conversation.agent_id`, which no statement changes after the
+  end (ADR 0015 R21). A rating writes a `rated` event and the outbox row `conversation.rated`
+  and nothing else: no ticket and no other conversation column changes.
+- **R27.** The comment is never logged, never in an outbox or event payload, and never sent to
+  a webhook.
+
+### 11. Read position and unread counts
+
+- **R28.** `PUT /conversations/{id}/read { staff_seq }` upserts `conversation_read` with
+  `greatest(last_read_staff_seq, least($1, last_staff_seq))`. It takes no conversation lock and
+  raises no event.
+- **R29.** An agent's unread count for a conversation is the number of `conversation_message`
+  rows with `staff_seq` above their `last_read_staff_seq` (0 when no row) and not written by
+  them. Events do not count. The count is per agent and survives a reload.
+
+### 12. What stands from ADR 0010, and how to read it
+
+| ADR 0010 section | Stands? | Read it with |
+| --- | --- | --- |
+| 1 The number, 2 The write, 3 The client message ID | **Superseded** by sections 4, 5 and R9 here | |
+| 4 The acknowledgement | Stands | `{ ok, duplicate, message }` in both namespaces; one more error code, `forbidden` with `reason: 'not_assigned'` |
+| 5 Fan-out | Stands | the two room names of section 1; `chat:sync` carries `{ conversation_id, last_seq }` to `/visitor` and `{ conversation_id, last_seq, last_staff_seq }` to `/staff` |
+| 6 The client | Stands | the visitor reads `GET /widget/conversations/{id}/messages?after_seq=`; staff hold `lastStaffSeq` and read `GET /conversations/{id}/messages?after_staff_seq=` and `GET /conversations/{id}/events?after_staff_seq=`; "read the chat session" is `GET /widget/conversations/{id}` or `GET /conversations/{id}` |
+| 7 The outbox split | Stands | event names of section 13; `chat:seen` updates `conversation` and writes no event of any kind |
+| 8 Publishers, the `realtime` queue, the kick | Stands | `kind: 'visitor_chat'` disconnects `t:<tenant>:conversation:<id>:visitor` |
+| 9 The adapter stream, the realtime Valkey, the four limits | Stands | "under the ticket lock" is "under the conversation lock"; the lease member is `<conversation_id>:<socket_id>` |
+| 10 Two payload shapes | **Superseded** by section 13 here | |
+| 11 Where the code goes, 12 Cross-workspace | **Superseded** by sections 16 and 15 here | |
+
+### 13. Events
+
+**Outbox events** (`@helpdesk/api-spec/events`; closed schemas; IDs, enums and timestamps only):
+
+| Event | Raised by | Payload keys | Webhook |
+| --- | --- | --- | --- |
+| `conversation.started` | `startConversation` | the conversation facts (below) | yes |
+| `conversation.ended` | every end (ADR 0015 section 8) | the conversation facts | yes |
+| `conversation.ticket_created` | section 9, R23 | the conversation facts, `ticket_id`, `origin` | yes |
+| `conversation.rated` | section 10 | the conversation facts | yes |
+| `conversation.agent_joined` | an accept (ADR 0015) | `conversation_id`, `agent_id`, `offer_id` (nullable) | never |
+| `conversation.message_created` | section 5 | `conversation_id`, `message_id`, `staff_seq`, `seq` (nullable), `public` | never |
+| `conversation.requeued`, `conversation.offered`, `conversation.offer_closed` | ADR 0015 section 10 | there | never |
+| `conversation.changed` | a note's sibling changes with no event of their own: details or tags edited, a link or unlink (ADR 0016), a new page | `conversation_id`, `what` (`details`, `link`, `page`) | never |
+
+- **The conversation facts** are one schema, `conversationFacts`, a snapshot taken in the
+  transaction that raises the event: `conversation_id`, `number`, `started_at`,
+  `first_accepted_at`, `ended_at`, `agent_id`, `group_id`, `customer_id`, `end_reason`,
+  `rating_choice`, `ticket_ids`; each is null or empty until it is known (INT-01b).
+- **R30.** No conversation payload has a key that can hold message text, a rating comment, a
+  visitor's name, an email address or a URL. `WEBHOOK_EXCLUDED_EVENT_TYPES` lists every row
+  marked "never", and `access.revoked` and `user.presence_changed`.
+
+**Socket payloads** (`packages/realtime/src/protocol/`; one object argument each):
+
+| Event | `/staff`, room `...:staff` | `/visitor`, room `...:visitor` |
+| --- | --- | --- |
+| `chat:send` (client to server) | `conversation_id`, `client_msg_id`, `body`, `attachment_ids` | the same; the ID must be the JWT's conversation |
+| `chat:message` | `conversation_id`, `message` (the staff `ConversationMessage`: `id`, `staff_seq`, `seq`, `public: true`, `sender`, `author_id`, `client_msg_id`, `body`, `attachments`, `created_at`) | `conversation_id`, `message` (the visitor `ChatMessage`: `id`, `seq`, `sender`, `agent` (`id`, `name` as the widget shows it) or null, `client_msg_id` for its own messages only, `body`, `attachments`, `created_at`) |
+| `chat:sync` | `conversation_id`, `last_seq`, `last_staff_seq` | `conversation_id`, `last_seq` |
+| `chat:changed` | `conversation_id`, `what` | never sent |
+| `chat:agent_joined`, `chat:requeued`, `chat:ended` | ADR 0015 section 10 | there |
+| `chat:typing`, `chat:seen` | ADR 0010 section 10 with `conversation_id` | the same |
+
+- **R31.** Every `chat:message` is a public message: both mappers throw on `public = false`.
+  **No socket event carries a note's body or ID**, in either namespace (ADR 0010's M1 rule,
+  kept). A note reaches staff as `chat:sync` with a higher `last_staff_seq`, then the read of
+  section 12, which applies scope.
+- **R32.** The two rooms of one conversation have different names (section 1), so a name valid
+  in one namespace is never emitted to in the other.
+- **R33.** `chat:typing` from a staff socket whose user is not `conversation.agent_id` is
+  dropped. A visitor's typing goes to the staff room, so a colleague who is watching sees it.
+
+### 14. REST operations
+
+Staff operations take the session cookie; visitor operations the visitor JWT.
+
+| Operation | Who | Notes |
+| --- | --- | --- |
+| `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | staff, `conversation.read`, in scope | **The PRD's read-only resource.** List: cursor pages of 50, filters `state` (`open`, `ended`), `visitor_id`, `customer_id`; `ended` is newest `ended_at` first. One conversation: the row's facts, `tickets` (`id`, `number`, `subject`), `visitor_connected`, `visitor_disconnected_since`, `ends_at` (ADR 0011 amendment), and `permissions` (`reply`, `note`, `create_ticket`, `end`, `transfer`, `link`, `delete`, `take`), worked out by the same pure functions the use cases call. Messages: public messages and notes, by `staff_seq`. |
+| `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `GET /inbox/chats`, `GET /conversation_offers`, `PUT /conversations/{id}/read` | staff | First-party reads the agent app needs (ADR 0015 section 9, ADR 0016 section 4). |
+| `POST /conversations/{id}/notes`, `PATCH /conversations/{id}` (name, email, tags), `PUT /conversations/{id}/customer`, `POST /conversations/{id}/tickets`, `POST /conversations/{id}/end`, `POST /conversations/{id}/transfer`, `POST /conversation_offers/{id}/accept`, `/decline`, `DELETE /conversations/{id}` | staff | First-party writes. |
+| `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET` and `POST /widget/conversations/{id}/messages`, `POST .../leave`, `POST .../rating`, `POST .../transcript`, `POST .../uploads`, `GET .../attachments/{attachment_id}/download` | the visitor | The ID in the path must be the JWT's conversation. |
+
+- **R34.** No operation under `/conversations/**`, `/conversation_offers/**` or `/inbox/**`
+  accepts a visitor credential, and none under `/widget/**` accepts a session cookie.
+- **R35.** When API keys arrive (V1), the ADR that adds them lists the operations a key may
+  call by name. Of the rows above only the first is on that list; the PRD's "read-only" is kept
+  for every caller outside the agent app.
+
+### 15. Failure modes
+
+| Failure | Handling |
+| --- | --- |
+| `COMMIT` fails after the client waited | `unavailable`; nothing emitted; both counters unchanged (R7); the client retries with the same `client_msg_id` |
+| The direct emit is lost, or Valkey is down | `chat:sync` through the outbox, then a read by number; with Valkey down, `realtime:degraded` and a read every 5 seconds (ADR 0010 section 5) |
+| A retry arrives after the chat ended | step 3 runs before step 5: the stored message comes back, `duplicate: true` |
+| A transfer commits between an agent's send and its lock | step 2 runs under the lock: `forbidden`, `not_assigned`; nothing stored |
+| A colleague's app shows a reply box by mistake | the use case refuses (R16); the `permissions` object is advice, never the control |
+| Two conversions at once | they queue on the conversation lock; both succeed (R19); the `Idempotency-Key` stops a double click |
+| The conversation is deleted while a ticket shows its file | R21: the file keeps its share and stays |
+| A file is still being scanned at conversion | it is shared like any other; it downloads only once `scan_status = 'clean'` (CHT-06) |
+| An ID of another workspace anywhere above | RLS shows no row: `not_found` or 404, nothing written, nothing emitted to that workspace's rooms |
+
+### 16. Where the code goes
+
+| What | Where | Lane |
+| --- | --- | --- |
+| `startConversation`, `sendConversationMessage`, `insertConversationMessage` (**the only code that inserts `conversation_message` or raises either counter**), `appendConversationEvent` (the only writer of `conversation_event`), `createTicketFromConversation`, `rateConversation`, the read-position upsert, the two message mappers | `packages/services/src/chat/` | realtime-dev (security review by path) |
+| `releaseAttachments` | `packages/services/src/storage/` | backend-dev |
+| Migrations, `schema/conversations.ts`, the constraint tests | `packages/db/` | backend-dev (security review) |
+| `conversations.schema.ts`, `widget.schema.ts`, the event schemas | `packages/api-spec/` | backend-dev (`security` label) |
+| Routes | `apps/api/src/routes/conversations/`, `routes/widget/`, `routes/inbox/` | backend-dev |
+| Protocol types, validators, the client | `packages/realtime/` | realtime-dev |
+
+### 17. The merged groundwork, and what replaces it
+
+Nothing merged is edited. Each line is follow-up work for the named story:
+
+| Merged | Change | Story |
+| --- | --- | --- |
+| `0005_chat.sql` (`chat_session`), `schema/chat.ts` | A new expand migration creates the tables of section 2 and the `tenant_settings` columns; a contract migration drops `chat_session` once no code names it (none does today). `schema/chat.ts` is replaced by `schema/conversations.ts` | a new enabler story before CHT-02a (recommended), security review |
+| `0004_tickets.sql`: `comment.chat_seq`, `comment.client_msg_id` and their two unique keys | Dropped by the same contract migration; `comment.kind`, the `attachment` columns and check, `attachment_share`, `transcript_note` are added by the expand migration | the same story; CHT-11 for `transcript_note` if it is split |
+| `chat.schema.ts`: ten operations under `/chat/sessions/**`; `setAgentPresence` | Replaced by `conversations.schema.ts` and the visitor operations in `widget.schema.ts`; `openapi.json` regenerated; `setAgentPresence` moves unchanged to its own file | the same enabler story |
+| `widget.schema.ts`: `bootstrapWidget` answers `chat_session` | Answers `conversation`; body gains `page_url` | CHT-01 |
+| `event-payloads.ts`: four `chat.*` events, `chatSession` keys | The events of section 13; `ticket_event` step 1 gains `created_from` | the enabler story (`security` label) |
+
+### Differences from the PRD
+
+- PRD section 14 lists `chat_session` and chat columns on `comment`; sections 15 and 16 list
+  `/chat/sessions/**` and the message flow through `comment`. Proposed replacement text is in
+  the PR description.
+- CHT-11 says "the whole transcript" and "every message of the conversation". Here that is
+  every **public** message (R20), because PRV-01 puts transcript notes into the customer's
+  export and CHT-13 already excludes internal notes (question 3).
+- CHT-11 gives a conversation tags; no scenario says how a tag gets there. `PATCH
+  /conversations/{id}` accepts `tags`; the PRD needs a line (gap).
+- PRD section 15 calls conversations "read-only". The agent app still has to end, transfer,
+  note and convert, so those operations exist for the session cookie (R35, question 2).
+- **Conflict, not settled here:** CHT-09 "Colleagues' chats are not in my panel" against WS-09
+  "A colleague can read a chat". The design specification reads "panel" as the agent's own
+  pinned tabs (its C6). Both are buildable on this ADR.
+
+## Consequences
+
+- A 200-message chat writes 200 `conversation_message` rows and no history rows; a ticket's
+  history shows one step for a ticket made from it.
+- Rules, SLAs and automations cannot see a conversation: they read tables a chat never writes.
+- Message text now lives in two more places than a ticket's does: `conversation_message.body`
+  and `transcript_note.entries`. Both are in the erasure and export lists (ADR 0016).
+- The transcript note is not in the ticket search index in the MVP: its text is not in
+  `comment.body_md`. A follow-up for TKT-08 if agents ask.
+- Cost: nine new or changed tables, one enabler story (about the size of ARCH-01a's chat
+  part), no new dependency, no new container. Storage: a chat file is stored once.
+- **G4:** nothing here blocks the move. No local path, no process memory: both counters are
+  columns, and the advisory locks are transaction-scoped (pooler-safe).
+
+## How it is tested (fitness checks)
+
+Socket tests are `*.realtime.test.ts` (two API processes and the worker, Testcontainers) unless
+marked. Time is a fake clock, never a wait. "The two-tenant helper" is in `packages/testing`.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| **Cross-tenant, every table.** `tenant-isolation.integration.test.ts` gains a row for `conversation`, `conversation_message`, `conversation_event`, `conversation_ticket`, `transcript_note`, `conversation_read`, `conversation_counter` and `attachment_share`: acting as workspace B, a SELECT returns none of A's rows, an INSERT with A's `tenant_id` is refused, an UPDATE and a DELETE change 0 rows; with no tenant set every statement sees and writes nothing. The schema lint that refuses a table without `tenant_id`, forced RLS and both policy clauses covers them | the enabler story of section 17 | a new table is missing from the list, or its policy lacks `WITH CHECK` or `FORCE` |
+| **Cross-workspace send** (`conversation-leak.realtime.test.ts`). B's agent and B's visitor each send `chat:send` naming A's `conversation_id`: `not_found`; no message, event or outbox row; A's counters unchanged; nothing emitted to A's rooms. A's agent, in the room throughout, then receives A's visitor's message (the positive control). No B socket receives `chat:sync` for it | CHT-05a | a send or a `chat:sync` crosses workspaces |
+| **No ticket is touched.** After a start, 20 messages, a transfer, an end and a rating: `ticket`, `comment`, `ticket_event`, `ticket_sla_timer` and `automation_fire` hold no new row, and no `ticket.*` or `sla.*` outbox row exists (R2, R10, R14) | CHT-05a (messages), CHT-07 (transfer, end), CHT-12 (rating) | failure 1 |
+| **Acknowledgement after commit.** ADR 0010's first two rows, with the conversation row lock held from a second connection | CHT-05a | anything is acknowledged or emitted before `COMMIT` |
+| The same `client_msg_id` twice in a row and twice at once: one row, both counters up by one, the second `duplicate: true`; from another sender: `conflict` (R9) | CHT-05a | a retry stores twice or an ID can be taken over |
+| 8 senders, 25 messages each, with notes and a transfer in between: `seq` is 1 to n and `staff_seq` 1 to m with no gap and no repeat across `conversation_message` and `conversation_event`; no `40P01` | CHT-05a; CHT-07 adds the transfer and end | a gap, a repeat or a deadlock (R5 to R7, R12) |
+| A note during a chat: `seq` NULL, `last_seq` unchanged, nothing on `/visitor`, the visitor's numbers stay 1, 2, 3; a `/staff` socket in the room records no event holding the note's body or ID; both mappers throw on a note (unit); the three CHECK constraints refuse a public row without `seq`, a note with one, and a visitor note | CHT-05a | R8, R31 |
+| **The read-only colleague.** Aisha watches Lee's chat: her `chat:send` gets `forbidden` and stores nothing; her note is stored; she receives Tom's messages. After a transfer to her commits, Lee's next send is `forbidden` (R16) | WS-09 | a colleague can reply, or a send crosses a transfer |
+| **Conversion** (`create-ticket-from-conversation.integration.test.ts`). A conversation with 3 public messages, 1 note, 1 clean file and the tag "returns": the ticket has `channel = 'chat'`, the tag, the caller as assignee, one `ticket_event` with source `agent` and `created_from`; one comment of kind `transcript`, not public, whose entries are the 3 public messages and not the note; one `attachment_share` and still one `attachment` row and one stored object; the conversation is unchanged and open (R18, R20). A second conversion makes a second ticket and note (R19). As workspace B: 404 and nothing created. With the visitor JWT: 403 | CHT-11 | failure 5 |
+| The transcript note is absent from `GET /requests/{id}/comments`, from outbound mail on the ticket and from the portal page; `PATCH` or `DELETE` on it is refused (R20) | CHT-11 | the customer sees or receives the note |
+| **Files.** Delete the conversation: the shared file's object and row remain, with no owner; purge the ticket: object and rows are gone. Delete a conversation whose file has no share: gone at once. A source scan finds `DELETE FROM attachment` and the object delete only in `releaseAttachments` (R21). The visitor of conversation 8 and B's agent get 404 for a file of A's conversation 7 (R22) | CHT-06 (download), CHT-11 (share), PRV-06 (delete) | a file is stored twice, lost early or kept for ever |
+| **Rating.** Fake clock. Accepted and ended by the agent: a rating is stored once; a second is 409; at 15 minutes and 1 second: 422; for `visitor_left` and `missed`: 422; from another conversation's JWT: 403; B's agent reading it: 404; the comment appears in no log line, outbox row or webhook body (R24 to R27) | CHT-12 | a chat is rated twice, late, by a stranger, or the comment leaks |
+| Unread: 3 visitor messages and 1 colleague's note after my position give 4; my own note gives 0 more; after `PUT .../read` the count is 0 and survives a new session; B's agent cannot write a position for A's conversation (R28, R29) | CHT-09 | counts are per browser, or cross workspaces |
+| A spec lint in `@helpdesk/api-spec/rules`: no `/widget/**` operation has cookie security and no staff conversation operation has `visitor_token` (R34); a type test: no conversation outbox schema has a free string key (R30) | the enabler story | a credential reaches the wrong surface, or text can enter a payload |
+| A source scan: the names on the left of section 1 appear nowhere under `apps/` and `packages/` (R1) | the last P2 chat story | a second truth remains in code |
+| ADR 0010's rows for the stream, the emitter, `maxHttpBufferSize`, the realtime Valkey, the send limit, sockets per chat, reconnects and k6 stand with the names of section 1 | as named there | as stated there |
+
+**Verified and inferred.** Read in the repository: F1 to F3 and the `attachment` constraints.
+Read in ADR 0010 and its security review: F4. Not run: every rule above; the first test of each
+row proves it. `ON DELETE SET NULL (column)` on a composite foreign key is used by merged
+migration `0004` (read there, not re-tested).
+
+## Follow-ups this decision causes
+
+| What | Story |
+| --- | --- |
+| The enabler story of section 17: migrations, schema file, contract, events, the isolation test rows | new, before CHT-02a (orchestrator files it) |
+| `startConversation`, the pre-chat settings and their admin screen | CHT-02a; ADM for the settings |
+| `sendConversationMessage`, both mappers, the client's `staff_seq` handling | CHT-05a |
+| Uploads set `attachment.conversation_id`; `releaseAttachments` | CHT-06 |
+| Notes, read position, `chat:changed`, the `permissions` object | CHT-09, WS-09 |
+| Conversion, `transcript_note`, `attachment_share`, `created_from` | CHT-11 |
+| Rating and its setting | CHT-12 |
+| PRD: sections 14 to 16 (text in the PR), a line on conversation tags, CHT-11 "public messages", CHT-09 "panel" | orchestrator (PRD PR) |
+| CLAUDE.md still says ticket changes only; `packages/db` schema list says `chat` | orchestrator (meta PR) |
+
+## Revisit when
+
+- p95 of a send shows waits on the conversation row lock.
+- A conversation regularly passes a few thousand messages (the transcript copy grows with it).
+- Agents ask to search transcript notes, or to choose which part of a chat a ticket copies.
+- A second product (email threads, social) wants the same message table.
+
+## Questions Mohsin checks at G0
+
+**Accept together (a sensible default exists):**
+
+1. **Names.** The record is a "conversation" in the database, the API and webhooks; the screens
+   say "chat". Accept?
+2. **"Read-only" means for outsiders.** The agent app can end, transfer, note and convert a
+   chat; anything outside it (API keys, in V1) can only read. Accept?
+3. **A ticket's transcript note holds what the visitor and the agents said to each other, not
+   the agents' private notes.** Otherwise private notes would go into a customer's data export.
+   Accept, and the one-line PRD change?
+4. **Tickets from the offline form or from an email reply are linked to the chat but get no
+   transcript note** (only a ticket an agent makes by hand gets one). Recommended: accept. The
+   other choice is a note on all three, at the cost of more copies for erasure to cover.
+5. **Notes can be added while a chat is waiting or with an agent, not after it has ended.**
+   This is the designer's default (Q4). Accept?
+6. **Any agent who can see a chat can make a ticket from it, including a colleague's chat and
+   an ended chat** (the designer's Q3). Accept?
+7. **Unread counts are remembered per agent on the server,** so they survive a reload and a
+   second device. Accept?
+
+**Real choices:** none in this ADR. The choices are in ADR 0015 (how a chat gets its group,
+taking a chat by hand, the inbox order) and ADR 0016 (linking during a chat, how long a browser
+is remembered, erasing chats that typed a customer's address).
