@@ -179,7 +179,9 @@ forced with the exact ADR 0002 policy. No later migration may use `GRANT ... ON 
 
 **What append-only does not mean.** Deleting a whole ticket (retention, PRV-03) deletes its
 events through the foreign key, which needs no DELETE grant on `ticket_event`. A ticket's history
-goes only with the ticket, and that deletion is counted in the audit log (ADR 0007).
+goes only with the ticket, and that deletion is counted in the audit log (ADR 0007). A ticket an
+agent deletes is only marked deleted and keeps its history; the purge function removes it 30 days
+later, or earlier when an admin asks (TKT-09, question 2).
 
 ### 3. Erasure (PRV-02) without UPDATE grants
 
@@ -374,7 +376,15 @@ a ticket write shows waits on the ticket row lock; or a consumer needs strict or
    #168). The question was: changes made by a customer have no `source` value; add `end_user`
    to the CLAUDE.md list (recommended), or keep recording them as `system` with the customer as
    actor?
-2. Is it acceptable that deleting a ticket under retention (PRV-03) deletes its history too, with
+2. **Answered (Mohsin, 10 Dec 2026): yes, and an agent's delete is a soft delete.** Agents
+   only soft-delete. A deleted ticket sits in a recoverable "Deleted tickets" view, as in
+   Zendesk, hidden from every other view and from search. It is removed for good 30 days after
+   it was deleted, or earlier by an admin, through the same purge function as retention
+   (PRV-03): one path removes a ticket and its history, and it writes the count to the audit
+   log. New P1 story TKT-09 (PRD PR #173). What this ADR fixes for TKT-09: a soft-deleted
+   ticket keeps every `ticket_event`; the delete and the restore are each a `ticket_event`;
+   no role gains a DELETE grant on `ticket_event` (section 2 stands). The question was: is it
+   acceptable that deleting a ticket under retention (PRV-03) deletes its history too, with
    only the count kept in the audit log?
 3. Erasure removes typed text (old and new subjects, text fields) from history and keeps
    statuses, times and who acted. Is that the right line?

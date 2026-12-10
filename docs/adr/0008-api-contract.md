@@ -6,7 +6,8 @@
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
 - Longer than one page on purpose: section 9 is backend-dev's brief for every other resource,
   and sections 12 to 15 (architect run 3) settle streams, the web form, the widget bootstrap and
-  the conventions the full resource set (137 operations) fixed for every later story.
+  the conventions the full resource set fixed for every later story (139 operations once the
+  two from section 15 rule 18 are written).
 
 ## Context
 
@@ -53,13 +54,16 @@ integrators exist.
   `src/generate/build-openapi-document.ts`. Client: `src/generate/build-client.ts`.
 - `pnpm --filter @helpdesk/api-spec generate` builds the document, runs the spec lint, and only
   if it is clean writes `openapi.json` and `src/client/api-client.ts`, formatted with the repo's
-  Prettier config. Running it twice changes nothing. Both files are committed.
+  Prettier config. Running it twice changes nothing. Both files are committed. With
+  `--out <dir>` it writes only into that directory; on a lint problem it writes nothing and
+  exits 1 (section 15 rule 20).
 - `registerContract(app, handlers)` from `@helpdesk/api-spec/fastify` is the only way a contract
   route is created. `handlers` is keyed by `operationId`; method, path and schemas come from the
   contract. It installs the Zod validator and serializer and, unless told not to, the RFC 9457
   error handler. apps/api never writes a path or a schema by hand.
 - Responses pass through the response schema: a field that is not in the contract is removed, and
   a body that does not fit is a 500. A handler cannot leak a column by returning a whole row.
+  Error bodies are filtered the same way (section 15 rule 19).
 - Each route carries its operation at `request.routeOptions.config.contractOperation`. The hooks
   in apps/api (session, capability, CSRF, rate limit, `Idempotency-Key`, `If-Match`) read it there.
 
@@ -139,8 +143,9 @@ Every error is `application/problem+json`:
   "Own", `user.read` "Self"), so the capability alone would let a customer call `/search`,
   `/views` or `/groups`. The auth hook answers 403 to an end user on a `staff` operation before
   it looks at the capability. `all` is allowed only with a capability the matrix gives end users
-  (`END_USER_CAPABILITIES`); the generator refuses any other. Nine operations are `all` today:
-  who am I, sign out, `/users/me`, the caller's own profile update, identities and sessions.
+  (`END_USER_CAPABILITIES`); the generator refuses any other. Nine operations are `all`:
+  who am I, sign out, `GET` and `PATCH /users/me`, identities and sessions. A customer operation
+  has its own strict body; a staff operation is never opened to `all` (section 15 rule 18).
   Tickets, comments and uploads stay `staff` until question 11 is answered.
 - **Visitor operations live under `/chat/sessions`** (the generator refuses any other path). The
   JWT is bound to one workspace and one chat; every visitor operation except start names the
@@ -218,7 +223,11 @@ Copy `tickets.schema.ts` (full resource), `comments.schema.ts` (nested resource)
    stop and ask; do not invent one); `query: listQuery(...)` on lists; `headers: unsafeHeaders`
    on POST, PUT, PATCH, DELETE; `errors` for 409, 422 or others the story names. Leave
    `audience` out (staff only) unless the story says a customer calls the operation; then set
-   `audience: 'all'` and say in `description` exactly what a customer may reach.
+   `audience: 'all'` and say in `description` exactly what a customer may reach. One operation
+   names one capability, and its body holds only fields that capability may change. If some
+   fields need a stronger capability, or a customer may send only some of them, write a second
+   operation with its own strict body (section 15 rule 18). Never add `audience: 'all'` to an
+   operation staff also use to change more.
 7. A public operation: set `access: { kind: 'public' }` and add its entry to the public list
    **only** if the story's Definitions name it. Otherwise stop and ask. Add
    `session: 'optional'` only when the story says a signed-in caller sees more.
@@ -437,7 +446,7 @@ review kept or changed; every later story follows them.
    RUL-03). Macros have actions and no conditions.
 10. **Finer permissions** that depend on the body or the record are checked by the use case and
     named in `description` (a shared view or macro, `publish: true`, an audit export,
-    `retention_months`, an internal note).
+    `retention_months`, an internal note). Not for a field that gives power: rule 18.
 11. **Limits.** A limit written in the schema is a 400 naming the field; the screen owns the
     sentence. A rule that needs data is a 422 with its own `code`. A declared file size or type
     is such a rule (`file_too_large`, `file_type_not_allowed`): 413 and 415 keep their HTTP
@@ -459,6 +468,57 @@ review kept or changed; every later story follows them.
     `ai_limit_reached`, not `rate_limited`, so the app can tell them apart.
 17. **Inbound webhooks** take an opaque body, are verified on the raw bytes before parsing, and
     answer 202. An unknown provider is a 404.
+18. **A field that gives power has its own operation (security review H1).** A role, a scope, a
+    capacity or membership of an organisation is never guarded by a use-case `if` inside an
+    operation a weaker caller may also call. It goes in an operation with its own capability
+    and a strict body, so a request naming the field is a 400 (`unrecognized_key`) before any
+    handler runs. Rule 10 still covers checks on the _record_ (whose ticket, a shared view),
+    never on which _fields_ a caller may send. Editing a user is three operations:
+
+    | Operation                                                | Audience | Capability             | Body (strict, all optional, at least one)               |
+    | -------------------------------------------------------- | -------- | ---------------------- | ------------------------------------------------------- |
+    | `PATCH /users/me` `updateCurrentUser`                    | `all`    | `user.update_self`     | `name`, `locale`, `timezone`                            |
+    | `PATCH /users/{id}` `updateUser`                         | staff    | `user.create_end_user` | `name`, `locale`, `timezone`, `organization_id`, `tags` |
+    | `PATCH /users/{id}/agent_settings` `updateAgentSettings` | staff    | `user.manage_agents`   | `role`, `ticket_scope`, `chat_capacity`                 |
+
+    - `user.update_self` is new. The matrix row "`user.create_end_user` / edit end user" gave
+      customers "Self (profile only)" under a staff name. Customers no longer hold
+      `user.create_end_user`; every signed-in person holds `user.update_self`.
+    - Options for `PATCH /users/{id}`: (a) keep one body and name `user.manage_agents`: agents
+      could no longer edit a customer, which the matrix allows; (b) keep one body under
+      `user.create_end_user` and check `role` in the use case: H1 again, one level up (an agent
+      sends `role: "admin"`); (c) split (chosen, and what the review asked for).
+    - Record checks left to the use case (rule 10): `updateUser` on a target who is an agent,
+      admin or owner also needs `user.manage_agents` (403); `updateAgentSettings` never changes
+      the owner's role (403); another workspace's ID is a 404.
+    - Forecast: prevents a customer or an agent raising their own role when one `if` is
+      forgotten. Cheap to change now (no caller exists); expensive once the portal (WEB-04) and
+      the admin screens (IAM-06, IAM-07) call it. Revisit if a third story needs per-field
+      rights on one record: then mark fields with a capability in the schema instead.
+    - PRD: section 15 needs the two new paths and section 17 the `user.update_self` row
+      (question 26).
+
+19. **Error bodies are filtered like success bodies (security review M3).** The error handler
+    sends only the output of a schema parse, never the object the error carried: (a) the
+    operation declares `problemSchemas[status]` (412 is `StaleTicketProblem`): the body is
+    parsed with it and the parsed data is sent; (b) that parse fails: the generic 500 is sent
+    and the log names the field paths, never values; (c) no schema is declared: only `type`,
+    `title`, `status`, `detail`, `instance` and `errors` leave, and every extension is dropped.
+    An extension therefore reaches a client only when its operation declares a schema for that
+    status, built from `z.object` (which drops unknown keys), never `z.looseObject`. Failure
+    prevented: a 412 built from a database row sending every column.
+20. **The drift check renders in memory and compares; only the CLI writes.**
+    `renderContract()` in `src/generate/render-contract.ts` returns the final text of
+    `openapi.json` and the client: built, linted, and formatted with the Prettier config of the
+    committed paths. It writes nothing. `generate` writes the committed files;
+    `generate --out <dir>` writes only there. The drift check is one unit test that compares
+    `renderContract()` with the committed bytes of both files; it runs in the unit step of
+    `pnpm verify` and in CI. There is no `--check` mode and no extra `verify` step: two checks
+    of one thing can disagree, and the story fixes the check as the unit test. No test writes
+    the committed files (`src/__fixtures__/committed-files-guard.fixture.ts` fails one that
+    does). Failure prevented: the first version wrote the committed files and then compared
+    them with themselves, so drift could never fail. Cheap to change: if a hook needs the check
+    outside Vitest, add `--check` on top of `renderContract()`.
 
 ## Consequences
 
@@ -484,7 +544,10 @@ review kept or changed; every later story follows them.
 | Check | Where | Fails when |
 | --- | --- | --- |
 | Valid OpenAPI 3.1 | `src/generate/openapi-document.test.ts` (`@apidevtools/swagger-parser`) | the document breaks the official schema |
-| Drift | same file | `openapi.json` differs from the contract; the message names the file and the command |
+| Drift | same file, against `renderContract()` | `openapi.json` or `src/client/api-client.ts` differs from the contract; the message names the file and the command |
+| Tests never write the committed files | `src/__fixtures__/committed-files-guard.test.ts` | a test changes `openapi.json` or the client |
+| Error bodies are filtered | `src/fastify/register-contract.integration.test.ts` | a 412 sends a key `StaleTicketProblem` does not name; an undeclared extension is sent; a body that breaks its schema is not the generic 500 |
+| Customers change only their own profile | `src/schemas/user-self-service.test.ts` | `PATCH /users/me` accepts a staff field, `PATCH /users/{id}` is open to `all`, or customers hold `user.create_end_user` |
 | Same schemas validate | `src/fastify/contract-validation.integration.test.ts` | a bad body is not a 400 problem naming the field |
 | Conventions and public list | `src/rules/lint-spec.test.ts` over fixtures and the committed document | any rule in section 8 is broken |
 | Client compiles | `src/generate/client.test.ts` (`tsc`, TypeScript 7, strict) | the client has a type error |
@@ -506,6 +569,26 @@ credential; AI-02b tests the event order of the draft stream; CHT-01 tests the b
 the outbox helper story tests that `enqueueOutboxEvent` and `appendTicketEvent` refuse a payload
 that fails its schema; the first IAM story with `recordAuditEvent` tests that it keeps only the
 listed keys and throws on an unlisted action (ADR 0007).
+
+### Follow-ups from the security review of PR #166
+
+Deferred by the review, each to the story that must close it. The orchestrator adds each line
+to that story's acceptance criteria.
+
+| Finding | Story | What the story must do |
+| --- | --- | --- |
+| H1 | IAM-05 | test that an end user's session gets 403 on `updateUser` and `updateAgentSettings`, and that `updateCurrentUser` changes only the caller |
+| H1 | IAM-06, IAM-07 | implement `updateAgentSettings` and the record checks in section 15 rule 18 |
+| M1 | Mohsin, then CHT-02 and TEN-05 | decide whether a chat matches a customer by an unverified email; the refusal never depends on whether the email exists; Closed mode needs a signed identity (IAM-08); `requester_verified` |
+| M2 | EML-01 | the architect adds a raw-body flag to the adapter before the inbound route is registered: verify in `preValidation`, a route body limit, no replay of a provider message ID |
+| L1 | CHT-03 | a visitor token used again after it was replaced ends the chat's credentials |
+| L2, L3 | IAM-05 | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
+| L4 | TKT-04 (ADR 0004) | the presigned upload signs `Content-Length` and `Content-Type`; the scan job drops a size mismatch |
+| L5 | CHT-02 | a per-workspace cap on chat starts and an optional bot check |
+| L6 | RPT-02, PRV-01, PRV-04 | re-check the capability each export kind needs at read and download time (404); 5-minute links; `Cache-Control: no-store` |
+| L7 | INT-01a, INT-01b | check the address again at delivery, connect to the checked address, follow no redirect; the test send too |
+| L8 | RUL-07, PRV-02a | decide in ADR 0007 how erasure reaches trigger audit rows that hold rule text |
+| L9 | IAM-01, IAM-07, TEN-05, AI-01, PRV-03, RPT-02, RUL-07, the ownership-transfer story | add the missing audit actions (password change and reset, invite, deactivation, ownership transfer, settings, exports, automations, macros) |
 
 ## Revisit when
 
@@ -632,3 +715,10 @@ listed keys and throws on an unlisted action (ADR 0007).
 25. **The person export joins `/exports`.** `POST /users/{id}/export` answered 202 with nothing
     to poll or download, so PRV-01's protected link had no operation. It now returns an export
     record of kind `person_json`. Accept?
+26. **Editing a user is three operations (security review H1, section 15 rule 18).** A customer
+    could send `role: "admin"` to `PATCH /users/{id}` and only an unwritten check stopped it.
+    Now: `PATCH /users/me` for anyone's own name, language and timezone; `PATCH /users/{id}`
+    for staff editing a customer; `PATCH /users/{id}/agent_settings` for admins changing role,
+    scope and chat capacity. It needs a PRD PR: two paths in the section 15 Users row, and a
+    `user.update_self` row in section 17 (End user: Self; Agent, Admin, Owner: Self), with the
+    `user.create_end_user` row changed to "No" for end users. Accept?
