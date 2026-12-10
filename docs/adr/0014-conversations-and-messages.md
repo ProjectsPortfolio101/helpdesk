@@ -144,7 +144,7 @@ CREATE POLICY conversation_tenant_isolation ON conversation
 | `group_id`, `agent_id`, `previous_agent_id`, `waiting_since`, `first_accepted_at`, `ended_at`, `end_reason`, `ended_by_id` | Routing and ending: ADR 0015. |
 | `started_at timestamptz NOT NULL DEFAULT now()` | The commit of the first message. |
 | `last_seq integer NOT NULL DEFAULT 0`, `last_staff_seq integer NOT NULL DEFAULT 0` | The two counters (section 4). |
-| `last_visitor_message_at`, `last_agent_message_at`, `oldest_unanswered_at` | Set by the write of section 5; they drive the reminder and the silence end (ADR 0015). |
+| `last_visitor_message_at`, `last_agent_message_at`, `oldest_unanswered_at` | Set by the write of section 5. `last_agent_message_at` is the last public message **of the agent who has the conversation now**: `requeueConversation` sets it to NULL, so it stays NULL until the next agent writes (ADR 0015 R19). It drives the silence end and nothing else; `oldest_unanswered_at` drives the reminder and nothing else (ADR 0015 R20). No order and no other read uses either. |
 | `visitor_seen_seq`, `staff_seen_seq integer NOT NULL DEFAULT 0` | `chat:seen` (ADR 0010 section 7). |
 | `visitor_token_hash`, `visitor_token_generation`, `visitor_token_rotated_at`, `visitor_token_grace_used`, `credentials_ended_at` | ADR 0009 section 9, unchanged. `UNIQUE (tenant_id, visitor_token_hash)`. |
 | `visitor_send_window_started_at`, `visitor_send_count integer NOT NULL DEFAULT 0` | ADR 0010 section 9, unchanged. |

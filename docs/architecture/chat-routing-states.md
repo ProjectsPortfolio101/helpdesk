@@ -19,7 +19,7 @@ stateDiagram-v2
   WithAgent --> Waiting: transfer, or the agent not connected for 2 min (conversation.requeued)
   WithAgent --> Ended: the agent ends it (agent_ended)
   WithAgent --> Ended: the visitor ends it (visitor_ended)
-  WithAgent --> Ended: visitor silent for the limit after an agent message, default 5 min (silence)
+  WithAgent --> Ended: visitor silent for the limit after a message of the agent who has it now, default 5 min (silence)
   WithAgent --> Ended: visitor not connected for 10 min (visitor_left)
   Waiting --> Ended: waiting 5 min, nobody accepted (missed)
   Waiting --> Ended: the visitor ends it (visitor_ended)
@@ -37,7 +37,9 @@ stateDiagram-v2
     reminder: the agent app alerts when
     now - oldest_unanswered_at >= 2 min (no state change)
     silence clock: last_agent_message_at, only while
-    the agent's message is the last one
+    the agent's message is the last one. A transfer or
+    re-queue sets it to NULL, so it runs again only
+    after the next agent has written
   end note
   note right of Ended
     ended_at, end_reason, agent_id kept as it was
@@ -54,13 +56,15 @@ stateDiagram-v2
 | Offer time-out | 30 s (`OFFER_TIMEOUT_MS`) | `conversation_offer.expires_at` | the alarm job; the pass | the offer is `timed_out`; the next agent is offered |
 | Missed | 5 min (`QUEUE_WAIT_MAX_MS`) | `waiting_since` | the pass | ends, `missed`; the widget shows the leave-a-message form |
 | Agent reminder | 2 min (`AGENT_REMINDER_MS`) | `oldest_unanswered_at` | the agent app, with the server's clock offset | "<name> is waiting for your reply"; nothing is stored |
-| Silence | 1 to 60 min, default 5 (`tenant_settings.chat_silence_limit_minutes`) | `greatest(last_agent_message_at, serving_since)`, only while the agent's message is the last | the tick | ends, `silence` |
+| Silence | 1 to 60 min, default 5 (`tenant_settings.chat_silence_limit_minutes`) | `greatest(last_agent_message_at, serving_since)`, only while the agent's message is the last. `last_agent_message_at` is the last public message of the agent who has the chat now: a transfer or re-queue sets it to NULL and an accept leaves it NULL (ADR 0015 R19) | the tick | ends, `silence` |
 | Visitor gone | 10 min (`VISITOR_GONE_GRACE_MS`) | the visitor's lease in Valkey | the tick | ends, `visitor_left` |
 | Agent gone | 2 min (`AGENT_GONE_GRACE_MS`) | the agent's lease | the tick | back to the queue, `agent_gone` |
 | After the end | 15 min (`POST_END_WINDOW_MS`) | `ended_at` | the rating and copy use cases | later requests are refused |
 
 - An agent's silence never ends a chat. A visitor message stops the silence clock; the next
-  agent message starts it again.
+  message of the agent who has the chat starts it again. After a transfer or a re-queue the
+  clock is empty: the chat cannot end as `silence` until the new agent has written and the
+  visitor has then been silent for the whole limit.
 - Every tick rule waits behind ADR 0011's guards: with Valkey unreadable or no API process
   serving it does nothing, and after an outage every clock starts again from `serving_since`.
 - A deadline can fire up to 10 seconds late (one tick). Tests use a fake clock, never a wait.

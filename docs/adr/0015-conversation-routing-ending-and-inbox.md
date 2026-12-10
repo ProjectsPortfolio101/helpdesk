@@ -224,7 +224,8 @@ the tick of ADR 0011 every 10 seconds, for every workspace with a waiting conver
 ### 8. Back to the queue: transfer, and an agent who is gone
 
 Both are `requeueConversation`: `previous_agent_id = agent_id`, `agent_id = NULL`,
-`waiting_since = now()`, a `requeued` event, the outbox row `conversation.requeued`, then
+`last_agent_message_at = NULL` (R19: the silence clock belongs to the agent who had the chat and
+leaves with them), `waiting_since = now()`, a `requeued` event, the outbox row `conversation.requeued`, then
 `offerNext`, in one transaction.
 
 | | Transfer (CHT-07) | Agent gone (CHT-10) |
@@ -273,20 +274,38 @@ offer, set `ended_at = now()`, `end_reason`, `ended_by_id`, `waiting_since = NUL
 | Offer time-out | `OFFER_TIMEOUT_MS` 30,000 | `conversation_offer.expires_at` | the alarm, the pass | section 6 |
 | Missed | `QUEUE_WAIT_MAX_MS` 300,000 | `waiting_since` | the pass | `missed` |
 | Agent reminder | `AGENT_REMINDER_MS` 120,000 | `oldest_unanswered_at` | **the agent app** | an on-screen alert; no state |
-| Silence | `tenant_settings.chat_silence_limit_minutes`: `integer NOT NULL DEFAULT 5 CHECK (... BETWEEN 1 AND 60)`, changed by admins | `last_agent_message_at` | the tick | `silence` |
+| Silence | `tenant_settings.chat_silence_limit_minutes`: `integer NOT NULL DEFAULT 5 CHECK (... BETWEEN 1 AND 60)`, changed by admins | `last_agent_message_at`: the last public message of the agent who has it now; NULL from a re-queue until the next agent writes (R19) | the tick | `silence` |
 | Visitor gone | `VISITOR_GONE_GRACE_MS` 600,000 | the visitor's lease | the tick (ADR 0011) | `visitor_left` |
 | Agent gone | `AGENT_GONE_GRACE_MS` 120,000 | the agent's lease | the tick (ADR 0011) | re-queue |
 | After the end | `POST_END_WINDOW_MS` 900,000 | `ended_at` | the rating and copy use cases | refusal |
 | Queue position | 15 s | | the widget reads `GET /widget/conversations/{id}` | `queue_position` |
 
-- **R19 (silence).** The tick ends a conversation with `silence` when all of these hold: it is
-  open; `agent_id IS NOT NULL`; `last_agent_message_at` is later than
-  `coalesce(last_visitor_message_at, '-infinity')`; and
-  `now >= greatest(last_agent_message_at, serving_since) + the limit`. So only the visitor's
-  silence counts, the clock restarts with each agent message, a visitor message stops it, a
-  waiting conversation never ends this way, and an outage of ours gives a full new limit
-  (`serving_since` is ADR 0011's guard 2). ADR 0011's guards 1 and 2 apply: with Valkey
-  unreadable or no API process serving, the tick ends nothing.
+- **R19 (silence).** The silence clock is the column `last_agent_message_at`: the time of the
+  last public message written by **the agent who has the conversation now**. Exactly two
+  statements write it:
+
+  | Statement | Value |
+  | --- | --- |
+  | a public message from an agent (ADR 0014 section 5 step 6; only the agent who has the chat can send one, ADR 0014 R16) | the time of that write |
+  | `requeueConversation` (a transfer, or an agent gone: section 8) | NULL |
+
+  An accept does not write it, so it is NULL when the next agent takes the chat. A visitor's
+  message does not write it either: it stops the clock because the rule compares the two times.
+  A note, a typing signal, a read, a link and a conversion never start, stop or restart it.
+
+  The tick ends a conversation with `silence` when **all** of these hold: it is open;
+  `agent_id IS NOT NULL`; `last_agent_message_at IS NOT NULL`;
+  `last_agent_message_at > coalesce(last_visitor_message_at, '-infinity')` (equal times count
+  as the visitor's, so nothing ends); and
+  `now >= greatest(last_agent_message_at, serving_since) + the limit`.
+
+  So: only the visitor's silence counts (PRD CHT-07), the clock restarts with each message of
+  the agent who has the chat, a visitor message stops it, and a waiting conversation never ends
+  this way. **After a transfer or a re-queue the clock does not run until the new agent has
+  written to the visitor,** however long ago the previous agent wrote and however long the wait
+  was: the new agent's silence never ends a chat, like any agent's. An outage of ours gives a
+  full new limit (`serving_since` is ADR 0011's guard 2). ADR 0011's guards 1 and 2 apply: with
+  Valkey unreadable or no API process serving, the tick ends nothing.
 - **R20 (reminder).** Every staff read of a conversation carries `oldest_unanswered_at` and the
   server's `now`. The agent app shows "<name> is waiting for your reply" for a conversation it
   has when `now - oldest_unanswered_at >= AGENT_REMINDER_MS`, using the server's clock offset,
@@ -411,6 +430,7 @@ within 60 seconds. A colleague joins with `chat:watch` (ADR 0009 amendment).
 | An offer event arrives late, twice or after the offer closed | nothing is drawn from it |
 | The visitor leaves while an offer is open | the end withdraws it; the agent's read no longer returns it |
 | The API was down for 20 minutes | R19: every silence clock starts again from `serving_since`; ADR 0011 gives visitors and agents a new grace |
+| A chat is transferred, or its agent is gone, while the visitor is silent | R19: the re-queue clears the silence clock; the chat cannot end as `silence` until the next agent has written and the visitor has then been silent for the whole limit |
 | An agent loses scope while an inbox room is joined | corrected within 60 seconds (R26); every read applies scope at once |
 | A transfer finds nobody | rolled back, 422, the chat stays with the sender |
 | More than 500 open chats in scope | `has_more: true`, counts exact; the list shows the first 500 by R7 |
@@ -473,7 +493,7 @@ Fake clock for every timer; no real wait. Two API processes and the worker unles
 | Two accepts in the same instant: one 200, one 409 `taken` (R10) | CHT-04a | failure 1 |
 | Offer time-out with every BullMQ job deleted: at 30 s plus one tick the offer is `timed_out` and the next agent has one (R12) | CHT-04a | failure 2 |
 | An agent with no socket at offer time connects: `GET /conversation_offers` returns the offer; a `chat:offer` replayed after it closed draws nothing (unit on the client reducer) | CHT-04a | failure 5 |
-| **Silence** (fake clock, limit 5 min). Agent's message last: ends at 5 min, reason `silence`, slot freed. Visitor's message last for 30 min: no end. Agent writes twice: clock runs from the second. Waiting after a transfer: no end. API "down" 20 min (no live instance), then up: no end until 5 min after `serving_since`. Limit changed to 1: applies at the next tick. Setting 0 or 61 is refused (R19, R21) | CHT-07 | failure 6 |
+| **Silence** (fake clock, limit 5 min). Agent's message last: ends at 5 min, reason `silence`, slot freed. Visitor's message last for 30 min: no end. Agent writes twice: clock runs from the second. **After a transfer:** Aisha writes at 0:00 and the visitor stays silent; she transfers at 4:00 and Tom accepts at 4:30: `last_agent_message_at` is NULL, the tick at 5:00 ends nothing, and nothing ends at 30:00 while Tom has written nothing; Tom writes at 31:00: the chat ends at 36:00 and not at 35:59. The same after `agent_gone`, and when the same agent accepts it again. A note, a read and a typing signal by Tom do not start the clock. While it waits after the transfer: no `silence` end. API "down" 20 min (no live instance), then up: no end until 5 min after `serving_since`. Limit changed to 1: applies at the next tick. Setting 0 or 61 is refused (R19, R21) | CHT-07 | failure 6: a chat ends on an agent's silence, on the previous agent's clock, or on our outage |
 | **Reminder** (unit, fake timers, client reducer): alert at 120 s from `oldest_unanswered_at` using the server offset; gone when a read returns NULL; never for a colleague's chat; the conversation is unchanged (R20) | CHT-07 | the reminder ends or changes a chat, or uses the browser's clock |
 | Each end reason once, with `answered` true and false where possible: the row passes the CHECK, `conversation.ended` carries the pair, a second end changes nothing (R15, R16); the visitor's leave with another conversation's JWT is 404; an agent ending a colleague's chat is 403 | CHT-07, CHT-04b for `missed` | failure 7 |
 | Missed: 5 min waiting ends as `missed`; the offline message submitted with that JWT makes a `chat_offline` ticket linked with `origin = 'offline_message'`; submitted for workspace B's conversation: nothing linked (R17) | CHT-04b | the link crosses or is missing |

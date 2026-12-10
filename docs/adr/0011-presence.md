@@ -35,11 +35,14 @@ differ, ADR 0014 to 0016 and this amendment win.
   | Agent, status not `offline` | not connected for 10 minutes | `setAgentPresence(offline, gone)` | `AGENT_OFFLINE_AFTER_MS = 600_000` |
   | Agent with open conversations | not connected for 2 minutes | each goes back to the queue: `requeueConversation`, reason `agent_gone` (ADR 0015 section 8) | `AGENT_GONE_GRACE_MS = 120_000` |
   | Visitor of an open conversation | not connected for 10 minutes | `endConversation`, reason `visitor_left` (ADR 0015 section 9) | `VISITOR_GONE_GRACE_MS = 600_000` |
-  | **New:** an open conversation an agent has | the visitor's silence passed the workspace's limit (ADR 0015 R19) | `endConversation`, reason `silence` | `tenant_settings.chat_silence_limit_minutes` |
+  | **New:** an open conversation an agent has | the agent who has it now has written, the visitor has not written since, and that silence passed the workspace's limit (ADR 0015 R19) | `endConversation`, reason `silence` | `tenant_settings.chat_silence_limit_minutes` |
 
   The silence rule reads Postgres only, but it runs behind the same guards: with Valkey
   unreadable or no API process serving, it ends nothing, and its clock is measured from
-  `greatest(last_agent_message_at, serving_since)`.
+  `greatest(last_agent_message_at, serving_since)`. `last_agent_message_at` is the last public
+  message of the agent who has the conversation **now**: `requeueConversation` sets it to NULL,
+  so after a transfer or an `agent_gone` re-queue the rule cannot fire until the next agent has
+  written to the visitor (ADR 0015 R19). The rule never fires on a NULL clock.
 - **D3. What is sent (section 6).** `chat:visitor_presence` goes to the staff room
   `t:<tenant>:conversation:<id>:staff` with `conversation_id`, `connected`,
   `disconnected_since` and `ends_at`. While connected the two times are null. Otherwise
@@ -64,6 +67,7 @@ differ, ADR 0014 to 0016 and this amendment win.
 | The two-tenant helper: B's tick run never reads or ends A's conversation; a lease key of A is never built in B's run; B's staff sockets receive no `chat:visitor_presence` for A's conversation | CHT-04a (first row of this ADR's table, kept) | presence crosses workspaces |
 | With the pre-chat form off, the bootstrap answer carries `chat_online` and the widget shows the message box; with it on, the form; with nobody available, the offline form (D5) | CHT-02a, CHT-08 | the widget asks for details the workspace did not ask for |
 | An agent with "my groups" outside the chat's group receives `presence:state` and no other event when that chat starts (D4) | WS-09 | a queue signal still reaches every agent |
+| The tick with a conversation whose `last_agent_message_at` is NULL (just accepted after a transfer, the previous agent wrote 20 minutes ago, fake clock): no `silence` end; the same row with the new agent's message 5 minutes old and no visitor message since: ended as `silence` (D2) | CHT-07 | a re-queued chat ends on the previous agent's clock |
 
 ## Context
 
