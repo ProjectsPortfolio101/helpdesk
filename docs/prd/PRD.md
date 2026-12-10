@@ -3248,7 +3248,7 @@ Scenario: Agent must keep a group
 Scenario: Delete a group with open tickets
   Given Billing has 12 open tickets
   When Marco deletes Billing and chooses Support as the target group
-  Then the 12 tickets move to Support with an event whose source is "admin"
+  Then the 12 tickets move to Support, each with a history event whose source is "agent" and whose actor is Marco
   And Billing no longer appears in pickers
 
 @ADM-01 @api @security
