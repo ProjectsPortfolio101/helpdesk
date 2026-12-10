@@ -5863,7 +5863,7 @@ Postgres 17 is the single source of truth. The model mirrors Zendesk's API objec
 
 &#91;embedded content: Entity groups and how they relate · 5 areas\]
 
-Rules read and change tickets; every change is a `ticket_event`; events go to the outbox, which feeds webhooks, Slack, notifications and the audit trail.
+Rules read and change tickets; every change is a `ticket_event`; events go to the outbox, which feeds webhooks, Slack and notifications. Audit entries are written in the same transaction as the action they record, not through the outbox, so an action that cannot be audited does not happen (ADR 0007, G0).
 
 ### Conventions
 
@@ -5900,7 +5900,7 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 | kb\_feedback | article\_id, locale, helpful, comment, user\_id or visitor hash |  |
 | outbox\_event | id, tenant\_id, type, payload jsonb, created\_at, published\_at | Drained by a worker. |
 | webhook / webhook\_delivery | id, tenant\_id, url, events\[\], secret\_enc, active, failure\_count / id, webhook\_id, event\_id, attempt, status\_code, latency\_ms, response\_snippet, next\_attempt\_at |  |
-| audit\_event | id, tenant\_id, actor\_id, ip\_hash, action, target\_type, target\_id, before jsonb, after jsonb, created\_at | Append-only, 400-day retention. |
+| audit\_event | id, tenant\_id, area (sign\_in, team, rules, settings, data), action, actor\_type (user, system, anonymous), actor\_id, target\_type, target\_id, before jsonb, after jsonb, details jsonb (no personal data), ip, user\_agent, created\_at | Append-only, 400-day retention. `ip` and `user_agent` are cleared after 30 days; no hash of the IP is kept (G0, Mohsin, 10 Dec 2026). Written in the same transaction as the action (ADR 0007). |
 | ai\_call\_log | id, tenant\_id, ticket\_id, feature, model, template\_version, tokens\_in, tokens\_out, latency\_ms, prompt\_redacted, output\_redacted | 30-day retention. |
 | suspended\_email | id, tenant\_id, from, subject, reason, raw\_storage\_key, created\_at | 14-day retention. |
 | slack\_connection, email\_domain, allow\_block\_rule, intent | supporting configuration tables |  |
