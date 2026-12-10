@@ -2,8 +2,8 @@
 name: frontend-dev
 description: Implements UI user stories in the Next.js agent app, admin screens, customer portal, help centre and the chat widget UI, on an existing story branch whose failing tests are already written.
 model: sonnet
-effort: medium
-maxTurns: 80
+effort: high
+maxTurns: 100
 isolation: worktree
 color: cyan
 tools: Read, Grep, Glob, Write, Edit, Bash, WebFetch

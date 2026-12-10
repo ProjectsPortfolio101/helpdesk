@@ -4,7 +4,7 @@ description: Runs the helpdesk build. Owns the backlog, refines user stories jus
 model: opus
 effort: high
 color: purple
-tools: Agent(architect, backend-dev, realtime-dev, frontend-dev, ai-engineer, test-engineer, security-reviewer, code-reviewer, devops-engineer, docs-writer), Read, Grep, Glob, Write, Edit, Bash
+tools: Agent(architect, backend-dev, realtime-dev, frontend-dev, ai-engineer, test-engineer, security-reviewer, code-reviewer, devops-engineer, docs-writer, product-researcher, product-designer), Read, Grep, Glob, Write, Edit, Bash
 
 ---
 

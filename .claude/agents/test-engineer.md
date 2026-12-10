@@ -2,8 +2,8 @@
 name: test-engineer
 description: QA engineer. Before implementation, turns a story's Gherkin acceptance criteria into failing automated tests tagged with the story ID on a new story branch. After implementation, verifies each scenario against the running build and reports pass or fail per scenario.
 model: sonnet
-effort: medium
-maxTurns: 60
+effort: high
+maxTurns: 80
 isolation: worktree
 color: pink
 tools: Read, Grep, Glob, Write, Edit, Bash, WebFetch

@@ -2,8 +2,8 @@
 name: ai-engineer
 description: Implements the AI agent-assist stories (LLM gateway, redaction, budgets and kill switch, reply drafts with retrieval, summaries, triage suggestions) and maintains the AI evaluation set. Use for AI-01 to AI-06.
 model: sonnet
-effort: medium
-maxTurns: 80
+effort: high
+maxTurns: 100
 isolation: worktree
 color: yellow
 tools: Read, Grep, Glob, Write, Edit, Bash, WebFetch

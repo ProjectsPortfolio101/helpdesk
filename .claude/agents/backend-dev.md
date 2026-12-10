@@ -2,8 +2,8 @@
 name: backend-dev
 description: Implements backend user stories (API endpoints, domain logic, database schema and migrations, rule engine, email adapter, workers) on an existing story branch whose failing tests are already written. Use for TEN, IAM, TKT, EML, WEB (API side), ADM, RUL, SLA, KB (API side), INT, PRV and RPT stories.
 model: sonnet
-effort: medium
-maxTurns: 80
+effort: high
+maxTurns: 100
 isolation: worktree
 color: green
 tools: Read, Grep, Glob, Write, Edit, Bash, WebFetch
