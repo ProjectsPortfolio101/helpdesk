@@ -46,7 +46,7 @@ cheap. Revisit on the signals under "Revisit when".
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. An open offer holds one of the agent's slots; a slot is taken under a lock on that agent, taken last (chosen) | Accepting never needs a capacity check, so it cannot fail for "full". One lock, always last, at most one per transaction: it cannot be part of a deadlock. | A Postgres advisory lock: one more idea to learn. |
+| A. An open offer holds one of the agent's slots; a slot is taken under a lock on that agent, taken last (chosen) | Accepting never needs a capacity check, so it cannot fail for "full". One kind of lock, always last, and a transaction never waits for one while it holds another: it cannot be part of a deadlock. | A Postgres advisory lock: one more idea to learn. |
 | B. Lock the agent's `user` row | No new idea. | Other code locks that row first and tickets after (an admin editing or deactivating the agent), which is the reverse order. |
 | C. Check capacity only when the agent accepts | No lock at offer time. | An agent with one free slot is offered five chats and four accepts fail. |
 
@@ -124,9 +124,12 @@ Every use case of this ADR runs in one `withTenant` and takes its locks in this 
 3. The `chat_session` row (`SELECT ... FOR NO KEY UPDATE`), then read everything again.
 4. `chat_offer` rows of that chat. They are read for a decision or written only while 2 and 3
    are held, so they need no place of their own in the order.
-5. **Last, and at most one per transaction:** the agent's slot lock,
+5. **Last:** the agent's slot lock,
    `pg_advisory_xact_lock(hashtextextended('chat-slot:' || tenant_id || ':' || agent_id, 0))`.
-   It ends with the transaction, so it is safe behind a connection pooler (G4).
+   It ends with the transaction, so it is safe behind a connection pooler (G4). **A transaction
+   waits for at most one slot lock, and only while it holds none.** When `offerNext` goes on to
+   a second or third agent it takes their locks with `pg_try_advisory_xact_lock` on the same
+   key, which never waits (section 4; security finding L6).
 
 - **Locks 2 and 3 are taken even when no `ticket_event` is written** (a decline, a time-out).
   One rule with no cases.
@@ -171,8 +174,20 @@ open offer.
 - One query ranks the candidates without locks. For the best one: take the slot lock, count
   their slots again, and if one is free insert the `chat_offer` row with
   `expires_at = now + OFFER_TIMEOUT_MS` (30,000) and enqueue `chat.offered`. If not, try the
-  next, three at most.
-- No candidate: no offer. The chat stays `queued` and the next routing pass tries again.
+  next, three candidates at most.
+- **Only the first candidate's slot lock waits** (`pg_advisory_xact_lock`). For the second and
+  the third the call is `pg_try_advisory_xact_lock` with the same key. If it returns false,
+  another transaction is deciding about that agent: the agent is skipped, and no offer row is
+  written, so the skip does not count as an offer in the ranking of section 3. A lock already
+  taken stays held until the commit (a transaction-scoped advisory lock cannot be given back
+  early), so one transaction may hold up to three.
+- **Why (security finding L6).** Candidates are ranked per chat, so two passes can rank agents
+  A and B in opposite orders. If every lock waited, one pass could hold A and wait for B while
+  the other holds B and waits for A: a deadlock (`40P01`). With this rule a transaction that
+  holds a slot lock never waits for another one, and the slot lock is last in the order of
+  section 2, so no cycle can form.
+- No candidate, or every candidate full or skipped: no offer. The chat stays `queued` and the
+  next routing pass tries again.
 
 ### 5. Accept, decline, time-out, withdraw
 
@@ -439,7 +454,7 @@ orchestrator.
 | The `chat.agent_joined` job run with workspace B and an event of A fails and joins nothing | CHT-04a | a job can join across workspaces |
 | `packages/db`: a second open offer for one chat is refused; an offer naming another workspace's user is refused; the leak test for `chat_offer` | CHT-04a | the rule lives in code only |
 | Two accepts at once (two agents after a re-offer, and one offer accepted twice): one 200, one 409 `taken`; one assignee, one `chat.agent_joined` | CHT-04a | failure 1 |
-| 20 chats start at once for 2 agents of capacity 3: at no commit does an agent hold more than 3 active chats plus open offers; no deadlock (`40P01`) | CHT-04a | the slot lock is missing or misplaced |
+| 20 chats start at once for 2 agents of capacity 3, and again for 3 agents whose rank differs from chat to chat (so passes go on to a second and third candidate in opposite orders): at no commit does an agent hold more than 3 active chats plus open offers; no deadlock (`40P01`). A source scan: `offerNext` calls the waiting `pg_advisory_xact_lock` for the first candidate only, and `pg_try_advisory_xact_lock` for the others | CHT-04a | the slot lock is missing or misplaced, or a second slot lock waits (security finding L6) |
 | Time-out: at 30 seconds the offer is `timed_out` and the next is made; with the alarm job switched off, within 10 more seconds | CHT-04a | a deadline depends on one job |
 | Decline: the next agent's offer exists within 1 second; the decliner is not offered this chat again; a `declined` row exists | CHT-04a | the next offer waits for a tick, a decliner is asked again, or a decline is not counted |
 | **Plain connect:** an agent with an open offer connects a new socket with recovery off: the card appears. With the `chat:offer` emit switched off in the test: the card still appears after connect | CHT-04a | failure 6 |

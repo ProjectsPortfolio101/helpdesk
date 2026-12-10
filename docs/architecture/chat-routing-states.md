@@ -2,8 +2,9 @@
 
 What moves a chat between `queued`, `active` and its two ended states, and what closes an offer.
 Every arrow is one transaction on one chat, with the locks in ADR 0012 section 2 (the ticket
-row, then the `chat_session` row, then at most one agent slot lock). "The tick" is the 10-second
-`chat-tick` job of ADR 0011 section 5; "the pass" is the routing pass of ADR 0012 section 6.
+row, then the `chat_session` row, then the agent slot lock, of which only the first one a
+transaction takes may wait). "The tick" is the 10-second `chat-tick` job of ADR 0011 section 5;
+"the pass" is the routing pass of ADR 0012 section 6.
 
 ## A chat (`chat_session.state`, with `end_reason`)
 
