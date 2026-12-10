@@ -81,7 +81,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 3. Receives an email confirmation with the ticket reference.
 4. Later opens chat on the store and types his question straight away (if the store has switched on the optional pre-chat form, it first asks his name and email); he is placed in the queue and sees his position.
 5. An agent joins; they chat; he uploads a photo; the tab reloads mid-chat and the conversation resumes with no lost messages.
-6. His question needs a follow-up, so the agent turns the chat into a ticket (CHT-11); Tom asks for the chat transcript by email from the widget (CHT-07).
+6. His question needs a follow-up, so the agent turns the chat into a ticket (CHT-11); if the business has switched transcripts on, Tom ticks "Email me a copy" as the chat ends (CHT-13).
 7. Tom signs up to the portal, sees both tickets, and later links his Google account from Security settings.
 
 ### J3. Agent works the queue (Aisha)
@@ -955,7 +955,7 @@ Scenario Outline: The owner cannot be deactivated
 
 #### IAM-08 Recognise signed-in shoppers in chat
 
-**As** a developer at a tenant, **I want** to pass a signed identity for logged-in visitors to the chat widget, **so that** customers see their chat history and agents know who they are without a pre-chat form.
+**As** a developer at a tenant, **I want** to pass a signed identity for logged-in visitors to the chat widget, **so that** agents know who they are without a pre-chat form. Visitors seeing their past chats is a later story for proven identities (Mohsin, 10 Dec 2026).
 
 Phase P2 · Size M · Depends on: CHT-01
 
@@ -964,7 +964,8 @@ Phase P2 · Size M · Depends on: CHT-01
 Scenario: Valid signature identifies the visitor
   Given the host page calls identify with id, email, name, an expiry within 10 minutes and a valid HMAC-SHA256 signature
   When the widget opens
-  Then the chat is linked to that customer and shows their previous chats
+  Then the conversation is linked to that customer
+  And the widget shows only the current conversation
 
 @IAM-08 @realtime @security
 Scenario Outline: Bad identity stays anonymous
@@ -994,7 +995,7 @@ Scenario: The signing secret belongs to one workspace
 Scenario: A new identity on a shared browser hides the previous one
   Given Tom was identified on this browser and has an open chat
   When the host page identifies Jo on the same browser
-  Then only Jo's history is shown
+  Then Jo sees an empty chat
   And Tom's chat is no longer visible in this browser
 
 @IAM-08 @api @security
@@ -2962,7 +2963,7 @@ Scenario: The token is rotated when a chat resumes
 Scenario: A finished chat does not resume
   Given Tom's chat was ended by the agent
   When he reloads the page
-  Then the widget shows a new chat with an option to request the previous transcript by email
+  Then the widget shows a new chat and not the ended one
 ```
 
 **Definitions and values:**
@@ -3268,7 +3269,7 @@ Scenario Outline: Transfer cannot target another workspace
 
 | Term or number | Value |
 | --- | --- |
-| Transcript email | Sent only when the visitor asks for it (PRD section 20 table, J2.6) |
+| Transcript email | Sent only when the admin setting is on and the visitor ticks "Email me a copy" (CHT-13) |
 | Silence limit | Workspace setting changed by admins; default 5 minutes (Mohsin, 10 Dec 2026; proposed range 1 to 60 minutes). Counts only the visitor's silence: it starts when an agent's message is the last one and restarts whenever the visitor writes. An agent's silence never ends a chat |
 | Agent reminder | When the visitor's message has waited 2 minutes (proposed) without an agent reply, the assigned agent sees an on-screen alert that stays until they reply (Mohsin, 10 Dec 2026) |
 | Coming back | A visitor who writes again after a chat ended starts a new conversation; the agent sees the earlier one in the chat panel (CHT-09) |
@@ -3623,6 +3624,62 @@ Scenario: Rating works with a keyboard and a screen reader
 - [ ] A rating never creates, changes or reopens a ticket or a conversation (checked by: API test).
 
 **Out of scope:** ratings for tickets (a possible later story covering tickets and chats with one method); rating by email after the chat; changing a rating (Mohsin, 10 Dec 2026).
+
+#### CHT-13 Get a copy of my chat by email
+
+**As** Tom, a visitor, **I want** a copy of my chat by email when the business offers it, **so that** I keep what the agent told me. Phase P2 · Size S · Depends on: CHT-07, EML-03 · NFR: PRIV-01 · Related: CHT-11, PRV-01
+
+```gherkin
+@CHT-13 @worker
+Scenario: Tom asks for a copy
+  Given Marco switched chat transcripts on
+  And Tom gave the email "tom@example.com" and ticked "Email me a copy"
+  When Aisha's chat with Tom ends
+  Then Tom receives the transcript at "tom@example.com" from the workspace's support address
+  And it holds every message Tom and the agents sent, with times, and no internal notes
+
+@CHT-13 @ui
+Scenario: Tom gave no email
+  Given Marco switched chat transcripts on and Tom gave no email
+  When Tom ticks "Email me a copy"
+  Then he is asked for his email address before the copy can be sent
+
+@CHT-13 @ui
+Scenario: Transcripts are off by default
+  Given Marco has not switched chat transcripts on
+  When Tom's chat ends
+  Then Tom is not offered a copy and nothing is sent
+
+@CHT-13 @worker
+Scenario: Nothing is sent for a chat no agent accepted
+  Given Tom ticked "Email me a copy"
+  When his chat ends with reason "missed"
+  Then no transcript is sent
+
+@CHT-13 @api @security
+Scenario: Copies are limited per address
+  Given 3 transcripts were sent to "tom@example.com" in the last 24 hours
+  When another chat asks for a copy to that address
+  Then no transcript is sent and the widget says "We couldn't send a copy this time"
+
+@CHT-13 @api @security
+Scenario: Only the chat's own visitor can ask for its copy
+  Given conversation 7 belongs to Tom
+  When a widget client from another chat asks for a copy of conversation 7
+  Then it is refused with 403 and nothing is sent
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Chat transcripts | Workspace setting, off by default (Mohsin, 10 Dec 2026) |
+| Limit | 3 transcripts per email address and per visitor in 24 hours (proposed) |
+| Replies | A reply to the transcript email becomes a new ticket linked to the conversation (CHT-11) |
+
+**Rules:**
+
+- [ ] The transcript email holds no internal notes, no AI drafts and no other conversation (checked by: integration test).
 
 ## 9. User stories: admin model and rule engine (ADM, RUL)
 
@@ -5728,20 +5785,21 @@ Scenario: Slack connections belong to one workspace
 
 #### PRV-01 Give a customer a copy of their data
 
-**As** Marco, an admin (all admins hold privacy.manage in the MVP), **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, AI-01, PRV-04
+**As** Marco, an admin (all admins hold privacy.manage in the MVP), **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, CHT-11, AI-01, PRV-04
 
 ```gherkin
 @PRV-01 @worker @perf
 Scenario: Export
   Given Tom has 50 tickets, 20 chats and 30 attachments in workspace A
   When Marco exports Tom's data
-  Then within 5 minutes a JSON file is ready containing Tom's profile, linked identities, organisations, tickets he requested or was copied on with public comments, chat messages, an attachment list with links valid 24 hours, KB feedback, AI logs about his tickets and audit events about him
+  Then within 5 minutes a JSON file is ready containing Tom's profile, linked identities, organisations, tickets he requested or was copied on with public comments, every conversation linked to him with its messages and rating, the transcript notes made from those conversations (CHT-11), an attachment list including shared chat files with links valid 24 hours, KB feedback, AI logs about his tickets and audit events about him
 
 @PRV-01 @worker
 Scenario: Internal notes are excluded
   Given one of Tom's tickets has an internal note
   When Marco exports Tom's data
   Then the note is not in the export
+  And transcript notes made from Tom's conversations are the one kind of internal note included
 
 @PRV-01 @worker
 Scenario: Recorded
@@ -5828,6 +5886,14 @@ Scenario: Agents cannot erase
   Given Aisha is signed in as an agent
   When she tries to erase a customer
   Then she receives 403
+
+@PRV-02a @worker
+Scenario: Erasure covers conversations and their copies
+  Given Tom has 3 linked conversations, one turned into ticket 42 with a transcript note and a shared file he sent
+  When Marco erases Tom
+  Then Tom's messages in the conversations and in the transcript note become "[erased]"
+  And his rating comments and the files he sent are deleted
+  And the conversations keep their times, end reasons and rating choices for reports
 
 @PRV-02a @worker @security
 Scenario: Erasure stays inside the workspace
@@ -5925,6 +5991,84 @@ Scenario: Retention runs per workspace
 | --- | --- |
 | Allowed retention | off, or 6 to 120 months |
 | Run time | nightly, per workspace |
+
+#### PRV-06 Delete old conversations, automatically or by hand
+
+**As** Priya, the owner, **I want** conversations deleted after a period I choose, and anonymous ones sooner, **so that** we never keep chat data longer than we need. Phase P6 · Size M · Depends on: CHT-07, CHT-11, PRV-03, PRV-04 · Related: PRV-02
+
+```gherkin
+@PRV-06 @worker
+Scenario: Conversation retention runs
+  Given conversation retention is 12 months
+  When the nightly job runs
+  Then conversations that ended more than 12 months ago are hard-deleted with their messages, ratings and files no ticket needs
+  And the count is written to the audit log
+
+@PRV-06 @worker
+Scenario: Anonymous conversations go after 90 days
+  Given conversation retention is 120 months
+  And a conversation that was never linked to a customer ended 91 days ago
+  When the nightly job runs
+  Then that conversation is hard-deleted
+
+@PRV-06 @api
+Scenario Outline: Allowed values
+  Given Priya is signed in as the owner
+  When she sets conversation retention to <months>
+  Then the setting is <result>
+  Examples:
+    | months | result                                |
+    | 1      | saved                                 |
+    | 120    | saved                                 |
+    | off    | refused with "Choose 1 to 120 months" |
+    | 121    | refused with "Choose 1 to 120 months" |
+
+@PRV-06 @worker
+Scenario: Tickets keep their copies
+  Given conversation 7 was turned into ticket 42, which holds its transcript note and a shared file
+  When conversation 7 is deleted by retention
+  Then ticket 42 keeps its transcript note and the shared file
+  And they follow ticket retention (PRV-03)
+
+@PRV-06 @ui
+Scenario: An admin deletes one conversation
+  Given Marco opens ended conversation 7, which was turned into ticket 42
+  When he deletes it for good and confirms
+  Then conversation 7 and its messages, rating and files no ticket needs are deleted
+  And he was told "Ticket 42 keeps a copy of this transcript"
+  And the deletion is written to the audit log with who, when and which conversation
+
+@PRV-06 @api @security
+Scenario Outline: Only the right people can delete or change retention
+  Given <who> is signed in
+  When they try to <action>
+  Then they receive 403
+  Examples:
+    | who                | action                          |
+    | Marco, an admin    | change conversation retention   |
+    | Aisha, an agent    | delete a conversation           |
+
+@PRV-06 @worker
+Scenario: Conversations still going are never deleted
+  Given a conversation that has not ended
+  When the nightly job runs
+  Then it is kept
+
+@PRV-06 @worker @security
+Scenario: Retention runs per workspace
+  Given workspace A has conversation retention 1 month and workspace B 12 months
+  When the nightly job runs
+  Then only workspace A's conversations that ended more than 1 month ago are deleted
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Conversation retention | Owner setting, 1 to 120 months, default 12, cannot be switched off; counted from when the conversation ended (Mohsin, 10 Dec 2026) |
+| Anonymous rule | Conversations never linked to a customer are deleted 90 days after they ended, whatever the setting (fixed) |
+| Ticket copies | Transcript notes and shared files in tickets follow ticket retention (PRV-03) |
+| Deleting by hand | Admins can permanently delete one ended conversation, for example when an erasure request names an anonymous visitor's chat; agents cannot |
 
 #### PRV-04 Keep a tamper-proof audit log
 
@@ -6496,7 +6640,7 @@ Low-fidelity wireframes of all 29 MVP screens were checked against this PRD. Moh
 | Portal language versus English-only UI | The portal stays English only. Preferred language drives article locale, AI draft language and the requester-language rule condition | WEB-04 |
 | Agent reporting | Agents see their own figures and their groups' figures, as the permissions matrix says | RPT-01, section 19 |
 | Drag-only reordering fails WCAG 2.2 SC 2.5.7 | Every drag also works with Move up and Move down buttons | A11Y-06, ADM-04, RUL-03, KB-01 |
-| Chat transcript | Sent by email only when the customer asks | J2.6, CHT-07 |
+| Chat transcript | Admin setting, off by default; when on, sent by email only when the visitor ticks "Email me a copy" (Mohsin, 10 Dec 2026) | J2.6, CHT-13 |
 | AI budget | 2,000,000 tokens is the default and the platform cap; admins can lower it | AI-01 |
 | privacy.manage | Held by every admin in the MVP | PRV-01, PRV-02 |
 | Agent ticket scope | All, My groups, or Assigned to me ("their organisation" removed) | IAM-06 |
