@@ -16,7 +16,7 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-02c | #112 | Auth spike, ADR 0005 (Better Auth or fallback) | #150 | Merged |
 | ARCH-01b | #113 | Event log, outbox and audit design; ADRs 0006 and 0007, migrations 0012 to 0014 | #158 | Merged |
 | ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | PR #171 (re-apply of #164) | Merged |
-| ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Unblocked, not started |
+| ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Merged (PR #166, 10 Dec 2026; 3 fix rounds) |
 | ARCH-02b | #114 | Real-time chat design | | Unblocked, not started |
 
 ## Questions Mohsin checks
@@ -110,7 +110,9 @@ Fable design review (commit 748df8a).
 
 ### ARCH-02a: API contract (ADR 0008, PR #166)
 
-From ADR 0008 "Questions Mohsin checks at G0" (Fable, commit 9e50c29). Draft until the PR is reviewed.
+From ADR 0008 "Questions Mohsin checks at G0" (Fable). PR #166 merged 10 Dec 2026 after three review rounds;
+security approved at `c08ef12`. Security advisory check of every open G0 question (10 Dec 2026): no
+recommendation disagreed with; conditions recorded with each answer when Mohsin accepts.
 
 1. Our own OpenAPI document builder (on Zod's own schema conversion) and our own client generator,
    rather than an OpenAPI library? The maintained client generators do not run on TypeScript 7.
@@ -166,7 +168,7 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
 24. Search: mixed list or groups (#110 question 2). Recommended: groups on screen; the contract
     serves both.
 25. Person export becomes an export record of kind `person_json`. Accept?
-27. Answered 10 Dec 2026 (security M1, PR #166): **B.** A chat links to an existing customer only on a
+28. Answered 10 Dec 2026 (security M1, PR #166): **B.** A chat links to an existing customer only on a
     verified identity (signed in to the portal, or the IAM-08 signed widget identity). An email typed
     in the pre-chat form never links the chat to an existing customer; an agent can merge after
     confirming. CHT-02 "Returning customer is matched" changes (PRD PR to follow); ARCH-02b designs
@@ -179,6 +181,10 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
     everyone's own name, locale and timezone (`user.update_self`); `PATCH /users/{id}` staff only for
     customer profiles; `PATCH /users/{id}/agent_settings` for role, scope and chat capacity
     (`user.manage_agents`). Needs a PRD PR for section 15 and 17 rows. Accept?
+
+27. Owner transfer and workspace deletion have no story (PRD open question; ADR 0008 Q27).
+    Recommended: owner transfer in V1 with a support runbook that verifies identity and writes an
+    audit row; a workspace-deletion runbook (with backup expiry) before the first paying tenant (G4).
 
 ### ARCH-02b: real-time design
 
@@ -200,7 +206,7 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | ARCH-02c | 3 | 3 (PR #150) |
 | ARCH-01b | 1 outline, 4 examples | 4 of 4 (PR #158) |
 | ARCH-01c | 11 (6 scenarios, 1 outline with 5 examples) | 11 of 11 (PR #171; 56 lint and 89 integration tests) |
-| ARCH-02a | | |
+| ARCH-02a | 10 (5 scenarios, 1 outline with 5 examples) | 10 of 10 (PR #166; 158 unit and 9 integration tests) |
 | ARCH-02b | 0 (design only) | |
 
 ## Decisions taken during step 1
