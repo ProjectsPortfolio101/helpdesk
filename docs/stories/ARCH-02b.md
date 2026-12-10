@@ -28,7 +28,7 @@ Split from ARCH-02 (#12) by SPIDR (interface): the Socket.IO design, separate fr
 | Term or number in a scenario | Value or link |
 | --- | --- |
 | Realtime ADR set | rooms and authorisation, message sequencing and idempotency, presence, chat routing |
-| Visitor token | 24-hour token rotated on resume, used to get a 15-minute visitor JWT (ADR 0008 section 15, G0 question 16; recommended, awaiting Mohsin) |
+| Visitor token | 24-hour token rotated on resume, used to get a 15-minute visitor JWT (ADR 0008 section 14, G0 question 16; recommended, awaiting Mohsin) |
 | Unverified requester | A requester created from what a chat visitor typed (name, optional email); never linked to an existing customer automatically; an agent can merge after confirming (G0, Mohsin, 10 Dec 2026; PRD CHT-02 after PR #174) |
 
 ## Checkable rules
@@ -38,7 +38,7 @@ Split from ARCH-02 (#12) by SPIDR (interface): the Socket.IO design, separate fr
 - [ ] `docs/architecture/` has a sequence diagram for a chat message: send, sequence, persist, fan out, acknowledge, reconnect (checked by: review)
 - [ ] Each ADR ends with the questions Mohsin checks at G0 (the orchestrator copies them into `docs/gates/G0-architecture.md`) (checked by: review)
 - [ ] docs/adr has ADRs for Socket.IO rooms and authorisation, message sequencing and idempotency, presence, and chat routing; each states how a cross-tenant room subscription is refused and how that is tested (checked by: Mohsin at G0)
-- [ ] The handshake takes the `visitor_jwt`; recovery re-checks that the JWT's chat is the room's chat; a reused or rotated-out visitor token ends that chat's credentials; bootstrap is serialised across tabs; lifetimes match ADR 0008 section 15 (checked by: review)
+- [ ] The handshake takes the `visitor_jwt`; recovery re-checks that the JWT's chat is the room's chat; a reused or rotated-out visitor token ends that chat's credentials; bootstrap is serialised across tabs; lifetimes match ADR 0008 section 14 (checked by: review)
 - [ ] The ADRs say which socket events ride the outbox and which are sent directly, and keep ADR 0006's lock order (the ticket row before the `chat_session` row) (checked by: review)
 - [ ] The `chat.*` event payload keys in `@helpdesk/api-spec/events` (ADR 0008 sections 10 and 11, including `chat.ended.state`) are confirmed, or each needed change is listed as a follow-up for its CHT story; no code changes in this story (checked by: review)
 - [ ] An ADR says how an unverified chat requester is stored, including one without an email and one whose typed email already belongs to a customer: never linked, the same response either way, and how an agent merges after confirming (checked by: review, security review)
