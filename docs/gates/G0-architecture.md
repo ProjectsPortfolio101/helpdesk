@@ -60,9 +60,12 @@ ADR 0006, ticket event log and outbox:
 - [x] Changes made by a customer have no `source` value: add `end_user` to the CLAUDE.md list
   (recommended), or keep `system` with the customer as actor? **Mohsin, 9 Dec 2026: A, add
   `end_user`** (meta PR #168; ADR 0006 and the contract updated in PR #166).
-- [ ] Deleting a ticket under retention deletes its history, with only the count in the audit log. Security review
+- [x] Deleting a ticket under retention deletes its history, with only the count in the audit log. Security review
   recommends: agents soft-delete; only the retention purge (a definer function that writes its own
-  audit row) really deletes (PRV-03, #98).
+  audit row) really deletes (PRV-03, #98). **Mohsin, 10 Dec 2026: A.** Agents soft-delete; deleted
+  tickets sit in a recoverable "Deleted tickets" view as in Zendesk and are hidden from every other
+  view and from search until the real deletion. The deleted state is built in the ticket stories.
+  (Scope and timing of the real deletion: follow-up question.)
 - [ ] Erasure removes typed text from history and keeps statuses, times and who acted.
 - [ ] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
 - [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
