@@ -2,7 +2,7 @@
 name: devops-engineer
 description: Owns Docker, docker compose, CI workflows, pre-commit hooks, Cloudflare Tunnel config, observability stack, backups and later the EU cloud move. Use for P0 setup, CI changes, and infra parts of stories.
 model: sonnet
-effort: medium
+effort: high
 maxTurns: 60
 isolation: worktree
 color: blue
