@@ -95,15 +95,46 @@ explains it. Migration `0012_ticket-events.sql`.
   `SET NULL`: that would be an update path into history). Indexes:
   `(tenant_id, actor_id, created_at)` and `(tenant_id, comment_id) WHERE comment_id IS NOT NULL`,
   so deleting tickets in bulk (PRV-03) does not scan the log once per comment.
-- **`source`.** Exactly the CLAUDE.md values, enforced by:
-  `CHECK (source ~ '^(agent|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$')`
-  where the ID is the rule's lower-case UUID, and `CHECK (source <> 'agent' OR actor_id IS NOT NULL)`.
+- **`source`.** Exactly the CLAUDE.md values: `agent`, `end_user`, `ai`, `api`, `system`,
+  `rule:trigger:<id>`, `automation:<id>`, `macro:<id>`. Enforced by:
+  `CHECK (source ~ '^(agent|end_user|ai|api|system|(rule:trigger|automation|macro):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$')`
+  where the ID is the rule's lower-case UUID, and
+  `CHECK (source NOT IN ('agent', 'end_user') OR actor_id IS NOT NULL)`.
   `macro:<id>` rows carry the agent who applied the macro as `actor_id`. There is no foreign key
   to the rule: history must outlive a deleted rule. The API shows the rule's current name, or
   "Deleted trigger" (macro, automation) when it is gone.
-- **Gap: changes made by a customer** (an email reply, a reopen from the portal) have no value
-  in the list. Until Mohsin decides (question 1), record them as `system` with the customer as
-  `actor_id`.
+- **Changes made by a customer** (an email reply, a reopen from the portal, a chat message, a
+  web form submission) are `end_user`, with the customer's user ID as `actor_id` (Mohsin, G0,
+  9 Dec 2026; question 1). Never `system` and never `agent`. `system` is only for steps no
+  person took (a worker job, a merge side effect).
+- **The source says what kind of thing acted, never the person's role.** An admin or owner who
+  changes a ticket by hand is `agent` with their user ID as `actor_id`; that includes the tickets
+  moved when an admin deletes a group (ADM-01, Mohsin, 9 Dec 2026). There is no `admin` or
+  `owner` source.
+- **Who picks `agent` or `end_user`.** When a person acts directly, the use case takes the source
+  from the actor's role in that workspace, never from the request: owner, admin or agent is
+  `agent`; an end user is `end_user`. An email reply, a web form submission and a chat message
+  are `end_user` with the ticket's requester (or the copied-in person who wrote) as actor; a chat
+  visitor always has a user row because `ticket.requester_id` is NOT NULL.
+- **Not yet in the database.** `0012_ticket-events.sql` as merged has the list without
+  `end_user` and the actor rule for `agent` only, so an `end_user` insert fails the CHECK today.
+  A new migration (the next free number; never edit `0012`) replaces both CHECKs with the two
+  above and updates the two comments on `source` and `actorId` in
+  `packages/db/src/schema/tickets.ts`. Rules for it:
+  - The two CHECKs in `0012` have no name, so Postgres named them. Read the real names from
+    `pg_constraint` first (expected `ticket_event_source_check` and `ticket_event_check1`; do
+    not assume). Give the replacements names: `ticket_event_source_values` and
+    `ticket_event_person_has_actor`.
+  - Drop and add in one transaction. The down migration restores the two old rules and fails,
+    on purpose, if an `end_user` row exists.
+  - No row has to change: both new rules accept every row the old ones did.
+  - Tests, in `packages/db`: `end_user` with an actor inserts; `end_user` without an actor is
+    refused; `admin` is refused.
+  - Security review applies (`packages/db/migrations/**`).
+  - **Carried by TKT-01a (#27)**, not by ARCH-02a: TKT-01a writes `appendTicketEvent`, the only
+    writer of this table, so the helper's source type and the CHECK land together, and it merges
+    before every story that records a customer's change (EML-01, WEB-01, CHT-02, the portal
+    reply). Until then the contract (`EventSource`, ADR 0008) is one value ahead of the database.
 - **Order.** `seq` is assigned by a `BEFORE INSERT` trigger, `ticket_event_assign_seq()`, the same
   idea as `next_ticket_number()` in ADR 0003: it locks the ticket row (`FOR NO KEY UPDATE`), then
   sets `seq` to the ticket's highest `seq` plus 1. Writers to one ticket therefore queue, and the
@@ -335,8 +366,11 @@ a ticket write shows waits on the ticket row lock; or a consumer needs strict or
 
 ## Questions Mohsin checks at G0
 
-1. Changes made by a customer have no `source` value. Add `end_user` to the CLAUDE.md list
-   (recommended), or keep recording them as `system` with the customer as actor?
+1. **Answered (Mohsin, 9 Dec 2026): add `end_user`.** Changes made by a customer get the
+   source `end_user` with the customer as actor (section 1; CLAUDE.md list updated by meta PR
+   #168). The question was: changes made by a customer have no `source` value; add `end_user`
+   to the CLAUDE.md list (recommended), or keep recording them as `system` with the customer as
+   actor?
 2. Is it acceptable that deleting a ticket under retention (PRV-03) deletes its history too, with
    only the count kept in the audit log?
 3. Erasure removes typed text (old and new subjects, text fields) from history and keeps
