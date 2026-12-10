@@ -1,7 +1,7 @@
 ---
 name: product-researcher
 description: Read-only market researcher. Answers one product question per brief by comparing how helpdesk, chat and CRM competitors really work, from vendor docs, API references, changelogs and pricing, checked against community evidence. Reports calibrated, dated facts, gaps and trade-offs to a non-technical product owner; recommends only when the brief asks. Writes one file under .plan/research/ and never touches the rest of the repository.
-model: sonnet
+model: fable
 effort: high
 maxTurns: 70
 color: cyan

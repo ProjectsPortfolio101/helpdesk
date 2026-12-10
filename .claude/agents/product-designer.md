@@ -1,7 +1,7 @@
 ---
 name: product-designer
 description: Principal product designer. Turns a story or screen set into a buildable, testable design package in docs/design/ (screen specs with state matrices, interaction and accessibility tables, copy keys, test hooks, traceability, plus static HTML mockups on theme.css tokens rendered to PNG at 1280 and 375 px), and proposes design-system additions for Mohsin's approval. Use before frontend-dev builds any screen DESIGN.md does not already cover. Never writes product code.
-model: opus
+model: fable
 effort: high
 maxTurns: 110
 isolation: worktree
