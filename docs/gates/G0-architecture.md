@@ -568,6 +568,21 @@ HubSpot creates no contact until an email is given or an agent adds one (its cha
 by default); Salesforce creates a messaging end user per visitor, contact link empty. Full tables
 and sources: `.plan/research/compare-*.md` (orchestrator's local copy).
 
+#### Is a chat a ticket? Five vendors compared (10 Dec 2026, at Mohsin's request)
+
+- **Every conversation is a ticket:** Freshdesk Omni (2025 upgrade turned Freshchat conversations
+  into tickets), HubSpot Help Desk (new accounts since 1 Apr 2024 are steered to it; inbox SLAs
+  apply only to conversations with a ticket).
+- **Persistent conversation, ticket is the agents' working unit:** Zendesk Messaging (Chat retires
+  31 Jan 2028).
+- **Conversation first, ticket optional:** Intercom (tickets added as a second object in 2023),
+  Salesforce Enhanced Chat (MessagingSession, optional case), the plain HubSpot inbox.
+- **Common change:** all five move from short chat sessions to conversations the customer can come
+  back to; that is not a move away from tickets. Person record for an anonymous chatter: four of
+  five create one at once (Zendesk messaging user, Freshdesk "Visitor", Intercom lead, Salesforce
+  messaging end user); HubSpot waits for an email.
+- Full table and sources: `.plan/research/chat-models.md`. Decision pending with Mohsin.
+
 #### Group A: accept together (50)
 
 Accepting means taking the ADR's recommended answer. "Condition" marks something from my reviews
