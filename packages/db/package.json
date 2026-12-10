@@ -8,12 +8,14 @@
     "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
     "test:integration": "vitest run --passWithNoTests integration.test",
     "db:migrate": "node src/migrate.cli.ts",
-    "lint:rls": "node src/rls-lint.cli.ts"
+    "lint:rls": "node src/rls-lint.cli.ts",
+    "lint:migrations": "node src/migration-lint.cli.ts"
   },
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./migrate": "./src/migrate.ts",
+    "./migration-lint": "./src/migration-lint.ts",
     "./rls-lint": "./src/rls-lint.ts",
     "./roles": "./src/roles.ts",
     "./schema/*": "./src/schema/*.ts",
