@@ -17,7 +17,7 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-01b | #113 | Event log, outbox and audit design; ADRs 0006 and 0007, migrations 0012 to 0014 | #158 | Merged |
 | ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | PR #171 (re-apply of #164) | Merged |
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Merged (PR #166, 10 Dec 2026; 3 fix rounds) |
-| ARCH-02b | #114 | Real-time chat design | | Unblocked, not started |
+| ARCH-02b | #114 | Real-time chat design | | In review (PR #186: ADRs 0009 to 0013, two diagrams) |
 
 ## Questions Mohsin checks
 
@@ -241,7 +241,9 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
 
 ### ARCH-02b: real-time design
 
-_Pending._
+From ADRs 0009 to 0013 (Fable, four runs, PR #186). 60 questions (0009: 11, 0010: 11, 0011: 9,
+0012: 15, 0013: 14). Copied here after the reviews, grouped for Mohsin as for ARCH-02a (security
+advisory check first). Already raised: recovery recommended off for the MVP (0009 Q2, 0010 Q7).
 
 ## Demo script (Mac mini)
 
@@ -260,7 +262,7 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | ARCH-01b | 1 outline, 4 examples | 4 of 4 (PR #158) |
 | ARCH-01c | 11 (6 scenarios, 1 outline with 5 examples) | 11 of 11 (PR #171; 56 lint and 89 integration tests) |
 | ARCH-02a | 10 (5 scenarios, 1 outline with 5 examples) | 10 of 10 (PR #166; 158 unit and 9 integration tests) |
-| ARCH-02b | 0 (design only) | |
+| ARCH-02b | 9 Checkable rules (design only) | 9 of 9 by the architect's self-check; reviews running |
 
 ## Decisions taken during step 1
 
