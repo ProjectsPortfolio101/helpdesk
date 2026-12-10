@@ -245,7 +245,7 @@ Both are `requeueChat`: `ticket.assignee_id = NULL` with its `ticket_event`, `st
 | Called by | `POST /chat/sessions/{id}/transfer`, by an agent with `chat.transfer` and the ticket in scope | the tick, when an agent has not been connected for `AGENT_GONE_GRACE_MS` (ADR 0011 section 5) |
 | `reason` | `transfer` | `agent_gone` |
 | First | the target is read under RLS: a group or agent of another workspace is 404. Presence unreadable: 503 before the transaction opens. `offerNext` is called with `only` (a named agent; rule 3 is waived for them) or, for a group, with `exclude` the sender. **If it makes no offer the whole transaction rolls back and the answer is 422: nothing changed** | the chat is still `active` and still that agent's; otherwise skip |
-| Also | the internal note, if any: a comment with `public = false` and no `chat_seq` (ADR 0010 section 1); `ticket.group_id` = the target group for a group transfer | `ticket_event` source `system` |
+| Also | the internal note, if any: a comment with `public = false` and no `chat_seq` (ADR 0010 section 1). It is never emitted to a chat room, on `/visitor` or on `/staff`: the receiving agent reads it over REST (ADR 0010 section 10; security finding M1); `ticket.group_id` = the target group for a group transfer | `ticket_event` source `system` |
 | If the first offer is not accepted | the chat is offered in the ticket's group like any queued chat | the same |
 
 - The 2 minutes are ADR 0011's `AGENT_GONE_GRACE_MS`, measured from leases. They are not the
@@ -420,7 +420,9 @@ in this PR.
 - PRD section 15's event list gains `chat.requeued` (ADR 0010 announced it) and three internal
   events; `chat.ended` gains `reason`.
 - ADR 0010 section 7 expected offers to be Valkey state sent without the outbox. They are rows,
-  so that ADR's own rule sends them through the outbox. ADR 0010 is not edited.
+  so that ADR's own rule sends them through the outbox. ADR 0010 now says so (fix round 1): its
+  header and section 7 mark what section 10 here supersedes (chat offers and queue counts), and
+  its section 10 points here for `chat.ended.reason` and `chat.requeued`.
 - ADR 0010 section 8: the publishers gain `joinRooms` and `leaveRooms`. ADR 0009 section 5:
   the assigned agent's room join also runs on each re-validation tick.
 - ADR 0008: `transferChatSession` gains a 503; the ticket update operation gains a 409 while a
@@ -464,7 +466,7 @@ orchestrator.
 | Valkey stopped: no offer is made, an open offer can still be accepted, nothing is re-queued | CHT-04a | routing trusts missing presence |
 | 5 minutes queued: `chat.ended` with `no_agent`. A visitor leaves while offered: the offer is `withdrawn`, the reason `visitor_left_unanswered`. The CHECK constraints refuse a mismatched `state` and `end_reason`. Queue position counts only the same group | CHT-04b | an end has no reason, or `state` and `reason` disagree |
 | **Lock order:** ADR 0010's 8-sender test with accept, decline, transfer, end, re-queue and the routing pass running on the same chat: no `40P01`. A source scan: every function in `services/src/chat/` that writes `chat_session` or `chat_offer` calls `lockTicket` first | CHT-07 | failure 5 |
-| Transfer: nobody available is 422 and no row changed; a target of another workspace is 404; the note has `public = false` and no `chat_seq` and never reaches `/visitor`; the visitor gets `chat:requeued` with `transfer`; the sender's sockets leave the room | CHT-07 | a refused transfer changed something, or the note or the target crosses a boundary |
+| Transfer: nobody available is 422 and no row changed; a target of another workspace is 404; the note has `public = false` and no `chat_seq` and never reaches `/visitor`; it never reaches the `/staff` chat room either: no event a `/staff` socket in that room receives carries the note's body or its comment ID (ADR 0010's fitness check "Nothing that is not public reaches the `/staff` chat room"), and the receiving agent reads the note over REST; the visitor gets `chat:requeued` with `transfer`; the sender's sockets leave the room | CHT-07 | a refused transfer changed something, or the note or the target crosses a boundary |
 | Notices are not messages: after a join, a transfer and a re-queue, `last_seq` is unchanged and no public comment was added | CHT-07 | a notice takes a number |
 | Agent gone: at 90 seconds nothing; at 2 minutes `chat.requeued` with `agent_gone`, the visitor gets `chat:requeued`, the chat is first in its queue. The same result with recovery on and off | CHT-10 | the grace is wrong or coupled to recovery |
 
@@ -475,7 +477,7 @@ orchestrator.
 | How a chat gets its group (question 6) | CHT-02 |
 | Expand migration: `chat_offer` with its policy, indexes and leak test (security review). `ChatOffer` and the operations `GET /chat/offers`, `POST /chat/offers/{id}/accept`, `POST /chat/offers/{id}/decline` (`chat.accept`). `chat.offered` and `chat.offer_closed` in `OUTBOX_EVENT_TYPES` and `WEBHOOK_EXCLUDED_EVENT_TYPES`. The `chat-routing` queue, the pass and the alarm. `joinRooms`, `leaveRooms`, `joinAssignedChatRooms`. `chat:offer`, `chat:offer_closed`, `queue:changed`. The 409 on the ticket update operation | CHT-04a |
 | `chat.ended` gains `reason`; `chat_session.end_reason` with the two CHECK constraints; `ChatSession` gains `end_reason` and, on the visitor's read, `queue_position`; `POST /chat/sessions/{id}/leave` (`visitor_token`); `GET /chat/queue`; the 5-minute rule | CHT-04b |
-| `chat.requeued` in `OUTBOX_EVENT_TYPES` and `WEBHOOK_EXCLUDED_EVENT_TYPES`; `chat:requeued`; `chat_session.requeued_at`; `requeueChat` and the transfer use case; 503 on `transferChatSession`; the lock-order test | CHT-07 |
+| `chat.requeued` in `OUTBOX_EVENT_TYPES` and `WEBHOOK_EXCLUDED_EVENT_TYPES`; `chat:requeued`; `chat_session.requeued_at`; `requeueChat` and the transfer use case; the transfer note read over REST and never sent to a chat room (ADR 0010 section 10); 503 on `transferChatSession`; the lock-order test | CHT-07 |
 | The chat panel lists my live chats from REST, never from room membership | CHT-09 |
 | The agent-gone re-queue and the visitor-gone end, called by the tick | CHT-10 |
 | A trigger or automation that sets the assignee of a ticket with a live chat is skipped and reported | RUL-03 |
