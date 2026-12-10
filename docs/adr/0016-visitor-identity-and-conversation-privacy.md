@@ -176,7 +176,7 @@ conversation in scope. In one transaction, under the conversation lock (ADR 0014
 | 2 | With `create { name, email }`: if `findCustomerByEmail` finds someone, refuse; otherwise insert the customer (`role = 'end_user'`, `is_verified = false`) through the ordinary create-user use case | 409 `confirm_match` with that customer's `id` and `name` |
 | 3 | Read the target `user` `FOR SHARE`: `role = 'end_user'`, not erased | another workspace's ID or an unknown one: 404; otherwise 422 |
 | 4 | Set `customer_id`, `link_method = 'agent_confirmed'`, `linked_at`, `linked_by_id`; with `customerId: null`, clear all four (an unlink) | |
-| 5 | Set `transcript_note.customer_id` to the same value for every note of this conversation | |
+| 5 | Set `transcript_note.customer_id` to the same value for every note of this conversation. The note stays on its ticket, and that ticket's requester does not change: R23 says how erasure and export treat it | |
 | 6 | A `customer_linked` or `customer_unlinked` event, an audit row `conversation.linked` or `conversation.unlinked` (IDs only, ADR 0007), the outbox row `conversation.changed` (`what: 'link'`) | |
 
 - **R11.** A link writes one conversation row. The browser's other conversations are unchanged;
@@ -184,7 +184,11 @@ conversation in scope. In one transaction, under the conversation lock (ADR 0014
 - **R12.** A link changes no message, no `user` column and nothing a visitor can observe:
   nothing is emitted to `/visitor` and no visitor answer changes.
 - **R13.** A link may be made while the conversation is open or after it has ended (F1;
-  question 8). After it, staff see the customer's tickets; `email_status` stays `typed` (R2).
+  question 8). After it, staff see the customer's tickets; `email_status` stays `typed` (R2). While the
+  conversation is open and `email_status` is not `verified`, the agent app shows a standing
+  line, "Not verified: don't share account details", in the panel and above the customer's
+  ticket list, whether the chat is linked or only has a suggested match. It is drawn from
+  `email_status` and `ended_at` (no new field), is an i18n string, and gets a CHT-02b scenario.
 - **R14.** A wrong link is corrected by the same operation with `expectedCustomerId` = the
   customer it is linked to now. Two agents linking at once: the second gets 409 (step 1).
 - **R15.** `PATCH /conversations/{id}` (name, email, tags) is the only other writer of
@@ -289,26 +293,48 @@ their content with `conversation_id` NULL.
 
 ### 8. Erasure (PRV-02a) and export (PRV-01)
 
-- **R23.** A person's chat data is: the conversations with `customer_id` = that user; the
-  `transcript_note` rows with `customer_id` = that user (which finds a note whose conversation
-  is already deleted); and the files the visitor sent in those conversations.
-  `listPersonConversationData(tx, userId)` in `packages/services/src/privacy/` is the only
-  code that works this out.
-- **R24 (erasure).** For that set, in the erasure job: the personal columns of ADR 0014
-  section 2 are cleared as its table says; visitor messages and the visitor's lines in
-  transcript notes become `[erased]`; the visitor's files, their shares and objects are
-  deleted. Times, end reasons, `agent_id`, the rating choice and the links stay, so reports do
-  not change. Counts go to the audit row; no erased value does.
+- **R23.** `listPersonConversationData(tx, userId)` in `packages/services/src/privacy/` is the
+  only code that works out a person's chat data. It returns two sets, because erasing too much
+  harms nobody and exporting too much is a disclosure:
+
+  | | The **erasure** set (wide) | The **export** set (narrow) |
+  | --- | --- | --- |
+  | Conversations | `customer_id` = the user | the same |
+  | Transcript notes | `transcript_note.customer_id` = the user, **or** the note's ticket has `requester_id` = the user | `transcript_note.customer_id` = the user only |
+  | Files | `attachment` rows with `uploaded_by_visitor` of those conversations, and their shares | the same, for the export set's conversations |
+  | Conversations found by address | R26 | never |
+
+  Both sets find a note whose conversation is already deleted. The second way into the
+  erasure set is for a chat that was unlinked or linked to someone else after a ticket was
+  made from it: the note stays on the first customer's ticket (section 5 step 5), and that
+  customer's erasure must still reach the lines in it.
+- **R24 (erasure).** For the erasure set, in the erasure job: every personal column of
+  ADR 0014 section 2 is cleared as its table says (`visitor_name`, `visitor_email`,
+  `transcript_email`, `current_page_url`, `rating_comment`); visitor messages and the visitor's
+  lines in transcript notes become `[erased]`; the visitor's files, their shares and objects
+  are deleted. Times, end reasons, `agent_id`, the rating choice and the links stay, so reports
+  do not change. Counts go to the audit row; no erased value does.
 - **R25.** Erasure is refused while one of the person's conversations is open: 409, "End the
   chat first". A link to an erased customer is refused (section 5 step 3), and erasure sets
   `erased_at` before it lists the conversations, so a link either commits first or is refused.
 - **R26.** Erasing a customer also erases, the same way and counted separately, every
-  **unlinked** conversation of the workspace whose `visitor_email` equals the customer's
-  `email` (question 11). The address is the customer's data whoever typed it.
-- **R27 (export).** The export holds that set's conversations with their public messages,
-  rating and comment, the transcript notes, and the file list with 24-hour links. It holds no
-  internal note of a conversation, and never an unlinked conversation that only typed the
-  address: sending a stranger's chat to the customer would be a disclosure; deleting it is not.
+  **unlinked** conversation of the workspace whose `visitor_email` **or `transcript_email`**
+  equals the customer's `email`, compared exactly, both lower-cased (question 11). On a
+  conversation linked to **someone else** whose `transcript_email` equals it, only
+  `transcript_email` is cleared: the address is this customer's, the chat is not. The address
+  is the customer's data whoever typed it.
+- **R27 (export).** For the export set, the file holds, for each conversation: `number`,
+  `started_at`, `ended_at`, `end_reason`; **every personal column of ADR 0014 section 2**:
+  `visitor_name`, `visitor_email`, `transcript_email`, `current_page_url`, `rating_choice` and
+  `rating_comment`; the public messages of both sides with sender and time; and the list of
+  the visitor's files with 24-hour links. It also holds the export set's transcript notes
+  (their entries are public messages). It holds no internal note of a conversation, no
+  `visitor_id`, never a conversation found only by address (R26), and never a transcript note
+  whose conversation is now unlinked or linked to someone else: sending a stranger's chat to
+  the customer would be a disclosure; deleting it is not.
+- **The emailed copy** leaves nothing of ours to erase or to purge: nothing rendered is stored
+  (R17b), and `transcript_email` goes with the row's other personal columns. What the email
+  provider keeps follows the provider's retention, which the privacy guide records.
 - An anonymous visitor's request is met by R21 and the 90 days of R20.
 
 ### 9. Failure modes
@@ -317,6 +343,8 @@ their content with `conversation_id` NULL.
 | --- | --- |
 | A stranger types a customer's address | R7: nothing is matched or shown; staff see a suggestion (R9) and decide |
 | An agent links the wrong customer | R14, with an audit row for each step; until corrected the chat is in the wrong export (no rule can tell a wrong link from a right one) |
+| A chat is unlinked, or linked to someone else, after a ticket was made from it | the transcript note stays on the first customer's ticket. Erasing that customer still blanks the visitor's lines in it (R23, the wide set); only the customer the conversation is linked to now gets the note in an export (the narrow set) |
+| A copy went to a customer's address from a chat that typed another address, or that is linked to someone else | R26: the unlinked chat is erased with the customer; on the other, `transcript_email` is cleared |
 | The visitor is talked into "please link my account" | the screen keeps `typed` (R2); the link is audited; whether to forbid linking during a chat is question 8 |
 | A copy is asked for a third party's address | one per conversation, only after an agent accepted it; at most 3 a day per address or browser and 30 an hour per workspace to typed addresses, counted over copies sent; plain text, public messages only, with a line saying it was asked for in a chat; the requester is never told whether it went (R16 to R17b) |
 | Requests on chats nobody answered are used to exhaust a customer's allowance | R17 counts copies sent; a request that sends nothing counts for nothing |
@@ -360,7 +388,8 @@ their content with `conversation_id` NULL.
   needs a decision and one changed line; nothing else in the design depends on it.
 - PRV-02a confirms by typing the person's email; unchanged. An anonymous visitor has no
   erasure job: their chat is deleted by hand (R21).
-- TEN-05 does not say what Restricted means for a chat (question 12; carried from ADR 0013).
+- TEN-05's story says the access mode applies "on any channel", and its scenarios do not
+  cover chat (question 12; carried from ADR 0013).
 - IAM-08 does not say how a portal session reaches the widget; until CHT-02b settles it the
   first row of section 3 has no caller (carried from ADR 0013).
 
@@ -389,8 +418,9 @@ Fake clock for every time rule. "The two-tenant helper" is in `packages/testing`
 | **The copy** (fake clock; the job is called as a function). Off by default: 404. On: one mail after the end, `text/plain`, with the public messages and no note; asked twice: one mail; a body `email` with a display name, two addresses or a line break: 422; an unanswered conversation: none. **Caps count sends:** three copies sent to one address inside 24 hours, then a fourth conversation asks: its request gets the same 200 and body as the first, no mail leaves, `transcript_suppressed_at` is set, and a job run an hour later still sends nothing; three requests on chats nobody answered send nothing and use no allowance, so the next answered chat gets its copy; allowed again 24 hours after the first send. **Workspace cap:** with 30 copies sent to typed addresses in the hour, the 31st typed one is held while a verified customer's copy goes; A's count ignores B's rows. The provider refuses once: `transcript_sent_at` is NULL again and the retry sends one mail. No visitor read or event differs between sent, held and not due. Another conversation's JWT: 403. A reply creates a ticket linked with `origin = 'email_reply'` (R16 to R18) | CHT-13 (EML-02 for the reply) | failure 6: copies in bulk, a cap a stranger can read, or a cap a stranger can use up |
 | **Retention** (fake clock). 12 months: a conversation ended 12 months and a day ago is gone with its messages, events, offers and unshared files; one ended 11 months ago stays. Setting 120: an unlinked one ended 91 days ago is gone, a linked one stays. An open one is never touched. A's setting 1 and B's 12: only A's go. The ticket of a purged conversation keeps its note and shared file. 0, 121 and "off" are refused; an admin gets 403; the audit row has the counts (R19, R20, R22) | PRV-06 | failure 7 |
 | Delete by hand: an agent 403; an open conversation 409; an admin deletes an ended one, the audit row names it, and a source scan finds `DELETE FROM conversation` only in `purgeConversation` (R21) | PRV-06 | a second deleter appears |
-| **Erasure.** Tom has 3 linked conversations, one turned into ticket 42 with a file he sent, and one unlinked chat typed his address: his messages and his lines in the transcript note are `[erased]`, his name, addresses, page and rating comment are NULL, his files and their shares are gone, times, reasons and the rating choice remain; the unlinked chat is erased and counted apart; an open conversation gives 409 (R23 to R26) | PRV-02a | failure 7 |
-| Export: Tom's file holds his linked conversations, public messages, rating, transcript notes and file links; no conversation note; not the unlinked chat that typed his address; nothing of B (R27) | PRV-01 | the export leaks or misses |
+| **Erasure.** Tom has 3 linked conversations, one turned into ticket 42 with a file he sent, and one unlinked chat typed his address: his messages and his lines in the transcript note are `[erased]`; `visitor_name`, `visitor_email`, `transcript_email`, the page and the rating comment are NULL; his files and their shares are gone; times, reasons and the rating choice remain; the unlinked chat is erased and counted apart; an open conversation gives 409. **After an unlink or a relink:** a chat linked to Tom becomes ticket 43 (requester Tom) and is then unlinked, and in a second case linked to Priya: erasing Tom still blanks the visitor's lines in the note on ticket 43. **The copy address:** an unlinked chat that typed "x@example.com" and had its copy sent to Tom's address is erased with Tom; a chat linked to Priya whose copy went to Tom's address loses only `transcript_email`. Agents' messages are unchanged throughout (R23 to R26) | PRV-02a | failure 7: erasure misses a place a chat's personal data lands |
+| **Erase while linking** (two database connections; the test holds the link's transaction open after step 3's `FOR SHARE`). The erasure waits; when the link commits, the erasure runs and that conversation is erased with the rest. In the other order the erasure commits first and the link's step 3 reads an erased user: 422, nothing linked. In neither order is a conversation left linked to an erased customer with its text intact (R25) | PRV-02a | a link slips past an erasure |
+| **Export.** Tom's file holds his linked conversations with `visitor_name`, `visitor_email`, `transcript_email`, the page URL, the rating choice and comment, times and end reason, the public messages, his transcript notes and file links; no conversation note; not the unlinked chat that typed his address; not the note of the chat that was unlinked from him or linked to Priya (Priya's export holds that one); nothing of B. A schema test: every column that ADR 0014 section 2 marks as personal data is either a key of the export schema or in a named exclusion list with a reason (R23, R27) | PRV-01 | the export leaks, or misses a personal column |
 
 **Verified and inferred.** Read: PRD CHT-02, CHT-13, IAM-08, PRV-01, PRV-02, PRV-05, PRV-06;
 ADR 0009 section 9; the absence of ADR 0013's columns in `packages/db` (searched). Inferred,
@@ -435,7 +465,8 @@ not run: every rule above. Not verified: the legal reading of PRV-05 (conflict 2
 6. **A reply to an emailed copy becomes a new email ticket linked to the chat;** it does not
    link the chat to a customer. Accept?
 7. **Exports are narrower than erasure:** a customer's export never includes a chat that only
-   typed their address. Accept?
+   typed their address, nor the ticket note of a chat that was later unlinked from them; their
+   erasure reaches both. Accept?
 
 **Real choices:**
 
@@ -444,9 +475,11 @@ not run: every rule above. Not verified: the legal reading of PRV-05 (conflict 2
    is what lets an agent make a ticket during the chat. Risk: a stranger who talks well gets
    their chat filed under a real customer, and the agent sees that customer's tickets while
    talking to them. (B) Only after the chat has ended: safer, but a ticket for an existing
-   customer cannot be made until the chat is over. **Recommended: A,** because CHT-11 needs it.
-   The security reviewer refused the same thing in the old design, so expect a challenge. What
-   would change it: one wrong link found in a customer's export.
+   customer cannot be made until the chat is over. **Architect's recommendation: A,** because CHT-11 needs it.
+   **Security reviewer's view: A is safe only with the standing warning of R13** ("Not
+   verified: don't share account details" while the chat is open and the email is unverified),
+   because the remaining risk is what the agent says, not what the system shows. What would
+   change mine: one wrong link found in a customer's export.
 9. **How long is a browser remembered, so agents see "2 earlier chats from this browser"?**
    The identifier is made at a browser's first chat, never on a page view, and ends a fixed
    time later; coming back does not extend it. (A) 90 days from the first chat: an agent sees
@@ -464,10 +497,19 @@ not run: every rule above. Not verified: the legal reading of PRV-05 (conflict 2
 10. **Who may link a chat to a customer and edit a visitor's details?** (A) Any agent who can
     see the chat. (B) Admins and owners only: safer, slower, and agents could not make tickets
     for existing customers. **Recommended: A.** The PRD's permissions table needs a new line.
-11. **Erasing a customer also erases unlinked chats that typed their email address.** (A) Yes:
-    the address is theirs. (B) No: only chats linked to them; the others go within 90 days
-    anyway. **Recommended: A** (unchanged from the earlier design).
-12. **What does the "Restricted" access mode mean for chat?** The PRD does not say. (A) Chat
-    stays open to anyone; only "Closed" needs a verified identity. (B) Restricted also needs a
-    verified identity or an allowed email domain. **Recommended: A,** the smaller change; CHT-02a
-    cannot finish its access-mode test until this is answered.
+11. **Erasing a customer also erases unlinked chats that typed their email address, or had
+    their copy sent to it.** (A) Yes: the address is theirs. A chat linked to someone else
+    that only sent its copy to the address loses that address and nothing more. (B) No: only
+    chats linked to them; the others go within 90 days anyway. **Architect's recommendation:
+    A. Security reviewer's view: A, with the copy address included** (it is, R26).
+12. **What does the "Restricted" access mode mean for chat?** TEN-05's story says the mode
+    applies "on any channel"; its scenarios cover email, the portal and the web form, not chat.
+    (A) Chat stays open to anyone; only "Closed" needs a verified identity. The admin screen
+    must then say that chat is not covered by Restricted. (B) Restricted also applies to chat:
+    a visitor needs a verified identity, or a typed email whose domain is on the allow list.
+    The check reads only the typed address and the lists; it never asks whether the address is
+    a customer (R7), so it tells a stranger nothing. A visitor who does not pass sees the
+    offline form. **Architect's recommendation: A,** the smaller change. **Security reviewer's
+    view: leans B,** because it matches the PRD's "any channel" and the web form already holds
+    back typed addresses under Restricted. CHT-02a cannot finish its access-mode test until
+    this is answered.

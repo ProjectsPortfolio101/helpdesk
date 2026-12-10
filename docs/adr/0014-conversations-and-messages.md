@@ -187,7 +187,7 @@ conversation (cascade).
 | --- | --- |
 | `comment_id` | Primary key `(tenant_id, comment_id)`; foreign key to `comment` `ON DELETE CASCADE`. |
 | `ticket_id`, `conversation_id` | `conversation_id` is `ON DELETE SET NULL (conversation_id)`: the note outlives the conversation (PRV-06). |
-| `customer_id uuid` | The conversation's linked customer, copied at conversion and kept in step by `linkConversation` (ADR 0016 section 5). It is how erasure and export find a note whose conversation is gone. |
+| `customer_id uuid` | The conversation's linked customer, copied at conversion and kept in step by `linkConversation` (ADR 0016 section 5). It is how erasure and export find a note whose conversation is gone; erasure also finds a note by its ticket's requester (ADR 0016 R23). |
 | `through_seq integer NOT NULL` | The last `seq` copied. |
 | `entries jsonb NOT NULL` | An array of `{ seq, sender, author_id, sent_at, body, attachment_ids }`, **public messages only**. |
 
