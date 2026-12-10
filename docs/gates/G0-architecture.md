@@ -258,6 +258,9 @@ gate). Consequences:
   migration.
 - Plan: research, product decisions with Mohsin, PRD PRs, screen design, ADR revision, reviews,
   then G0 is signed whole. Roles proposed: a product researcher and a product designer agent.
+- Update (Mohsin, 10 Dec 2026, decision 3a): one shared inbox for conversations and tickets, with a filter by
+  type, replaces the separate chat tab and inbox; conversations stay a separate object. All decisions:
+  `docs/planning/chat-redesign-decisions.md`.
 
 ### ARCH-02b: real-time design
 
