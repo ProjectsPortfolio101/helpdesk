@@ -156,7 +156,7 @@ Every error is `application/problem+json`:
   the operations: making something public takes two edits in two files, and the second is under
   security review. Each entry names its protection: `rate_limit`, `rate_limit_and_spam_check`,
   `invite_token`, `visitor_token`, `widget_key_and_rate_limit`, `provider_signature` or
-  `returns_no_data`. The list has 27 entries.
+  `returns_no_data`. The list has 26 entries.
 - The spec lint fails any operation that can be called without a session and is not on the list
   (an operation needs a session only when every alternative in its `security` asks for one), and
   any entry with no known protection. The generator fails a list entry with no operation.
@@ -571,7 +571,7 @@ listed keys and throws on an unlisted action (ADR 0007).
     message. Cost: one more call every 15 minutes while the widget is open. If you agree, CHT-03's
     definition changes from "Signed JWT, 24 hours" to "visitor token, 24 hours, rotated on
     resume; the JWT made from it lasts 15 minutes". ARCH-02b (#114) must use the same answer.
-17. **New public list entries.** Six were added, each inside the sentence you approved. Confirm:
+17. **New public list entries.** Five were added, each inside the sentence you approved. Confirm:
     (a) `POST /widget/sessions` with `widget_key_and_rate_limit` (question 5); (b) the widget's
     upload and download under `/chat/sessions/{id}` as "widget chat", because CHT-06 cannot pass
     without them; (c) `POST /web_form/submissions` with the bot check; (d)
