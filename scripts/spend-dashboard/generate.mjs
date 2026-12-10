@@ -8,7 +8,7 @@
 //        node scripts/spend-dashboard/generate.mjs --check    exit 1 when the file differs (as data)
 //        node scripts/spend-dashboard/generate.mjs --watch    keep the file current (compose service)
 //        add --file <path> to read or write another file (the drift test uses a tampered copy)
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -1327,7 +1327,11 @@ export function sameJson(a, b) {
   }
 }
 
-/** Writes `text` to `file` unless it already holds the same data. Returns true when it wrote. */
+/**
+ * Writes `text` to `file` unless it already holds the same data. Returns true when it wrote. The write
+ * goes to a temp file in the same folder and is renamed over the target, so Grafana (polling the folder)
+ * never reads half a file. The temp name does not end in `.json`, so Grafana ignores it.
+ */
 function writeIfChanged(file, text) {
   let have = '';
   try {
@@ -1336,7 +1340,14 @@ function writeIfChanged(file, text) {
     /* first run: no file yet */
   }
   if (sameJson(have, text)) return false;
-  writeFileSync(file, text);
+  const temp = `${file}.tmp-${process.pid}`;
+  try {
+    writeFileSync(temp, text);
+    renameSync(temp, file);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
   return true;
 }
 
