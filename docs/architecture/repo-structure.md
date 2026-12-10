@@ -115,7 +115,7 @@ helpdesk/
 │   ├── services/                           NEW. Use cases and repositories shared by api and worker
 │   │   └── src/<aggregate>/                <verb>-<noun>.ts use cases, <aggregate>.repository.ts, tests beside
 │   ├── db/                                 Drizzle schema, migrations, RLS, seeds (all security-reviewed)
-│   │   ├── migrations/                     NNNN_<slug>.sql + NNNN_<slug>.down.sql, hand-written SQL incl. RLS (ADR 0002); never edited after merge; from 0015 written from templates/migration.md
+│   │   ├── migrations/                     NNNN_<slug>.sql + NNNN_<slug>.down.sql, hand-written SQL incl. RLS (ADR 0002); never edited after merge
 │   │   ├── seeds/
 │   │   │   ├── demo/                       Synthetic demo tenant for pnpm db:seed:demo (TEN-04)
 │   │   │   └── test/                       Test seeds (test-engineer lane)
@@ -219,7 +219,7 @@ Each role below sets the rules for its own part of the tree. The architect revie
 - **Why `packages/services`.** Worker jobs need the same use cases as the API. Automations update tickets, inbound email creates them, and erasure redacts them. Apps cannot import each other, so the shared layer needs its own package (decision D1).
 - **Errors.** Domain and use cases throw typed `AppError`s, with codes defined in `api-spec/src/problems`. The `errors` plugin is the only place that turns them into RFC 9457 responses, and it logs unknown errors once with the request, tenant and user IDs.
 - **Logging.** Fastify's built-in pino logger with OpenTelemetry trace IDs. Redaction paths are set in `observability/logger.ts`, and message bodies, emails and tokens are never logged.
-- **Migrations** are numbered SQL files in `packages/db/migrations`, written expand-then-contract and never edited after merge. From `0015` each one is copied from `docs/architecture/templates/migration.md` (ADR 0002, "Migrations under forced RLS") and checked by `pnpm --filter @helpdesk/db lint:migrations`. **Seeds** are split into `demo/` (TEN-04) and `test/`.
+- **Migrations** are numbered SQL files in `packages/db/migrations`, written expand-then-contract and never edited after merge. **Seeds** are split into `demo/` (TEN-04) and `test/`.
 - **Jobs:** one file per job in `apps/worker/src/jobs/<area>/`. Each job parses its payload with the queue's schema, runs one use case, and is idempotent by job ID.
 
 ### Realtime-dev: chat, presence and sockets
@@ -422,7 +422,6 @@ These are proposals only, and none of them is in the draft PR. Mohsin edits CLAU
 | INFRA-02b (#141) | Interfaces name `apps/api/src/server.ts`, `app.ts`, `config/env.ts`, `routes/health/` and `routes/uploads/`, plus `apps/<app>/Dockerfile`. A new checkable rule verifies the `#src/*` import on Next.js 16.5. |
 | ARCH-01a (#11) | Schema files are `packages/db/src/schema/<area>.ts`. Adds `rls.integration.test.ts` as the RLS fitness check and `withTenant` in `packages/db/src/tenant.ts`. |
 | ARCH-01b (#113) | Outbox and `ticket_event` helpers in `packages/services/src/{events,outbox}/`. Event payload schemas in `packages/api-spec/src/events/`. |
-| ARCH-01c (#162) | Adds `docs/architecture/templates/migration.md`, the migration lint `packages/db/src/migration-lint.ts` (`lint:migrations`, in `pnpm verify`) and its fixtures in `packages/db/src/__fixtures__/migrations/`. |
 | ARCH-02a (#12) | `api-spec` layout: `src/schemas`, `src/rules`, `src/events`, `src/problems`, `src/client`, `src/generate`, with `openapi.json` at the package root. Picks the Fastify Zod type provider in its ADR. |
 | ARCH-02b (#114) | `packages/realtime` exports `protocol`, `client` and `server`. The gateway sits in `apps/api/src/realtime/gateways/`, and chat use cases in `packages/services/src/chat/`. |
 | ARCH-02c (#112) | Auth boundary is `apps/api/src/auth/` only. Capabilities are pure in `packages/domain/src/permissions/`. |
