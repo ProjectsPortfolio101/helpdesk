@@ -98,9 +98,9 @@ cheap. Revisit on the signals under "Revisit when".
 | Who serves it | `ticket.assignee_id` (there is no agent column on `chat_session`) | the same |
 | Which group it waits for | `ticket.group_id` | `startChat`, transfer, and ordinary ticket updates while `queued` |
 | Who is being asked | a `chat_offer` row with `outcome IS NULL`; at most one per chat | the same use cases |
-| When it first entered the queue, and last | `queued_at` (never changes), `requeued_at` (new) | |
-| When it was first answered | `assigned_at`, set by the first accept only | |
-| Why it ended | `end_reason` (new) | |
+| When it first entered the queue, and last | `queued_at` (never changes), `requeued_at` (new) | the same |
+| When it was first answered | `assigned_at`, set by the first accept only | the same |
+| Why it ended | `end_reason` (new) | the same |
 
 - **New table `chat_offer`** (follow-up, CHT-04a): `tenant_id`, `id`, `chat_session_id`,
   `agent_id`, `offered_at`, `expires_at`, `outcome` (`accepted`, `declined`, `timed_out`,
