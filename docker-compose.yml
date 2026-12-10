@@ -152,13 +152,18 @@ services:
   # so a phase or budget edit shows up in Grafana with no command and can never fail `pnpm verify`.
   # Least privilege: no network, read-only root file system, no capabilities, inputs mounted read-only; the
   # only writable mount is the dashboards folder. BUILD-PLAN.md is a single-file mount (the repo root holds
-  # .env, so it is not mounted whole): after an edit that replaces that file, run
-  # `docker compose restart spend-dashboard`. Planned weeks change rarely.
+  # .env, so it is not mounted whole). An edit that replaces that file leaves the container on the old copy
+  # with no warning (the health check reads the same stale copy and stays healthy), so after editing the
+  # planned weeks run `docker compose restart spend-dashboard`. Planned weeks change rarely.
   spend-dashboard:
     image: node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
     working_dir: /repo
     command: ['node', 'scripts/spend-dashboard/generate.mjs', '--watch']
-    user: node
+    # Runs as the invoking user, not as a fixed uid: on Linux a bind mount keeps the host owner, so a fixed
+    # uid 1000 gets "permission denied" in the dashboards folder unless the host user happens to be 1000.
+    # Set HOST_UID and HOST_GID (`id -u`, `id -g`) in .env on Linux; the default 1000 suits Docker Desktop on
+    # macOS, where the file share ignores the uid. Never root.
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
     network_mode: none # reads files and writes one file; it never needs the network
     read_only: true
     cap_drop: [ALL]
@@ -170,7 +175,8 @@ services:
       - ./BUILD-PLAN.md:/repo/BUILD-PLAN.md:ro
       - ./infra/grafana/dashboards:/repo/infra/grafana/dashboards
     healthcheck:
-      # Re-renders and compares with the file on disk: unhealthy if the file is missing or stale.
+      # Re-renders and compares with the file on disk: unhealthy if the file is missing or differs from the
+      # container's own inputs. It cannot see a stale single-file mount of BUILD-PLAN.md (see above).
       test: ['CMD', 'node', 'scripts/spend-dashboard/generate.mjs', '--check']
       interval: 30s
       timeout: 10s
