@@ -211,7 +211,7 @@ It runs in the `chat-routing` queue (`apps/worker/src/jobs/chat-routing/`):
 
 | Woken by | How |
 | --- | --- |
-| `chat.started` (a new chat), `chat.ended` (a slot is free), `user.presence_changed` (someone became available or stopped being) | the relay hands the outbox event to the queue (ADR 0006 section 4); the job runs the pass for that workspace |
+| `chat.started` (a new chat), `chat.ended` and `chat.requeued` (a slot is free), `user.presence_changed` (someone became available or stopped being) | the relay hands the outbox event to the queue (ADR 0006 section 4); the job runs the pass for that workspace |
 | `chat.offered` | the job adds one delayed job, `expire-offer`, due at `expires_at` (`jobId = offer:<offer_id>`): **the alarm**. It calls the time-out step, which checks the row |
 | The tick of ADR 0011, every 10 seconds, after its presence rules | the pass for every workspace that has a queued chat |
 
@@ -441,15 +441,15 @@ orchestrator.
 | Two accepts at once (two agents after a re-offer, and one offer accepted twice): one 200, one 409 `taken`; one assignee, one `chat.agent_joined` | CHT-04a | failure 1 |
 | 20 chats start at once for 2 agents of capacity 3: at no commit does an agent hold more than 3 active chats plus open offers; no deadlock (`40P01`) | CHT-04a | the slot lock is missing or misplaced |
 | Time-out: at 30 seconds the offer is `timed_out` and the next is made; with the alarm job switched off, within 10 more seconds | CHT-04a | a deadline depends on one job |
-| Decline: the next agent's offer exists within 1 second; the decliner is not offered this chat again; a `declined` row exists | CHT-04a | |
+| Decline: the next agent's offer exists within 1 second; the decliner is not offered this chat again; a `declined` row exists | CHT-04a | the next offer waits for a tick, a decliner is asked again, or a decline is not counted |
 | **Plain connect:** an agent with an open offer connects a new socket with recovery off: the card appears. With the `chat:offer` emit switched off in the test: the card still appears after connect | CHT-04a | failure 6 |
 | On accept, every tab of the agent is in the staff chat room within 2 seconds; with the join job switched off, within 60 (fake clock) | CHT-04a | room membership depends on one event |
 | An offered agent with scope `assigned_to_me`: `GET /chat/offers` returns IDs and times only; `GET /tickets/{id}` is 404 before accept and 200 after | CHT-04a | failure 4 |
 | The ticket update operation refuses an assignee change while the chat is live; a source scan finds writes to `chat_offer`, `chat_session.state` and `end_reason` only in `packages/services/src/chat/` | CHT-04a | a chat moves without routing |
 | Valkey stopped: no offer is made, an open offer can still be accepted, nothing is re-queued | CHT-04a | routing trusts missing presence |
-| 5 minutes queued: `chat.ended` with `no_agent`. A visitor leaves while offered: the offer is `withdrawn`, the reason `visitor_left_unanswered`. The CHECK constraints refuse a mismatched `state` and `end_reason`. Queue position counts only the same group | CHT-04b | |
+| 5 minutes queued: `chat.ended` with `no_agent`. A visitor leaves while offered: the offer is `withdrawn`, the reason `visitor_left_unanswered`. The CHECK constraints refuse a mismatched `state` and `end_reason`. Queue position counts only the same group | CHT-04b | an end has no reason, or `state` and `reason` disagree |
 | **Lock order:** ADR 0010's 8-sender test with accept, decline, transfer, end, re-queue and the routing pass running on the same chat: no `40P01`. A source scan: every function in `services/src/chat/` that writes `chat_session` or `chat_offer` calls `lockTicket` first | CHT-07 | failure 5 |
-| Transfer: nobody available is 422 and no row changed; a target of another workspace is 404; the note has `public = false` and no `chat_seq` and never reaches `/visitor`; the visitor gets `chat:requeued` with `transfer`; the sender's sockets leave the room | CHT-07 | |
+| Transfer: nobody available is 422 and no row changed; a target of another workspace is 404; the note has `public = false` and no `chat_seq` and never reaches `/visitor`; the visitor gets `chat:requeued` with `transfer`; the sender's sockets leave the room | CHT-07 | a refused transfer changed something, or the note or the target crosses a boundary |
 | Notices are not messages: after a join, a transfer and a re-queue, `last_seq` is unchanged and no public comment was added | CHT-07 | a notice takes a number |
 | Agent gone: at 90 seconds nothing; at 2 minutes `chat.requeued` with `agent_gone`, the visitor gets `chat:requeued`, the chat is first in its queue. The same result with recovery on and off | CHT-10 | the grace is wrong or coupled to recovery |
 
