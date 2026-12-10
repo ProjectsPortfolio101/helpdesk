@@ -540,6 +540,34 @@ changed" events.
 their own staff.
 
 
+#### Compared with Zendesk, HubSpot and Salesforce (10 Dec 2026, at Mohsin's request)
+
+Researched from each vendor's own documentation (Salesforce pages blocked the fetch tool, so its
+column rests on search excerpts of official pages and is lower confidence). Group A, 49 numbered
+questions plus B8:
+
+- **Aligned:** ADR 0011 Q6 (widget told yes or no only, as HubSpot); ADR 0013 Q3 (one person per
+  chat, as Zendesk), Q12, Q13 (`user merged` event, as Zendesk).
+- **Partly aligned, ours stricter:** ADR 0009 Q3 (token swap grace; vendors expect a fresh token from
+  the site); ADR 0010 Q2 (notes hidden everywhere; no vendor publishes numbering), Q8; ADR 0011 Q1
+  (auto-away on by default; Zendesk ships it off, configurable 5 to 1440 min; HubSpot has none), Q2
+  (no offers on disconnect; opt-in at Zendesk); ADR 0012 Q2 (always accept; Zendesk and Salesforce
+  offer auto-accept, HubSpot assigns), Q4, Q5, Q13 (assignee locked while live; Zendesk and HubSpot
+  allow reassigning); ADR 0013 Q1 (a typed email never links; Zendesk links it automatically, staff
+  confirmed Apr 2025), Q4 (merge correctable; Zendesk's "can't be undone"), Q10.
+- **Partly aligned, ours looser or different:** ADR 0012 Q3 (any agent who can see the chat may
+  transfer it; Zendesk allows only the serving agent; our transfer goes first in the queue, Zendesk
+  Chat sends it last), Q9, Q14.
+- **Differ:** ADR 0010 Q4 (no per-message webhook; Zendesk `messaging_ticket.message_added` and
+  HubSpot `conversation.newMessage` fire per message, HubSpot's including internal notes); ADR 0012
+  Q8 (`chat ended` carries a reason; no vendor publishes one, so ours goes further).
+- **Not comparable (internal engineering the vendors do not publish):** the other 28.
+
+Anonymous visitors: Zendesk creates a messaging user at once and a Support user with the ticket;
+HubSpot creates no contact until an email is given or an agent adds one (its chats are not tickets
+by default); Salesforce creates a messaging end user per visitor, contact link empty. Full tables
+and sources: `.plan/research/compare-*.md` (orchestrator's local copy).
+
 #### Group A: accept together (50)
 
 Accepting means taking the ADR's recommended answer. "Condition" marks something from my reviews
