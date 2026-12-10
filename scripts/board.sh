@@ -6,13 +6,13 @@
 #   scripts/board.sh <issue-number> --dates <start YYYY-MM-DD> <target YYYY-MM-DD>
 #       Sets the "Start date" and "Target date" issue fields (org level) that the Roadmap uses.
 # Needs gh with the `project` scope (gh auth refresh -s project) and jq.
-# Set BOARD_NUMBER if the board is not project number 1 in the organisation.
+# The board is project number 2 in the organisation (project 1 is closed). Set BOARD_NUMBER to override.
 set -euo pipefail
 usage='usage: scripts/board.sh <issue> "<Status>" | scripts/board.sh <issue> --dates <start> <target>'
 issue=${1:?$usage}
 mode=${2:?$usage}
 OWNER=${BOARD_OWNER:-ProjectsPortfolio101}
-NUM=${BOARD_NUMBER:-1}
+NUM=${BOARD_NUMBER:-2}
 fail() { echo "BOARD: $1" >&2; exit 1; }
 isdate() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail "'$1' is not YYYY-MM-DD"; }
 
