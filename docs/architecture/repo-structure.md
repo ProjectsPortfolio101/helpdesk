@@ -1,6 +1,7 @@
 # Repo Structure Blueprint: Helpdesk (pre-build gate)
 
 - Status: **Approved** by Mohsin on 9 December 2026 (all five decisions as recommended). Scaffolding happens in INFRA-03, not in this PR.
+- **Changed by ARCH-05 (#212, 10 December 2026), awaiting Mohsin's approval:** chat is a shared inbox of conversations and tickets, not a "chats" area. Every change is listed under "Changes since approval" at the end.
 - Date: 9 December 2026 · Author: architect, with every agent role
 - Living copy: [Claude Doc](https://claude.ai/artifact/UVADnrxyA3TDpFCPYtvDj4)
 
@@ -70,7 +71,7 @@ helpdesk/
 │   │   └── src/
 │   │       ├── app/                        Routes only (the article's pages): thin page.tsx and layout.tsx files
 │   │       │   ├── (auth)/                 sign-in, reset, 2FA
-│   │       │   ├── (agent)/agent/          Inbox, tickets/[number], chats, views (client components fed by Socket.IO)
+│   │       │   ├── (agent)/agent/          inbox (the shared inbox: chats and tickets in one list, WS-09), conversations/[id], tickets/[number], views (client components fed by Socket.IO)
 │   │       │   ├── (admin)/admin/          Settings: groups, fields, rules, SLA, KB, webhooks, privacy
 │   │       │   ├── (portal)/portal/        Customer requests, profile, security, linked accounts
 │   │       │   └── (help)/hc/[locale]/     Help centre (SSR, canonical + hreflang) and the web form
@@ -90,7 +91,7 @@ helpdesk/
 │       └── src/
 │           ├── loader/                     loader.ts: the host-page snippet that creates the iframe (no framework)
 │           ├── frame/                      main.tsx: the iframe app entry and root component
-│           ├── features/                   launcher/, prechat/, conversation/, attachments/, offline-form/
+│           ├── features/                   launcher/, prechat/ (optional form, off by default), conversation/, attachments/, rating/, transcript/, offline-form/
 │           ├── components/                 Widget-only Preact primitives (never @helpdesk/ui React components)
 │           ├── hooks/
 │           ├── api/                        fetch calls typed from @helpdesk/api-spec (types only)
@@ -122,7 +123,7 @@ helpdesk/
 │   │   │   ├── demo/                       Synthetic demo tenant for pnpm db:seed:demo (TEN-04)
 │   │   │   └── test/                       Test seeds (test-engineer lane)
 │   │   └── src/
-│   │       ├── schema/                     <area>.ts typed mirror of the SQL, columns only: tenancy, identity, tickets, chat, rules, sla, kb, integrations, email, privacy, audit, ai, outbox
+│   │       ├── schema/                     <area>.ts typed mirror of the SQL, columns only: tenancy, identity, tickets, conversations, rules, sla, kb, integrations, email, privacy, audit, ai, outbox
 │   │       ├── client.ts                   Pool and Drizzle instance as the app role (never BYPASSRLS)
 │   │       ├── tenant.ts                   withTenant(): transaction-local app.tenant_id
 │   │       └── rls.integration.test.ts     Fitness test: every tenant table has RLS enabled, forced and a policy
@@ -130,7 +131,7 @@ helpdesk/
 │   │   └── src/
 │   │       ├── protocol/                   Browser-safe: event names, payload types (no room names: clients never build one, ADR 0009)
 │   │       ├── client/                     Browser-safe, framework-free: seq gap detection, replay, ack timeouts
-│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence (presence/: Valkey leases and the tick's decisions, ADR 0011), recovery checks. Message sequencing and chat routing are SQL in services/src/chat (ADR 0010, ADR 0012)
+│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence (presence/: Valkey leases and the tick's decisions, ADR 0011), recovery checks. Message sequencing and chat routing are SQL in services/src/chat (ADR 0014, ADR 0015)
 │   ├── email/                              Provider adapter: sendEmail, parseInbound, verifyWebhook
 │   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/
 │   ├── ai/                                 LLM gateway; the only package that imports a model SDK
@@ -226,9 +227,9 @@ Each role below sets the rules for its own part of the tree. The architect revie
 
 ### Realtime-dev: chat, presence and sockets
 
-- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers and presence (ADR 0011). The per-chat sequence number is given by SQL inside the chat use case, so it lives in `packages/services/src/chat/` (ADR 0010): `server` may not import `services`. Chat routing lives there too, for the same reason: the queue and the offers are rows, and there is no Lua script (ADR 0012).
+- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers and presence (ADR 0011). The two per-conversation numbers are given by SQL inside the chat use case, so they live in `packages/services/src/chat/` (ADR 0014): `server` may not import `services`. Chat routing lives there too, for the same reason: the queue and the offers are rows, and there is no Lua script (ADR 0015).
 - `apps/api/src/realtime/` only attaches Socket.IO to Fastify and wires gateways to `@helpdesk/realtime/server` and to chat use cases in `packages/services/src/chat`. It never imports `routes/`, and routes never import it. Both meet only through services and the outbox, which keeps the gateway replaceable.
-- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane. It holds the routing pass, the offer alarm and the 10-second `chat-tick` (ADR 0011, ADR 0012); the decisions themselves are use cases in `packages/services/src/chat/`.
+- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane. It holds the routing pass, the offer alarm and the 10-second `chat-tick` (ADR 0011, ADR 0015); the decisions themselves are use cases in `packages/services/src/chat/`.
 - The jobs that turn outbox events into socket events, and that disconnect the sockets of a revoked session, live in `apps/worker/src/jobs/realtime/` (ADR 0010). Proposed for the realtime lane; until Mohsin adds the lane line they belong to backend-dev like the rest of `apps/worker`.
 
 ### AI-engineer: prompts, gateway and evals
@@ -338,17 +339,17 @@ Every epic has a home in each layer it touches and a Playwright folder. Vitest t
 | TEN Tenancy | `routes/tenant`, `plugins/tenant-context` | `svc/tenancy`, `db` (schema tenancy, RLS), `db/seeds/demo` | web: `onboarding`, `admin-settings` | `specs/ten` | backend-dev, frontend-dev |
 | IAM Identity and access | `auth/`, `routes/users`, `routes/identities`, `routes/sessions` | `domain/permissions`, `svc/identity`, `db` (identity) | web: `auth`, `account-security`, `admin-agents`; widget: signed-in shopper (IAM-08) | `specs/iam` | backend-dev, frontend-dev, realtime-dev (IAM-08) |
 | TKT Tickets and event log | `routes/tickets`, `routes/comments`, `routes/uploads`, `routes/search` | `domain/ticket`, `svc/tickets`, `svc/events`, `svc/outbox`, `db` (tickets) | web: `tickets`, `search`, `attachments` | `specs/tkt` | backend-dev, frontend-dev |
-| WS Agent workspace | `routes/views`, `realtime/` (collision, presence) | `realtime/server` (presence), `svc/tickets` | web: `inbox`, `ticket-detail`, `composer`, `notifications`, `presence` | `specs/ws` | frontend-dev, realtime-dev (WS-04 to WS-06) |
+| WS Agent workspace | `routes/views`, `routes/inbox` (open chats in scope, WS-09), `realtime/` (collision, presence, inbox rooms) | `realtime/server` (presence, inbox rooms), `svc/tickets`, `svc/chat` (the inbox read), `domain/permissions` (`conversationInScope`) | web: `inbox` (the shared inbox: conversations and tickets, WS-09), `ticket-detail`, `composer`, `notifications`, `presence` | `specs/ws` | frontend-dev, realtime-dev (WS-04 to WS-06, WS-09) |
 | EML Email | `routes/inbound`, `jobs/email` | `email`, `svc/email` (threading, loops), `db` (email domains, suspended) | web: `admin-email`, `suspended-emails` | `specs/eml` (Mailpit) | backend-dev |
 | WEB Web form and portal | `routes/tickets` (portal scope), `routes/users` | `svc/portal` | web: `web-form`, `portal-requests`, `portal-profile`; route groups `(portal)` and `(help)` | `specs/web` | frontend-dev, backend-dev |
-| CHT Live chat | `routes/chat`, `realtime/gateways`, `jobs/chat-routing` | `realtime` (protocol, client, server), `svc/chat`, `db` (chat) | widget: all `features/`; web: `chat` | `specs/cht` (two contexts) | realtime-dev, frontend-dev |
+| CHT Live chat (CHT-01 to CHT-13) | `routes/conversations` (staff), `routes/widget` (visitor), `realtime/gateways`, `jobs/chat-routing`, `jobs/email` (the emailed copy, CHT-13) | `realtime` (protocol, client, server), `svc/chat` (messages, routing, ending, turning a chat into a ticket CHT-11, rating CHT-12, the copy request CHT-13), `svc/storage` (`releaseAttachments`), `db` (conversations) | widget: all `features/`; web: `conversation` (thread, customer panel, offer bar), shown inside `inbox`; there is no separate chats area | `specs/cht` (two contexts) | realtime-dev, frontend-dev, backend-dev (routes, contract) |
 | ADM Admin model | `routes/groups`, `routes/organizations`, `routes/ticket-fields`, `routes/schedule` | `domain/admin`, `svc/admin`, `db` (admin) | web: `admin-groups`, `admin-fields`, `admin-forms`, `admin-hours` | `specs/adm` | backend-dev, frontend-dev |
 | RUL Rule engine | `routes/views`, `routes/macros`, `routes/triggers`, `routes/automations`, `jobs/rules`, `jobs/automations` | `rules`, `api-spec/schemas` (`rule-*.schema`), `svc/rules` | web: `rule-builder`, `macros`, `views` | `specs/rul` | backend-dev, frontend-dev |
 | SLA SLAs | `routes/sla`, `jobs/sla`, `schedulers/sla-tick` | `domain/sla` (business-hours maths), `svc/sla` | web: `sla` badges and admin | `specs/sla` (fake clock) | backend-dev, frontend-dev |
 | KB Knowledge base | `routes/help-center` | `domain/kb`, `svc/kb`, `db` (kb, full-text search) | web: `kb-editor`, `help-centre`; route group `(help)` | `specs/kb` | backend-dev, frontend-dev |
 | AI Agent assist | `routes/ai`, `jobs/ai` | `ai` (gateway, prompts, redaction), `svc/ai`, `evals/` | web: `ai-assist` | `specs/ai` plus `evals/cases` | ai-engineer, frontend-dev |
 | INT Integrations | `routes/webhooks`, `jobs/webhooks`, `jobs/notifications` (Slack) | `svc/webhooks`, `email` (adapter, INT-02) | web: `admin-webhooks`, `admin-slack` | `specs/int` | backend-dev, frontend-dev |
-| PRV Privacy | `routes/privacy`, `jobs/privacy`, `jobs/retention` | `svc/privacy`, `db` (erasure role) | web: `admin-privacy`; widget: no-cookie notice (PRV-05) | `specs/prv` | backend-dev, security-reviewer |
+| PRV Privacy | `routes/privacy`, `routes/conversations` (delete one, PRV-06), `jobs/privacy`, `jobs/retention` (tickets PRV-03, conversations PRV-06) | `svc/privacy` (`purgeConversation`, conversation erasure and export), `db` (erasure role) | web: `admin-privacy`; widget: no-cookie notice (PRV-05) | `specs/prv` | backend-dev, security-reviewer |
 | RPT Reporting | `routes/reports` | `svc/reports` (SQL views, PRD 19 metrics) | web: `reports` | `specs/rpt` | backend-dev, frontend-dev |
 | ARCH and INFRA | `app.ts`, `server.ts`, `plugins/`, Dockerfiles | `db`, `api-spec`, `typescript-config`, `eslint-config` | `styles/`, `packages/ui` scaffolding | `tests/infra` | architect, devops-engineer |
 | NFRs (A11Y, PERF, SEC) | all | `testing` | all screens | `specs/a11y`, `tests/perf` (k6) | test-engineer, devops-engineer, security-reviewer |
@@ -429,6 +430,7 @@ These are proposals only, and none of them is in the draft PR. Mohsin edits CLAU
 | ARCH-02a (#12) | `api-spec` layout: `src/schemas`, `src/rules` (the spec lint), `src/events`, `src/problems`, `src/client`, `src/generate`, plus `src/fastify` and `src/public-operations` added by ADR 0008, with `openapi.json` at the package root. ADR 0008 picks `fastify-type-provider-zod`. |
 | ARCH-02b (#114) | `packages/realtime` exports `protocol`, `client` and `server`. The gateway sits in `apps/api/src/realtime/gateways/`, and chat use cases in `packages/services/src/chat/`. |
 | ARCH-02c (#112) | Auth boundary is `apps/api/src/auth/` only. Capabilities are pure in `packages/domain/src/permissions/`. |
+| ARCH-05 (#212) | Conversations replace "a chat is a ticket": `packages/db/src/schema/conversations.ts`, `packages/api-spec/src/schemas/conversations.schema.ts`, `apps/api/src/routes/{conversations,widget,inbox}/`. Chat use cases stay in `packages/services/src/chat/`. ADR 0014 to 0016. |
 | New: INFRA-03 | Scaffold `packages/services` and `packages/testing`, the `e2e` and `evals` workspaces, `check-boundaries` and `check-tokens`, and the ESLint boundary blocks. Owner devops-engineer; lanes architect and test-engineer. Runs after this plan is approved and before the first P1 story. |
 
 ## Decisions for Mohsin
@@ -448,3 +450,30 @@ The next steps are:
 1. Mohsin merges the draft PR, which holds this plan and the templates.
 2. The orchestrator applies the story changes and adds INFRA-03.
 3. The architect hands over the whole replacement files for CLAUDE.md, the agent files and CODEOWNERS for Mohsin to paste.
+
+## Changes since approval (ARCH-05, #212, 10 December 2026)
+
+Mohsin approved this map on 9 December 2026. The chat redesign (conversations are their own
+object; one shared inbox; decisions 3a and 3b) changes the lines below and nothing else. No
+folder is added at the top level, no lane moves, and the dependency table is unchanged.
+
+| # | Where | Was | Now | Why |
+| --- | --- | --- | --- | --- |
+| 1 | Tree, `apps/web/src/app/(agent)/agent/` | Inbox, tickets/[number], chats, views | inbox (shared: chats and tickets in one list), conversations/[id], tickets/[number], views | WS-09: one shared inbox, no "chats" area, no home page |
+| 2 | Tree, `apps/widget/src/features/` | launcher, prechat, conversation, attachments, offline-form | adds `rating/` and `transcript/`; `prechat/` is optional | CHT-12, CHT-13, CHT-02a |
+| 3 | Tree, `packages/db/src/schema/` | area `chat` | area `conversations` | ADR 0014 section 17: `schema/chat.ts` is replaced by a later migration's `schema/conversations.ts` |
+| 4 | Tree and realtime-dev paragraph | ADR 0010 and ADR 0012 named for sequencing and routing | ADR 0014 and ADR 0015 | the superseding ADRs |
+| 5 | Epic map, WS | `routes/views`; web `inbox` | adds `routes/inbox`, inbox rooms, `svc/chat` (the inbox read), `conversationInScope`; realtime-dev also on WS-09 | WS-09 |
+| 6 | Epic map, CHT | `routes/chat`; web `chat`; `db` (chat) | `routes/conversations`, `routes/widget`, `jobs/email`; web `conversation` inside `inbox`; `db` (conversations); names CHT-11 to CHT-13; backend-dev added for routes and contract | ADR 0014 section 16; CHT-11 to CHT-13 |
+| 7 | Epic map, PRV | `jobs/retention` | also conversations (PRV-06), `routes/conversations` for delete-one, `purgeConversation` in `svc/privacy` | PRV-06, ADR 0016 section 7 |
+| 8 | Story changes table | | a row for ARCH-05 | this story |
+| 9 | `templates/fixture.md`, `templates/playwright-spec.md` | `ChatPanelPage`; a chat started through the pre-chat form | `ConversationPage`; the chat starts with a first message, no form | CHT-02a, WS-09 |
+
+Not changed, on purpose: `packages/services/src/chat/` keeps its name, because CLAUDE.md's lane
+table, rule 5 and CODEOWNERS name that path; `e2e/fixtures/chat.fixture.ts` keeps its name.
+
+**One difference left open.** The design specification for WS-09 proposes the routes `/inbox`,
+`/conversations/<id>` and `/tickets/<id>`; this map keeps them under the approved
+`(agent)/agent/` group (`/agent/inbox`, and so on). Frontend-dev and Mohsin settle the URL
+prefix with the design review; nothing in the ADRs depends on it.
+
