@@ -134,7 +134,8 @@ Fable design review (commit 748df8a).
 ### ARCH-02a: API contract (ADR 0008, PR #166)
 
 **Accepted (Mohsin, 10 Dec 2026, group A):** questions 1, 2, 3, 5 to 10, 12 to 20, 23, 25, 26, and the
-first two operations of 18. Still open (group B): 24, 27. Question 22 answered 10 Dec 2026: **A,** Postmark inbound with a 256-bit or
+first two operations of 18. Still open (group B): 27. Question 24 answered 10 Dec 2026: **A,** search results grouped by type on screen
+(TKT-08); the contract serves both. Question 22 answered 10 Dec 2026: **A,** Postmark inbound with a 256-bit or
 longer random Basic password from a secrets manager compared in constant time, Postmark's IP allowlist
 in production from day one, a replay check on the message ID, and reply threading that does not trust
 From alone (EML-01); SES signatures come with the planned move to SES. Question 11 answered 10 Dec 2026: **A,** a customer-safe `/requests`
