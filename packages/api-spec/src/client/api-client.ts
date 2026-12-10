@@ -535,7 +535,9 @@ export type CreateUploadRequest = {
 export type CreateUserRequest = {
   name: string;
   email: string;
+  /** A BCP 47 language tag, for example en-GB */
   locale?: string;
+  /** An IANA time zone name, for example Europe/London, or UTC */
   timezone?: string;
   organization_id?: string;
   tags?: Array<string>;
@@ -1284,7 +1286,8 @@ export type TriggerResponse = {
 };
 
 export type UpdateAgentSettingsRequest = {
-  role?: 'end_user' | 'agent' | 'admin' | 'owner';
+  /** Owner and end_user are never set here (security review S1) */
+  role?: 'agent' | 'admin';
   ticket_scope?: 'all' | 'my_groups' | 'assigned_to_me';
   chat_capacity?: number;
 };

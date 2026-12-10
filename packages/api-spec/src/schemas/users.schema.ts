@@ -22,6 +22,38 @@ export const TicketScope = z.enum(['all', 'my_groups', 'assigned_to_me']);
 /** An agent's chat availability (WS-05). */
 export const Presence = z.enum(['online', 'away', 'offline']);
 
+/**
+ * A person's display name: 1 to 200 characters, no control characters (NUL, newlines, ESC, DEL).
+ * The pattern shows in OpenAPI; it keeps log lines and email headers free of injected text
+ * (security review N1).
+ */
+export const PersonName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[^\p{Cc}]+$/u, { error: 'Must not contain control characters' });
+
+const IANA_ZONES: ReadonlySet<string> = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
+
+/**
+ * An IANA time zone such as `Europe/London` or `UTC`. JSON Schema cannot list the zones, so the
+ * check is a runtime refinement against the Node ICU list and the OpenAPI document carries only
+ * the type, the length and this description (security review N1).
+ */
+export const Timezone = z
+  .string()
+  .max(64)
+  .refine((zone) => IANA_ZONES.has(zone), { error: 'Must be an IANA time zone' })
+  .describe('An IANA time zone name, for example Europe/London, or UTC');
+
+/** A BCP 47 language tag such as `en`, `en-GB` or `pt-BR` (security review N1). */
+export const Locale = z
+  .string()
+  .max(35)
+  .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, { error: 'Must be a BCP 47 language tag' })
+  .describe('A BCP 47 language tag, for example en-GB');
+
 /** A user in a path. */
 export const userParams = z.object({ id: Uuid });
 
@@ -55,10 +87,10 @@ export const User = named(
 export const CreateUserRequest = named(
   'CreateUserRequest',
   z.strictObject({
-    name: z.string().trim().min(1).max(200),
+    name: PersonName,
     email: z.email().max(254),
-    locale: z.string().max(35).optional(),
-    timezone: z.string().max(64).optional(),
+    locale: Locale.optional(),
+    timezone: Timezone.optional(),
     organization_id: Uuid.optional(),
     tags: z.array(Tag).max(50).optional(),
   }),
@@ -77,9 +109,9 @@ export const UpdateCurrentUserRequest = named(
   'UpdateCurrentUserRequest',
   z
     .strictObject({
-      name: z.string().trim().min(1).max(200).optional(),
-      locale: z.string().max(35).nullable().optional(),
-      timezone: z.string().max(64).nullable().optional(),
+      name: PersonName.optional(),
+      locale: Locale.nullable().optional(),
+      timezone: Timezone.nullable().optional(),
     })
     .refine(atLeastOneField, AT_LEAST_ONE),
   'Changes the name, locale and timezone of the signed-in user.',
@@ -94,9 +126,9 @@ export const UpdateUserRequest = named(
   'UpdateUserRequest',
   z
     .strictObject({
-      name: z.string().trim().min(1).max(200).optional(),
-      locale: z.string().max(35).nullable().optional(),
-      timezone: z.string().max(64).nullable().optional(),
+      name: PersonName.optional(),
+      locale: Locale.nullable().optional(),
+      timezone: Timezone.nullable().optional(),
       organization_id: Uuid.nullable().optional(),
       tags: z.array(Tag).max(50).optional(),
     })
@@ -109,7 +141,10 @@ export const UpdateAgentSettingsRequest = named(
   'UpdateAgentSettingsRequest',
   z
     .strictObject({
-      role: UserRole.optional(),
+      role: z
+        .enum(['agent', 'admin'])
+        .optional()
+        .describe('Owner and end_user are never set here (security review S1)'),
       ticket_scope: TicketScope.optional(),
       chat_capacity: z.number().int().min(0).max(100).optional(),
     })
@@ -236,8 +271,10 @@ export const updateAgentSettings = defineOperation({
   tag: 'Users',
   summary: 'Change the role, ticket scope and chat capacity of a user',
   description:
-    "A demotion ends the user's sessions (IAM-07). The owner's role cannot be changed here " +
-    '(403).',
+    "A demotion ends the user's sessions (IAM-07). The role is agent or admin: owner is set only " +
+    'by ownership transfer (no story yet) and end_user never. The use case checks that the ' +
+    'target is already staff and that no one changes their own role or scope (IAM-06, IAM-07; ' +
+    "ADR 0008 section 15 rule 18). The owner's role cannot be changed here (403).",
   access: { kind: 'session', capability: 'user.manage_agents' },
   params: userParams,
   headers: unsafeHeaders,
