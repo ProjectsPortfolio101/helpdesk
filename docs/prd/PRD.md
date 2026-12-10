@@ -5613,15 +5613,24 @@ Scenario Outline: Agents cannot manage webhooks
 @INT-01a @unit @security
 Scenario: Signature can be verified by the receiver
   Given a delivery signed with the webhook's secret at time t
-  When the documented verification recipe recomputes HMAC-SHA256 of "t.body"
-  Then the signature matches, and the recipe rejects a timestamp older than 5 minutes
+  When a Standard Webhooks verifier recomputes HMAC-SHA256 of "id.t.body" with the secret
+  Then the signature matches, and the verifier rejects a timestamp older than 5 minutes
+
+@INT-01a @api @security
+Scenario: Rotate the signing secret without missing deliveries
+  Given Marco's webhook has signing secret S1
+  When he rotates the secret
+  Then a new secret S2 is shown once only
+  And for the next 24 hours every delivery is signed with both S1 and S2
+  And after 24 hours only S2 is used
 
 @INT-01b @worker
 Scenario: Signed delivery
   Given Marco's webhook is subscribed to ticket.created
   When a ticket is created
   Then a JSON POST with id, type, created_at, tenant_id and data is sent
-  And it carries X-Helpdesk-Event-Id and X-Helpdesk-Signature "t=<unix>,v1=<hex HMAC-SHA256 of t.body>"
+  And it carries the Standard Webhooks headers webhook-id, webhook-timestamp and webhook-signature "v1,<base64 HMAC-SHA256 of id.timestamp.body>"
+  And a helpdesk-attempt header with the attempt number, 1 for the first try
 
 @INT-01b @worker
 Scenario Outline: Retries
@@ -5640,6 +5649,12 @@ Scenario: Auto-disable
   When the 50th delivery fails
   Then the webhook is disabled and every admin is emailed
 
+@INT-01b @worker
+Scenario: An address that is gone for good disables the webhook at once
+  Given Marco's webhook endpoint returns 410 Gone
+  When a delivery is attempted
+  Then it is not retried, the webhook is disabled and every admin is emailed
+
 @INT-01b @api
 Scenario: Delivery log
   Given deliveries from the last 20 days
@@ -5650,7 +5665,7 @@ Scenario: Delivery log
 Scenario: Redelivery keeps the event ID
   Given an event whose delivery failed
   When Marco redelivers it
-  Then the payload carries the same X-Helpdesk-Event-Id so the receiver can de-duplicate
+  Then the payload carries the same webhook-id so the receiver can de-duplicate
 
 @INT-01b @worker @security
 Scenario: Events never cross workspaces
@@ -5659,16 +5674,17 @@ Scenario: Events never cross workspaces
   Then nothing is delivered to workspace B's webhook
 
 @INT-01b @worker @security
-Scenario Outline: Conversation events carry no message text
+Scenario Outline: Conversation events carry useful facts but no message text
   Given Marco's webhook is subscribed to <event>
   When <what happens>
-  Then a signed delivery is sent with the conversation's ID, its times, the agent, the end reason if it has ended, and any linked ticket IDs
-  And it contains no message text and no visitor email
+  Then a signed delivery is sent with the conversation's ID, its times, the agent and group, the linked customer's ID if it is linked, the end reason if it has ended, the rating choice if it is rated, and any linked ticket IDs
+  And it contains no message text, no rating comment and no visitor name or email
   Examples:
     | event                       | what happens                              |
     | conversation.started        | Tom starts a chat                         |
     | conversation.ended          | Tom's chat ends                           |
     | conversation.ticket_created | Aisha turns Tom's chat into ticket 42     |
+    | conversation.rated          | Tom rates his chat "Great"                |
 ```
 
 **Definitions and values:**
@@ -5681,8 +5697,13 @@ Scenario Outline: Conversation events carry no message text
 | Auto-disable | after 50 consecutive failed deliveries |
 | Delivery log | 14 days; first 2 KB of each response |
 | Replay window | 5 minutes (documented for receivers) |
+| Format | The Standard Webhooks specification (standardwebhooks.com): headers webhook-id, webhook-timestamp, webhook-signature; secrets shown with the `whsec_` prefix, so receivers can use its ready-made verifiers (Mohsin, 10 Dec 2026) |
+| Secret rotation | Old and new secrets both sign for 24 hours |
+| Attempt header | helpdesk-attempt: 1 for the first try, counting up on each retry and redelivery |
+| Gone | A 410 Gone response disables the webhook at once, with no retries |
+| Order and duplicates | Deliveries can arrive out of order or more than once; the receiver guide says to de-duplicate by webhook-id and order by the event's created_at |
 
-**Rules:** the address check runs on save and again at delivery time (DNS rebinding); conversation messages are not sent by webhook in MVP; conversation events need security review because they say who chatted and when (Mohsin, 10 Dec 2026).
+**Rules:** the address check runs on save and again at delivery time (DNS rebinding); conversation messages are not sent by webhook in MVP; sending message text is a possible later option, off by default, together with API keys in V1; conversation events need security review because they say who chatted and when (Mohsin, 10 Dec 2026).
 
 #### INT-02 Swap email providers without rewriting the app
 
@@ -6425,7 +6446,7 @@ Published to the outbox, delivered to webhooks, Slack, notifications and the rea
 
 `ticket.created`, `ticket.updated` (with `changes`), `ticket.comment_added` (public flag), `ticket.status_changed`, `ticket.assigned`, `ticket.solved`, `ticket.reopened`, `sla.warning`, `sla.breached`, `conversation.started`, `conversation.agent_joined`, `conversation.message_created`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated`, `user.created`, `user.updated`, `user.erased`, `organization.created`, `organization.updated`, `kb.article_published`, `webhook.disabled`.
 
-Webhooks receive all except `conversation.agent_joined`, `conversation.message_created` and `conversation.rated`: the three conversation events sent are `conversation.started`, `conversation.ended` and `conversation.ticket_created`, without message text (INT-01). Message events are too chatty (V1 option).
+Webhooks receive all except `conversation.agent_joined` and `conversation.message_created`: the four conversation events sent are `conversation.started`, `conversation.ended`, `conversation.ticket_created` and `conversation.rated`, without message text, rating comments or visitor names and emails (INT-01). Deliveries follow the Standard Webhooks format. Message events are too chatty (V1 option).
 
 ## 16. Real-time chat architecture
 
