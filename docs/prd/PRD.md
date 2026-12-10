@@ -5863,7 +5863,7 @@ Postgres 17 is the single source of truth. The model mirrors Zendesk's API objec
 
 &#91;embedded content: Entity groups and how they relate · 5 areas\]
 
-Rules read and change tickets; every change is a `ticket_event`; events go to the outbox, which feeds webhooks, Slack, notifications and the audit trail.
+Rules read and change tickets; every change is a `ticket_event`; events go to the outbox, which feeds webhooks, Slack and notifications. Audit entries are written in the same transaction as the action they record, not through the outbox, so an action that cannot be audited does not happen (ADR 0007, G0).
 
 ### Conventions
 
@@ -5900,7 +5900,7 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 | kb\_feedback | article\_id, locale, helpful, comment, user\_id or visitor hash |  |
 | outbox\_event | id, tenant\_id, type, payload jsonb, created\_at, published\_at | Drained by a worker. |
 | webhook / webhook\_delivery | id, tenant\_id, url, events\[\], secret\_enc, active, failure\_count / id, webhook\_id, event\_id, attempt, status\_code, latency\_ms, response\_snippet, next\_attempt\_at |  |
-| audit\_event | id, tenant\_id, actor\_id, ip\_hash, action, target\_type, target\_id, before jsonb, after jsonb, created\_at | Append-only, 400-day retention. |
+| audit\_event | id, tenant\_id, area (sign\_in, team, rules, settings, data), action, actor\_type (user, system, anonymous), actor\_id, target\_type, target\_id, before jsonb, after jsonb, details jsonb (no personal data), ip, user\_agent, created\_at | Append-only, 400-day retention. `ip` and `user_agent` are cleared after 30 days; no hash of the IP is kept (G0, Mohsin, 10 Dec 2026). Written in the same transaction as the action (ADR 0007). |
 | ai\_call\_log | id, tenant\_id, ticket\_id, feature, model, template\_version, tokens\_in, tokens\_out, latency\_ms, prompt\_redacted, output\_redacted | 30-day retention. |
 | suspended\_email | id, tenant\_id, from, subject, reason, raw\_storage\_key, created\_at | 14-day retention. |
 | slack\_connection, email\_domain, allow\_block\_rule, intent | supporting configuration tables |  |
@@ -6206,7 +6206,7 @@ Every story in sections 5 to 13 was checked against Appendix A for a success pat
 - [ ] Seeded intent list for AI triage: use the generic 10 or tailor to ecommerce and SaaS demo tenants.
 - [ ] Whether agents may edit KB by default (current: yes, admins can revoke).
 - [ ] Bot check on the web form. Recommendation: Cloudflare Turnstile, as Cloudflare is already a sub-processor; confirm its cookie use at G4.
-- [ ] Owner transfer and workspace delete (in the permissions matrix, no story yet). Recommendation: V1, with a manual operations runbook until then.
+- [x] Owner transfer and workspace delete (in the permissions matrix, no story yet). Decided at G0 (Mohsin, 10 Dec 2026): self-service in V1; until then support follows written runbooks. Owner transfer verifies both people's identity, writes an audit row and notifies both. Workspace deletion covers export, deletion and backup expiry, and must exist before the first paying tenant (gate G4).
 - [ ] Dead-letter queue page (OPS-03). Recommendation: a platform-operator page behind Cloudflare Access, never in tenant admin; tenant admins see only their own rule errors and webhook failures (OBS-04).
 - [x] Ticket delete and spam clean-up for agents. Decided at G0 (Mohsin, 10 Dec 2026): ticket delete is in the MVP as a soft delete with a 30-day recoverable "Deleted tickets" view, as in Zendesk (TKT-09, P1). Bulk "mark as spam" stays in V1.
 - [ ] Should customers see when a reply started as an AI draft? AI-06's story is written for Tom, but its scenarios only label AI output for agents. Recommendation: no customer label in the MVP (a human always edits and sends), and say so in the privacy notice template; revisit with the V1 customer-facing bot.
