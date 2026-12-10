@@ -1,6 +1,5 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "agent": "orchestrator",
   "env": {
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
   },
@@ -31,14 +30,9 @@
       "Bash(gh project view*)",
       "Bash(gh project field-list*)",
       "Bash(gh project item-list*)",
-      "Bash(scripts/board.sh*)"
-    ],
-    "ask": [
-      "Bash(scripts/merge-gate.sh*)",
-      "Bash(gh pr ready*)",
-      "WebFetch",
+      "Bash(scripts/board.sh*)",
       "WebSearch",
-      "Bash(gh issue close*)"
+      "WebFetch"
     ],
     "deny": [
       "Read(./.env)",
@@ -71,6 +65,10 @@
       "Bash(gh project close*)",
       "Bash(gh project field-delete*)",
       "Bash(gh project item-delete*)"
+    ],
+    "ask": [
+      "Bash(gh pr ready*)",
+      "Bash(gh issue close*)"
     ]
   },
   "hooks": {
@@ -103,5 +101,6 @@
         ]
       }
     ]
-  }
+  },
+  "agent": "orchestrator"
 }

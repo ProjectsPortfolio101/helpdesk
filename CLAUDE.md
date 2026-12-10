@@ -45,8 +45,10 @@ Versions and reasons: `docs/adr/0001-tech-stack.md`. TypeScript 7 strict everywh
 | `packages/typescript-config`, `packages/eslint-config` | Shared tooling config (Oxlint type-aware + slim ESLint 10 for custom rules, Prettier) | devops-engineer |
 | `infra/`, `docker-compose*.yml`, `.github/workflows/` | Docker, CI, Cloudflare Tunnel, observability | devops-engineer |
 | `docs/adr/`, `docs/architecture/` | Decisions and diagrams | architect |
+| `docs/design/**` | Screen specs, mockups, design-system proposals, glossary and design decisions log (DESIGN.md and theme.css change only after Mohsin approves a proposal) | product-designer |
+| Competitor and market research (`docs/planning/research/`, committed on `plan/<phase>` by the orchestrator; public) | Dated, sourced findings for product decisions | product-researcher |
 | GitHub Issues, milestones, the "Helpdesk build" board | The backlog: one issue per story | orchestrator |
-| `docs/backlog/README.md`, `docs/phase.json`, `docs/gates/<gate>.md` | Planning (on `plan/<phase>`) | orchestrator |
+| `docs/backlog/README.md`, `docs/phase.json`, `docs/gates/<gate>.md`, `docs/planning/**` | Planning (on `plan/<phase>`) | orchestrator |
 | `docs/stories/<ID>.md` | Story file (copy of the issue body), committed on the story branch | test-engineer |
 | `docs/guides/`, `docs/ops/`, `CHANGELOG.md` | Guides and release notes | docs-writer |
 | `docs/prd/`, `docs/research/` | Approved PRD and research. The repo copy is the only master: changed only by a PR Mohsin approves (the orchestrator proposes them on `prd/<topic>` branches); no copy is kept in Claude Docs | Mohsin |
@@ -105,7 +107,7 @@ Vitest tests sit next to the code (`.test.ts`, `.integration.test.ts`); Playwrig
   `automation:<id>`, `macro:<id>`, `ai`, `api`, `system`). Side effects go through the outbox, never inline.
 - Domain logic lives in `packages/domain` and `packages/rules` as pure functions with unit tests.
 - UI strings go through `packages/i18n`; no hard-coded English in components.
-- UI follows `docs/design/DESIGN.md` (tokens in `docs/design/theme.css`): use its colour, spacing, radius, type and component tokens and never invent new values. If a screen needs something DESIGN.md does not cover, stop and ask the orchestrator.
+- UI follows `docs/design/DESIGN.md` (tokens in `docs/design/theme.css`) and, where one exists, the approved screen spec in `docs/design/specs/`: use their colour, spacing, radius, type and component tokens and never invent new values. If a screen needs something neither covers, stop and ask the orchestrator.
 - WCAG 2.2 AA; axe checks in Playwright.
 - Logs are structured JSON with request, tenant and user IDs, and never contain message bodies or personal data.
 
