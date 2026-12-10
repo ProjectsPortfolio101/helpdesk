@@ -8,7 +8,7 @@ Revised again 7 Dec 2026 after an acceptance-criteria audit: every story now cov
 
 ## 1. Summary
 
-We are building a multi-tenant helpdesk and live chat product for global SMBs with 2 to 25 agents. The MVP gives a tenant email, web form and live chat channels feeding one ticket queue, the core Zendesk admin model (groups, organisations, custom fields, views, macros, triggers, automations, one SLA policy), a versioned multilingual knowledge base, and AI assist that drafts and summarises but never sends on its own. It ships in 8 to 12 weeks, built by Claude Code agents, and runs free on a Mac mini with demo data until a signed gate moves it to an EU cloud.
+We are building a multi-tenant helpdesk and live chat product for global SMBs with 2 to 25 agents. The MVP gives a tenant email and web form channels feeding one ticket queue, live chat conversations in the same shared inbox, the core Zendesk admin model (groups, organisations, custom fields, views, macros, triggers, automations, one SLA policy), a versioned multilingual knowledge base, and AI assist that drafts and summarises but never sends on its own. It ships in 8 to 12 weeks, built by Claude Code agents, and runs free on a Mac mini with demo data until a signed gate moves it to an EU cloud.
 
 The feature list and tags are in the signed-off [Stage 2 Feature Map](https://claude.ai/artifact/VBmqDGqP4tzKTTAa25Pj7J). This PRD turns its MVP rows into requirements. Requirement IDs (for example `TKT-03`) are stable so a planning agent can map them to epics and tickets.
 
@@ -20,7 +20,7 @@ The feature list and tags are in the signed-off [Stage 2 Feature Map](https://cl
 
 ### Vision
 
-Zendesk's admin model with the sharp edges removed, live chat that is genuinely real-time, and AI that makes a small team faster without speaking for them. Built privacy-first for UK and EU GDPR from the first commit.
+Zendesk's admin model with the sharp edges removed, live chat that is genuinely real-time and included in every plan rather than sold as a paid extra (Mohsin, 10 Dec 2026; prices are set before G4), and AI that makes a small team faster without speaking for them. Built privacy-first for UK and EU GDPR from the first commit.
 
 ### Goals for the MVP
 
@@ -5600,6 +5600,18 @@ Scenario: Events never cross workspaces
   Given workspace B has a webhook subscribed to ticket.created
   When a ticket is created in workspace A
   Then nothing is delivered to workspace B's webhook
+
+@INT-01b @worker @security
+Scenario Outline: Conversation events carry no message text
+  Given Marco's webhook is subscribed to <event>
+  When <what happens>
+  Then a signed delivery is sent with the conversation's ID, its times, the agent, the end reason if it has ended, and any linked ticket IDs
+  And it contains no message text and no visitor email
+  Examples:
+    | event                       | what happens                              |
+    | conversation.started        | Tom starts a chat                         |
+    | conversation.ended          | Tom's chat ends                           |
+    | conversation.ticket_created | Aisha turns Tom's chat into ticket 42     |
 ```
 
 **Definitions and values:**
@@ -5613,7 +5625,7 @@ Scenario: Events never cross workspaces
 | Delivery log | 14 days; first 2 KB of each response |
 | Replay window | 5 minutes (documented for receivers) |
 
-**Rules:** the address check runs on save and again at delivery time (DNS rebinding); chat.message events are not sent by webhook in MVP.
+**Rules:** the address check runs on save and again at delivery time (DNS rebinding); conversation messages are not sent by webhook in MVP; conversation events need security review because they say who chatted and when (Mohsin, 10 Dec 2026).
 
 #### INT-02 Swap email providers without rewriting the app
 
@@ -6038,14 +6050,14 @@ Scenario: A visitor token works for one workspace only
 
 #### RPT-01 See how support is performing
 
-**As** Priya, the owner, **I want** a dashboard of volumes, response times and SLA results, **so that** I can see whether we're keeping up and where to act. Phase P6 · Size L (split RPT-01a daily aggregates, RPT-01b dashboard UI) · Depends on: TKT-02, SLA-01, CHT-05, KB-05 · Definitions: section 19
+**As** Priya, the owner, **I want** a dashboard of volumes, response times and SLA results, **so that** I can see whether we're keeping up and where to act. Phase P6 · Size L (split RPT-01a daily aggregates, RPT-01b dashboard UI) · Depends on: TKT-02, SLA-01, CHT-05, CHT-07, CHT-11, CHT-12, KB-05 · Definitions: section 19
 
 ```gherkin
 @RPT-01a @worker
 Scenario: Daily figures are aggregated
   Given 30 days of tickets, chats and KB activity
   When the aggregation job runs
-  Then daily tables hold tickets created, tickets solved (solved by automation separately), backlog by status and group, median and p90 first reply and full resolution time, SLA attainment per metric, chats started, median chat wait, KB views, deflections and failed searches, each as section 19 defines it
+  Then daily tables hold tickets created, tickets solved (solved by automation separately), backlog by status and group, median and p90 first reply and full resolution time, SLA attainment per metric, the conversation figures (conversations started, missed, wait time, first reply time, duration, ended after silence, turned into tickets, per agent, chat rating score), KB views, deflections and failed searches, each as section 19 defines it
 
 @RPT-01a @worker
 Scenario: Timezone
@@ -6070,6 +6082,14 @@ Scenario: Filters
   Given tickets in groups Billing and Sales on email and chat
   When Priya filters by group Billing and channel email
   Then every figure reflects only Billing email tickets
+
+@RPT-01b @ui
+Scenario: Conversations and tickets are reported apart
+  Given 10 conversations, 3 of which were turned into tickets, and 5 tickets from email
+  When Priya opens the dashboard
+  Then the conversation figures show 10 conversations and 3 turned into tickets (30%)
+  And the ticket figures show 8 tickets created, 3 from chat and 5 from email
+  And no figure adds conversations and tickets together
 
 @RPT-01b @ui @perf
 Scenario: Speed
@@ -6230,7 +6250,7 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 
 | Resource | Endpoints | Notes |
 | --- | --- | --- |
-| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). |
+| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). A ticket made from a conversation names it (CHT-11). |
 | Deleted tickets | `GET /deleted_tickets`, `POST /deleted_tickets/{id}/restore`, `DELETE /deleted_tickets/{id}` | DELETE removes for good (`ticket.delete_permanently`). |
 | Ticket events | `GET /tickets/{id}/events` | Read-only audit trail. |
 | Comments | `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments` | `public` flag. Staff only: customers read and reply through `/requests`. |
@@ -6247,7 +6267,8 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 | Macros | `GET/POST /macros`, `PATCH/DELETE /macros/{id}`, `GET /tickets/{id}/macros/{macro_id}/apply` | Apply returns the preview, never saves. |
 | Triggers, automations | `GET/POST /triggers`, `PATCH/DELETE /triggers/{id}`, `PUT /triggers/reorder`; same for `/automations`, plus `POST /automations/preview` |  |
 | SLA policy, schedule | `GET/PUT /sla_policy`, `GET/PUT /schedule`, `GET /tickets/{id}/sla` |  |
-| Chat | `POST /chat/sessions` (widget), `GET /chat/sessions/{id}/messages?after_seq=`, `POST /chat/sessions/{id}/messages`, `POST /chat/sessions/{id}/transfer`, `POST /chat/sessions/{id}/end`, `PUT /agents/me/presence` | Realtime via Socket.IO (section 16); REST is the fallback and the source of truth. |
+| Conversations | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | Read-only in the MVP: list and read with the transcript; staff only. Writing from outside (sending, ending, converting) is a possible later story (Mohsin, 10 Dec 2026). Paths are proposed; final names come with the ADR 0010 and 0012 revision. |
+| Chat | `POST /chat/sessions` (widget), `GET /chat/sessions/{id}/messages?after_seq=`, `POST /chat/sessions/{id}/messages`, `POST /chat/sessions/{id}/transfer`, `POST /chat/sessions/{id}/end`, `PUT /agents/me/presence` | Realtime via Socket.IO (section 16); REST is the fallback and the source of truth. Being revised with the chat redesign (section 8). |
 | Help centre | `/help_center/categories`, `/sections`, `/articles`, `/articles/{id}/translations/{locale}`, `/articles/{id}/revisions`, `POST /articles/{id}/revisions/{rev}/restore`, `GET /help_center/search?query=&locale=`, `POST /articles/{id}/feedback` | Public GETs need no auth for public sections. |
 | AI | `POST /tickets/{id}/ai/draft` (SSE stream), `POST /tickets/{id}/ai/summary`, `GET /tickets/{id}/ai/suggestions` |  |
 | Webhooks | `GET/POST /webhooks`, `PATCH/DELETE /webhooks/{id}`, `GET /webhooks/{id}/deliveries`, `POST /webhooks/{id}/deliveries/{d}/redeliver`, `POST /webhooks/{id}/test` |  |
@@ -6258,9 +6279,9 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 
 Published to the outbox, delivered to webhooks, Slack, notifications and the realtime layer. Names are `resource.action`.
 
-`ticket.created`, `ticket.updated` (with `changes`), `ticket.comment_added` (public flag), `ticket.status_changed`, `ticket.assigned`, `ticket.solved`, `ticket.reopened`, `sla.warning`, `sla.breached`, `chat.started`, `chat.agent_joined`, `chat.message_created`, `chat.ended`, `user.created`, `user.updated`, `user.erased`, `organization.created`, `organization.updated`, `kb.article_published`, `webhook.disabled`.
+`ticket.created`, `ticket.updated` (with `changes`), `ticket.comment_added` (public flag), `ticket.status_changed`, `ticket.assigned`, `ticket.solved`, `ticket.reopened`, `sla.warning`, `sla.breached`, `conversation.started`, `conversation.agent_joined`, `conversation.message_created`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated`, `user.created`, `user.updated`, `user.erased`, `organization.created`, `organization.updated`, `kb.article_published`, `webhook.disabled`.
 
-Webhooks receive all except `chat.message_created` (too chatty; V1 option).
+Webhooks receive all except `conversation.agent_joined`, `conversation.message_created` and `conversation.rated`: the three conversation events sent are `conversation.started`, `conversation.ended` and `conversation.ticket_created`, without message text (INT-01). Message events are too chatty (V1 option).
 
 ## 16. Real-time chat architecture
 
@@ -6416,7 +6437,7 @@ Targets assume the Mac mini M4 host with a seeded tenant of 100k tickets, 1M com
 
 ## 19. Analytics and reporting: metric definitions
 
-Every metric is computed from `ticket_event`, `ticket_metrics` and `ticket_sla_timer`, in the tenant timezone, and documented in the UI tooltip with the definition below.
+Ticket metrics are computed from `ticket_event`, `ticket_metrics` and `ticket_sla_timer`, and conversation metrics from the conversation records (section 14, being revised), in the tenant timezone, and documented in the UI tooltip with the definition below.
 
 | Metric | Definition | Business or calendar hours |
 | --- | --- | --- |
@@ -6429,8 +6450,18 @@ Every metric is computed from `ticket_event`, `ticket_metrics` and `ticket_sla_t
 | SLA attainment | Achieved targets / (achieved + breached) per metric, for targets that ended in range | As configured |
 | One-touch resolution | Solved tickets with exactly one public agent reply / all solved | n/a |
 | Reopen rate | Solved tickets with `reopens` above zero / all solved | n/a |
-| Chats started, chat wait time | Chats created; median of `assigned_at - queued_at` for chats that were assigned | Calendar |
-| Missed chats | Chats that converted to offline or ended before assignment / chats started | n/a |
+| Conversations started | Conversations with a start time in range | n/a |
+| Missed conversations | Conversations that ended with reason "missed" (nobody accepted) / conversations started | n/a |
+| Chat wait time | Median and p90 of the time from the visitor's first message to an agent accepting, for accepted conversations | Calendar |
+| Chat first reply time | Median and p90 of the time from accepting to the agent's first message | Calendar |
+| Chat duration | Median of the time from accepting to the end | Calendar |
+| Ended after silence | Conversations that ended with reason "ended after silence" / conversations accepted | n/a |
+| Turned into tickets | Conversations with at least one ticket made from them (CHT-11): count, and share of conversations accepted | n/a |
+| Conversations per agent | Accepted conversations credited to each agent (the agent who had the chat when it ended) | n/a |
+| Chat rating score | Share of Great minus share of Not good among rated conversations (CHT-12), for the workspace and per agent | n/a |
+| Tickets by channel | Tickets created, split by channel (email, web form, chat, chat_offline, API); a ticket made from a conversation has channel chat | n/a |
+
+Conversation and ticket figures are never added together: there is no combined total in the MVP, so a chat that became a ticket is never counted twice (Mohsin, 10 Dec 2026; a combined "contacts" figure is a possible later story).
 | KB article views, helpful rate | Unique sessions per article per day; Yes / (Yes + No) | n/a |
 | Deflections | Web form sessions where a suggested article was opened and no ticket was submitted within 30 minutes | n/a |
 | Failed searches | Help centre searches with zero results, top 20 terms | n/a |
