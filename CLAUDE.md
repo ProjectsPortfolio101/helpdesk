@@ -46,9 +46,9 @@ Versions and reasons: `docs/adr/0001-tech-stack.md`. TypeScript 7 strict everywh
 | `infra/`, `docker-compose*.yml`, `.github/workflows/` | Docker, CI, Cloudflare Tunnel, observability | devops-engineer |
 | `docs/adr/`, `docs/architecture/` | Decisions and diagrams | architect |
 | `docs/design/**` | Screen specs, mockups, design-system proposals, glossary and design decisions log (DESIGN.md and theme.css change only after Mohsin approves a proposal) | product-designer |
-| Competitor and market research (orchestrator's notes in `.plan/research/`, not committed) | Dated, sourced findings for product decisions | product-researcher |
+| Competitor and market research (`docs/planning/research/`, committed on `plan/<phase>` by the orchestrator; public) | Dated, sourced findings for product decisions | product-researcher |
 | GitHub Issues, milestones, the "Helpdesk build" board | The backlog: one issue per story | orchestrator |
-| `docs/backlog/README.md`, `docs/phase.json`, `docs/gates/<gate>.md` | Planning (on `plan/<phase>`) | orchestrator |
+| `docs/backlog/README.md`, `docs/phase.json`, `docs/gates/<gate>.md`, `docs/planning/**` | Planning (on `plan/<phase>`) | orchestrator |
 | `docs/stories/<ID>.md` | Story file (copy of the issue body), committed on the story branch | test-engineer |
 | `docs/guides/`, `docs/ops/`, `CHANGELOG.md` | Guides and release notes | docs-writer |
 | `docs/prd/`, `docs/research/` | Approved PRD and research. The repo copy is the only master: changed only by a PR Mohsin approves (the orchestrator proposes them on `prd/<topic>` branches); no copy is kept in Claude Docs | Mohsin |
