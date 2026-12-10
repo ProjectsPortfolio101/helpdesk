@@ -23,7 +23,9 @@ import {
   columnNames,
   dataPanels,
   exprsOf,
+  columnMappings,
   loadDashboard,
+  mappedText,
   panelByTitle,
   panelsOf,
   rawDashboard,
@@ -41,6 +43,14 @@ const ids = {
 
 const dashboard = () => loadDashboard();
 const hasCostOrTokens = (e) => FILTERED_METRIC.test(e);
+const FABLE_CAP = JSON.parse(
+  readFileSync(join(ROOT, '.claude', 'budget.json'), 'utf8'),
+).fable_cap_usd;
+/** Panels that are project-wide by design: the agent, model and effort variables must not reach them. */
+const PROJECT_WIDE = [T.fable, T.fableOverTime];
+
+/** Threshold steps of a panel's field defaults, read from structure only (never from the description). */
+const stepsOf = (panel) => panel.fieldConfig?.defaults?.thresholds?.steps ?? [];
 
 /** Grafana 13 has no UK date unit id; the UK format is a custom unit (day/month/year, 24-hour). */
 const UK_DATE_UNIT = /^time:DD\/MM\/YYYY( HH:mm)?$/;
@@ -147,14 +157,50 @@ describe(`${ids.headline} (@unit)`, () => {
     assert.match(used, /"value":\s*100/);
   });
 
-  test('@INFRA-05 the Fable panel compares against the cap and the date panel gives a UK date', () => {
-    const d = dashboard();
-    const fable = JSON.stringify(panelByTitle(d, 'Fable spend vs cap'));
-    assert.match(fable, /fable/i, 'Fable panel must select the Fable model');
-    assert.match(fable, /150/, 'Fable panel must carry the cap from .claude/budget.json (150)');
+  test('@INFRA-05 the Fable panel draws the cap as a query target and turns amber at 80% and red at the cap', () => {
+    const fable = panelByTitle(dashboard(), T.fable);
+    const exprs = exprsOf(fable).map((e) => e.trim());
     assert.ok(
-      unitsOf(panelByTitle(d, 'Budget runs out on')).some((u) => UK_DATE_UNIT.test(u)),
+      exprs.some((e) => /claude_code_cost_usage_total\{[^}]*model=~"claude-fable/.test(e)),
+      'a Fable target must read the cost counter for the Fable model',
+    );
+    assert.ok(
+      exprs.includes(`vector(${FABLE_CAP})`),
+      `a target must be exactly vector(${FABLE_CAP}), the cap from .claude/budget.json; have: ${exprs.join(' | ')}`,
+    );
+    const steps = stepsOf(fable);
+    const colourAtStep = (value) => steps.find((st) => st.value === value)?.color;
+    assert.match(
+      String(colourAtStep(FABLE_CAP)),
+      /red/i,
+      `threshold step at ${FABLE_CAP} must be red`,
+    );
+    assert.match(
+      String(colourAtStep(FABLE_CAP * 0.8)),
+      /orange|amber|yellow/i,
+      `threshold step at ${FABLE_CAP * 0.8} must be amber`,
+    );
+  });
+
+  test('@INFRA-05 the date panel gives a UK date', () => {
+    assert.ok(
+      unitsOf(panelByTitle(dashboard(), 'Budget runs out on')).some((u) => UK_DATE_UNIT.test(u)),
       'the date must use the custom UK unit time:DD/MM/YYYY (HH:mm)',
+    );
+  });
+
+  test('@INFRA-05 the forecast shows n/a (not a number) through a nan value mapping', () => {
+    const mappings = panelByTitle(dashboard(), 'Forecast landing spend').fieldConfig?.defaults
+      ?.mappings;
+    assert.equal(
+      mappedText(mappings, Number.NaN),
+      'n/a',
+      'Forecast landing spend needs a special nan mapping to "n/a" in fieldConfig.defaults.mappings',
+    );
+    assert.equal(
+      mappedText(mappings, 1234.5),
+      undefined,
+      'a real number must not be mapped to text',
     );
   });
 });
@@ -178,27 +224,53 @@ describe(`${ids.breakdown} (@unit)`, () => {
     const budget = JSON.parse(readFileSync(join(ROOT, '.claude', 'budget.json'), 'utf8'));
     const phase = JSON.parse(readFileSync(join(ROOT, 'docs', 'phase.json'), 'utf8'));
     const phaseTable = panelByTitle(dashboard(), T.phases);
-    const json = JSON.stringify(phaseTable);
+    // Queries only: the description and title must not be able to satisfy these checks.
+    const exprs = exprsOf(phaseTable);
     for (const [id, cfg] of Object.entries(budget.phases)) {
-      assert.ok(json.includes(id), `phase table does not mention ${id}`);
       assert.ok(
-        new RegExp(`\\b${cfg.budget_usd}\\b`).test(json),
-        `phase table lacks ${id} budget ${cfg.budget_usd}`,
+        exprs.some((e) =>
+          e.includes(`label_replace(vector(${cfg.budget_usd}), "phase", "${id}", "", "")`),
+        ),
+        `phase table queries lack ${id} with budget ${cfg.budget_usd}`,
       );
     }
-    const p0 = phase.started_at.P0;
-    const epoch = Date.parse(p0);
-    assert.ok(
-      [p0, String(epoch), String(epoch / 1000)].some((s) => json.includes(s)),
-      `phase table does not contain P0 start ${p0} (ISO, epoch ms or epoch s)`,
-    );
-    for (const word of ['on track', 'watch', 'over']) {
-      assert.ok(json.includes(word), `verdict word "${word}" missing from phase table`);
+    for (const [id, iso] of Object.entries(phase.started_at)) {
+      if (iso === null) continue;
+      const epoch = Date.parse(iso) / 1000;
+      assert.ok(
+        exprs.some(
+          (e) =>
+            e.includes(`vector(${epoch * 1000}), "phase", "${id}"`) ||
+            e.includes(`vector(${epoch}), "phase", "${id}"`),
+        ),
+        `phase table queries do not carry ${id} start ${iso} (epoch ms or s) as a vector`,
+      );
     }
     assert.ok(
       unitsOf(phaseTable).some((u) => UK_DATE_UNIT.test(u)),
       'phase dates must use the custom UK unit time:DD/MM/YYYY (HH:mm)',
     );
+  });
+
+  test('@INFRA-05 the phase verdict maps used-% to on track below 80, watch from 80 and over from 100', () => {
+    const phaseTable = panelByTitle(dashboard(), T.phases);
+    const mappings = columnMappings(phaseTable, 'Verdict');
+    // Boundary values on both sides of each limit, through the mapping itself.
+    const expected = [
+      [0, 'on track'],
+      [79.9, 'on track'],
+      [80, 'watch'],
+      [99.9, 'watch'],
+      [100, 'over'],
+      [250, 'over'],
+    ];
+    for (const [value, word] of expected) {
+      assert.equal(
+        mappedText(mappings, value),
+        word,
+        `Verdict ${value}% must read "${word}" (fieldConfig overrides mappings or defaults.mappings)`,
+      );
+    }
   });
 
   test('@INFRA-05 the agent table reads cost, tokens, sessions, active time and pull requests', () => {
@@ -222,7 +294,10 @@ describe(`${ids.breakdown} (@unit)`, () => {
     assert.match(exprsOf(panelByTitle(d, T.tokensByModel)).join(' '), /by\s*\([^)]*\bmodel\b/);
     const over = panelByTitle(d, T.fableOverTime);
     assert.equal(over.type, 'timeseries');
-    assert.match(JSON.stringify(over), /150/, 'cap line (150) missing');
+    assert.ok(
+      exprsOf(over).some((e) => e.trim() === `vector(${FABLE_CAP})`),
+      `the cap line must be a target vector(${FABLE_CAP}); a number in the description does not count`,
+    );
   });
 
   for (const [title, labels] of Object.entries(T.matrices)) {
@@ -238,9 +313,9 @@ describe(`${ids.breakdown} (@unit)`, () => {
 
   test('@INFRA-05 the session explorer lists the 20 most expensive sessions', () => {
     const p = panelByTitle(dashboard(), T.sessions);
-    const json = JSON.stringify(p);
-    assert.match(json, /topk\(\s*20|"limit(Field)?":\s*20/, 'no top-20 limit found');
-    assert.match(json, /session_id/);
+    const queries = exprsOf(p).join('\n');
+    assert.match(queries, /topk\(\s*20/, 'no topk(20, ...) query found');
+    assert.match(queries, /session_id/);
   });
 
   test('@INFRA-05 daily spend is stacked by agent and the efficiency panels exist', () => {
@@ -253,6 +328,31 @@ describe(`${ids.breakdown} (@unit)`, () => {
       'daily spend must be stacked',
     );
     for (const title of T.efficiency) panelByTitle(d, title);
+  });
+
+  test('@INFRA-05 dollars per pull request and per commit are project-level, with no per-agent panel left', () => {
+    const d = dashboard();
+    for (const title of T.removedEfficiency) {
+      assert.equal(
+        panelsOf(d).filter((p) => p.title === title).length,
+        0,
+        `"${title}" must be gone: the telemetry has no agent on pull requests or commits`,
+      );
+    }
+    for (const [title, metric] of [
+      [T.perPr, 'claude_code_pull_request_count_total'],
+      [T.perCommit, 'claude_code_commit_count_total'],
+    ]) {
+      const exprs = exprsOf(panelByTitle(d, title));
+      const joined = exprs.join(' ');
+      assert.match(joined, /claude_code_cost_usage_total/, `"${title}" needs total spend`);
+      assert.ok(joined.includes(metric), `"${title}" needs ${metric}`);
+      assert.ok(
+        !/by\s*\([^)]*\bagent_name\b/.test(joined),
+        `"${title}" must not group by agent_name`,
+      );
+      assert.ok(!/label_replace/.test(joined), `"${title}" must not rename agents`);
+    }
   });
 });
 
@@ -284,7 +384,10 @@ describe(`${ids.slice} (@unit)`, () => {
 
   test('@INFRA-05 every query on cost or token counters filters by agent, model and effort', () => {
     const d = dashboard();
-    const queries = allExprs(d).filter(({ expr }) => hasCostOrTokens(expr));
+    // The Fable cap panels are project-wide by design and are checked by their own test below.
+    const queries = allExprs(d).filter(
+      ({ title, expr }) => hasCostOrTokens(expr) && !PROJECT_WIDE.includes(title),
+    );
     assert.ok(queries.length >= 10, `expected many cost/token queries, found ${queries.length}`);
     const filters = [
       ['agent_name', 'agent'],
@@ -305,6 +408,30 @@ describe(`${ids.slice} (@unit)`, () => {
     }
     assert.deepEqual(bad, []);
   });
+});
+
+describe(`${ids.slice} (@unit): project-wide panels`, () => {
+  for (const title of PROJECT_WIDE) {
+    test(`@INFRA-05 "${title}" ignores the agent, model and effort variables`, () => {
+      const exprs = exprsOf(panelByTitle(dashboard(), title));
+      assert.ok(
+        exprs.some((e) => FILTERED_METRIC.test(e)),
+        `"${title}" must read the cost counter`,
+      );
+      for (const e of exprs) {
+        for (const variable of ['agent', 'model', 'effort']) {
+          assert.ok(
+            !new RegExp(`\\$\\{?${variable}\\b`).test(e),
+            `"${title}" must not use $${variable}: ${e.slice(0, 120)}`,
+          );
+        }
+      }
+      assert.ok(
+        exprs.some((e) => /model=~"claude-fable/.test(e)),
+        `"${title}" must still select the Fable model with a fixed matcher`,
+      );
+    });
+  }
 });
 
 describe(`${ids.privacy} (@unit @security)`, () => {
@@ -348,12 +475,18 @@ describe(`${ids.privacy} (@unit @security)`, () => {
 });
 
 describe(`${ids.orchestrator} (@unit)`, () => {
-  test('@INFRA-05 every query grouped by agent_name maps the empty label to "orchestrator"', () => {
+  test('@INFRA-05 every spend query grouped by agent_name maps the empty label to "orchestrator"', () => {
     const grouped = allExprs(dashboard()).filter(({ expr }) =>
       /by\s*\([^)]*\bagent_name\b/.test(expr),
     );
     assert.ok(grouped.length >= 5, `expected several per-agent queries, found ${grouped.length}`);
-    const bad = grouped.filter(
+    // Queries that never touch the cost or token counters (active time, pull requests, commits) are
+    // denominators: the telemetry records them with no agent_name, so renaming that empty label to
+    // "orchestrator" would credit the orchestrator with everyone's work (code review, fix round 1).
+    const spend = grouped.filter(({ expr }) => hasCostOrTokens(expr));
+    const denominators = grouped.filter(({ expr }) => !hasCostOrTokens(expr));
+    assert.ok(spend.length >= 5, `expected several per-agent spend queries, found ${spend.length}`);
+    const bad = spend.filter(
       ({ expr }) =>
         !/label_replace\([\s\S]*"agent_name"\s*,\s*"orchestrator"\s*,\s*"agent_name"\s*,\s*"\^\$"/.test(
           expr,
@@ -363,6 +496,12 @@ describe(`${ids.orchestrator} (@unit)`, () => {
       bad.map((b) => `${b.title}: ${b.expr.slice(0, 100)}`),
       [],
       'wrap with label_replace(<vector>, "agent_name", "orchestrator", "agent_name", "^$")',
+    );
+    const renamed = denominators.filter(({ expr }) => /"orchestrator"/.test(expr));
+    assert.deepEqual(
+      renamed.map((b) => `${b.title}: ${b.expr.slice(0, 100)}`),
+      [],
+      'a denominator-only query (active time, pull requests, commits) must not rename the empty agent_name to "orchestrator"',
     );
   });
 

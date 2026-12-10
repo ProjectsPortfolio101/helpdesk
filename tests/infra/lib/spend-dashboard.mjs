@@ -71,10 +71,17 @@ export const T = {
   efficiency: [
     'Cache-read share by agent',
     'Output tokens per dollar by model',
-    'Dollars per pull request by agent',
-    'Dollars per commit by agent',
+    'Dollars per pull request (all agents)',
+    'Dollars per commit (all agents)',
     'Orchestrator share of spend',
   ],
+  /** Project-level ratios: total spend over total pull requests or commits, never per agent. */
+  perPr: 'Dollars per pull request (all agents)',
+  perCommit: 'Dollars per commit (all agents)',
+  /** Titles the per-agent ratios had before fix round 1; they must no longer exist. */
+  removedEfficiency: ['Dollars per pull request by agent', 'Dollars per commit by agent'],
+  /** The two Fable cap panels. They are project-wide and ignore the agent, model and effort variables. */
+  fable: 'Fable spend vs cap',
   recon: {
     phase: 'Reconciliation: phase total',
     agents: 'Reconciliation: agent breakdown total',
@@ -205,4 +212,43 @@ export function resolveExpr(expr, dashboard, window, vars = {}) {
     throw new Error(`unresolved variable or macro "${m}" in: ${expr}`);
   });
   return out;
+}
+
+/**
+ * Resolves a Grafana value-mapping list for one number. Supports the types the dashboard uses
+ * (`range`, `value`, `special` nan) and throws on any other, so a new type shows up as a clear failure.
+ * Returns the mapped text, or undefined when no mapping matches.
+ */
+export function mappedText(mappings, value) {
+  for (const m of mappings ?? []) {
+    if (m.type === 'range') {
+      if (value >= m.options.from && value <= m.options.to) return m.options.result.text;
+    } else if (m.type === 'value') {
+      const hit = m.options[String(value)];
+      if (hit) return hit.text;
+    } else if (m.type === 'special') {
+      if (m.options.match === 'nan' && Number.isNaN(value)) return m.options.result.text;
+    } else {
+      throw new Error(`unsupported mapping type "${m.type}"`);
+    }
+  }
+  return undefined;
+}
+
+/** The value mappings a table column (matched by display name) uses: its override first, then the defaults. */
+export function columnMappings(panel, column) {
+  const fromOverride = (panel.fieldConfig?.overrides ?? [])
+    .filter((o) => o.matcher?.id === 'byName' && o.matcher.options === column)
+    .flatMap((o) => (o.properties ?? []).filter((x) => x.id === 'mappings').map((x) => x.value));
+  return [...fromOverride.flat(), ...(panel.fieldConfig?.defaults?.mappings ?? [])];
+}
+
+/** The refId of the table target that feeds a renamed column (`Value #X` renamed to `column`). */
+export function refIdOfColumn(panel, column) {
+  for (const tr of panel.transformations ?? []) {
+    for (const [from, to] of Object.entries(tr.options?.renameByName ?? {})) {
+      if (to === column && from.startsWith('Value #')) return from.slice('Value #'.length);
+    }
+  }
+  throw new Error(`no column "${column}" on "${panel.title}"`);
 }
