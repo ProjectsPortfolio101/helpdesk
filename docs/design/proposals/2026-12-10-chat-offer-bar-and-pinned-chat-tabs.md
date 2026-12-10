@@ -55,8 +55,9 @@ ended ("The offer ended", 4 s); visitor left ("The visitor left before the chat 
 more than one ("+1 more offered" badge).
 
 **Role and keyboard.** `role="region"`, name "Chat offer". Not modal; focus never moves to it by
-itself. One assertive announcement on arrival: "New chat offered from {name} in {queue}. 30 seconds
-to accept." The countdown text is not a live region. Alt+Shift+A accepts and Alt+Shift+D declines
+itself. One announcement on arrival: "New chat offered from {name} in {queue}. 30 seconds to
+accept." It is polite, because PRD WS-06 says notifications are; the WS-09 spec's question Q1 asks
+whether the offer alone should be assertive. The countdown text is not a live region. Alt+Shift+A accepts and Alt+Shift+D declines
 from anywhere, including while typing. In Tab order the bar comes straight after the list's status
 row. The 30-second limit is a real-time event (WCAG 2.2.1 exception); it cannot be extended because
 a visitor is waiting.

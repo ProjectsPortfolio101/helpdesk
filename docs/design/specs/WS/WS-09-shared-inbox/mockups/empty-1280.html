@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="mockup.css">
 </head>
 <body>
-<a class="vh" href="#inbox-list">Skip to list</a><a class="vh" href="#c">Skip to reply box</a>
+<a class="vh" href="#inbox-list">Skip to list</a><a class="vh" href="#open">Skip to open chat or ticket</a><a class="vh" href="#c">Skip to reply box</a>
 <div class="app">
 <nav class="rail" aria-label="Main">
 <ul style="display:flex;flex-direction:column;gap:8px;align-items:center">
@@ -46,9 +46,8 @@
 <p class="what">New chats and tickets that match “Unassigned in my group” appear here on their own.</p>
 </div></div>
 </section>
-<div class="conv-col">
-<div class="split one"><section class="card conv-card" aria-label="Open chat or ticket"><div class="empty"><span class="circle"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></span>
-<p class="why">Nothing open</p><p class="what">Choose a chat or ticket from the list to read and reply.</p></div></section></div>
+<div class="conv-col" id="open">
+<div class="split one"><section class="card conv-card" aria-label="Open chat or ticket"><div class="empty"><p class="what">Nothing open</p></div></section></div>
 </div>
 </main>
 </div>

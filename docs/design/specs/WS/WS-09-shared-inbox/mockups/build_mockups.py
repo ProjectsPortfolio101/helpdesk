@@ -348,6 +348,8 @@ def conv_card(state, mobile=False, cust_btn=False):
     if state in ("empty", "loading", "error"):
         if state == "loading":
             inner = '<div class="empty" aria-busy="true"><p class="what">Loading…</p></div>'
+        elif state in ("empty", "error"):
+            inner = '<div class="empty"><p class="what">Nothing open</p></div>'
         else:
             inner = f"""<div class="empty"><span class="circle">{ic("chat")}</span>
 <p class="why">Nothing open</p><p class="what">Choose a chat or ticket from the list to read and reply.</p></div>"""
@@ -469,12 +471,12 @@ def desktop(state, two=False):
     badge = "99+" if state == "busy" else ("2" if state not in ("empty", "loading", "error") else None)
     p = "" if two else panel(state)
     cls = "split one" if (two or not p) else "split"
-    return f"""<a class="vh" href="#inbox-list">Skip to list</a><a class="vh" href="#c">Skip to reply box</a>
+    return f"""<a class="vh" href="#inbox-list">Skip to list</a><a class="vh" href="#open">Skip to open chat or ticket</a><a class="vh" href="#c">Skip to reply box</a>
 <div class="app">
 {rail(badge)}
 <main class="work">
 {list_card("default" if state == "w1000" else state)}
-<div class="conv-col">{ctabs("default" if state in ("offer", "w1000") else state)}
+<div class="conv-col" id="open">{ctabs("default" if state in ("offer", "w1000") else state)}
 <div class="{cls}">{conv_card("default" if state in ("offer", "w1000") else state, cust_btn=two)}{p}</div>
 </div>
 </main>
@@ -503,7 +505,7 @@ def m_list(state):
         tabs_strip = ctabs("busy" if state == "busy" else "default").replace('aria-selected="true"', 'aria-selected="false"')
         tabs_strip = tabs_strip.replace('<button class="ctab" role="tab" aria-selected="false" aria-label="Ticket', '<button class="ctab" style="display:none" aria-label="Ticket')
     if tabs_strip:
-        tabs_strip = tabs_strip.replace('aria-label="Open chats and tickets">', 'aria-label="Your chats"><span class="label muted" style="align-self:center;margin-inline-end:4px">Your chats</span>', 1)
+        tabs_strip = tabs_strip.replace('<div class="ctabs" role="tablist" aria-label="Open chats and tickets">', '<div class="ctabs"><span class="label muted" id="yc" style="align-self:center;margin-inline-end:4px">Your chats</span><div role="tablist" aria-labelledby="yc" style="display:contents">', 1) + "</div>"
     inner = inner.replace('<div class="rows">', tabs_strip + '<div class="rows">', 1)
     badge = "99+" if state == "busy" else ("2" if state not in ("empty", "loading", "error") else None)
     return f"""<a class="vh" href="#inbox-list">Skip to list</a>
