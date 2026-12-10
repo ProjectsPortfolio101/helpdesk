@@ -38,7 +38,7 @@ NOT NULL, so every chat needs a `user` row. Six failures to prevent:
 holds `email`" is a one-way door once real people chat (G4), because rows that once matched by a
 typed address cannot be told apart afterwards; the column names are expensive once three stories
 read them; "a merge rewrites no history" is expensive to reverse; who may merge, when a merge
-may run, the undo and the erasure rules are cheap. Revisit on the signals under "Revisit when".
+may run, how a wrong merge is corrected and the erasure rules are cheap. Revisit on the signals under "Revisit when".
 
 **Words used here.** A *verified identity* is a portal session or the signed identity of IAM-08
 (CHT-02). An *unverified requester* is the `user` row made from a pre-chat form sent without
@@ -86,8 +86,9 @@ and the rule condition "requester is verified"); it is always false on an unveri
 
 ### 1. The columns
 
-Four new columns on `user`, added by an expand migration with CHT-02 (the next free number;
-security review). No table is added, so the `user` policy of ADR 0002 covers them unchanged.
+Four new columns on `user` and one on `ticket`, added by an expand migration with CHT-02 (the
+next free number; security review). No table is added, so the `user` and `ticket` policies of
+ADR 0002 cover them unchanged.
 
 ```sql
 -- "user": what marks a row made from a pre-chat form without a verified identity (ADR 0013).
@@ -121,10 +122,29 @@ CREATE INDEX user_unverified_email_idx ON "user" (tenant_id, unverified_email)
   WHERE unverified_email IS NOT NULL;
 CREATE INDEX user_merged_into_idx ON "user" (tenant_id, merged_into_id)
   WHERE merged_into_id IS NOT NULL;
+
+-- ticket: the unverified requester whose chat opened this ticket (ADR 0013 section 4). Set when
+-- the chat starts and never changed. It is how a merge, and a later correction, find the ticket
+-- after requester_id has moved, and how the ticket update knows the requester may be changed
+-- only by a merge. NULL on every other ticket.
+ALTER TABLE ticket
+  ADD COLUMN unverified_requester_id uuid,
+  -- Carries tenant_id, so a ticket can never name a visitor of another workspace.
+  ADD CONSTRAINT ticket_unverified_requester_fk
+    FOREIGN KEY (tenant_id, unverified_requester_id) REFERENCES "user" (tenant_id, id);
+-- One ticket per unverified requester, as the database's rule; also the merge's lookup.
+CREATE UNIQUE INDEX ticket_unverified_requester_key
+  ON ticket (tenant_id, unverified_requester_id)
+  WHERE unverified_requester_id IS NOT NULL;
 ```
 
 - Every existing row passes: the defaults are `false` and NULL. Adding the columns does not
-  rewrite the table (constant defaults).
+  rewrite either table (constant defaults).
+- **One rule ties the two tables together,** for every ticket that has
+  `unverified_requester_id` (call that row `S`):
+  `ticket.requester_id = coalesce(S.merged_into_id, S.id)`. The requester is the visitor until
+  a merge and the customer `S` points at afterwards. Only the merge of section 4 writes either
+  side, in one transaction.
 - `UNIQUE (tenant_id, email)` is not changed. Postgres treats NULLs as distinct, so any number of
   rows with `email IS NULL` are allowed, and inserting one checks nothing.
 - The workspace setting "Require email" is `tenant_settings.chat_require_email boolean NOT NULL
@@ -153,7 +173,8 @@ The unverified path, in order:
 3. One `INSERT` into `user`: `role = 'end_user'`, `unverified_visitor = true`, `email = NULL`,
    `unverified_email` = the typed address trimmed and lower-cased, or NULL, `name` = the typed
    name, `is_verified = false`, `organization_id = NULL`.
-4. The ticket (`channel = 'chat'`, `requester_id` = the new row), the `chat_session`, the first
+4. The ticket (`channel = 'chat'`, `requester_id` and `unverified_requester_id` = the new row;
+   on the two verified paths `unverified_requester_id` is NULL), the `chat_session`, the first
    message and its `ticket_event` (`end_user`, the new row as actor) and the outbox rows, exactly
    as ADR 0010 section 2 and ADR 0012 say. `user.created` is raised as for any new `user` row.
 
@@ -177,29 +198,32 @@ Rules of the unverified path:
 | Outbound email about a ticket | The address is `requesterMailAddress(user)`: `email`, or else `unverified_email`, or else none. With none, a public reply is stored and not sent, and the agent is told the chat cannot continue by email (CHT-02). The typed address is a destination only. |
 | An inbound reply that matches a ticket's thread (EML-02a "the sender is the requester or a CC") | For an unverified requester the sender matches when it equals `unverified_email`. The comment is then written as that ticket's requester. No other row is matched, created or merged, even if an established customer has the same address. |
 | Rules, SLA and routing | Requester conditions read `email`, `is_verified` and the organisation; never `unverified_email`. So "requester is verified" is false and no organisation or tier applies. |
-| A ticket's requester or CC (ticket create, ticket update, `ticket_cc`) | Naming an unverified requester, or a merged row, is a 422. An unverified requester is the requester of exactly one ticket: its chat's. Changing `requester_id` on that ticket through the ticket update is a 422 (`requester_unverified`): the merge is the only way. |
-| Staff reads (`GET /users`, search TKT-08, the customer page WS-08, the chat panel CHT-09) | The `User` record gains `unverified_visitor`, `unverified_email` and `merged_into_id`. `GET /users` leaves out merged rows unless asked. The UI shows "Unverified". The requester's own history is empty; a customer whose `email` equals the typed address is shown as one link, "possible match", never with their tickets (ADR 0008 section 14: never "as the visitor's own"). The badge stays for the whole chat: a merge is refused until the chat has ended (section 4). |
+| A ticket's requester or CC (ticket create, ticket update, `ticket_cc`) | Naming an unverified requester, or a merged row, is a 422. An unverified requester is the requester of exactly one ticket: its chat's (the unique index of section 1). On a ticket that has `unverified_requester_id`, **before a merge and after one**, the ticket update refuses any change of `requester_id`: 422 `use_merge`, "Use the merge". The merge is the only writer of that ticket's requester (security finding M5). |
+| Staff reads (`GET /users`, search TKT-08, the customer page WS-08, the chat panel CHT-09) | The `User` record gains `unverified_visitor`, `unverified_email` and `merged_into_id`. The staff `Ticket` record gains read-only `unverified_requester_id`, so the requester control opens the merge dialog instead of the picker; the portal's ticket and everything sent to a visitor never carry it. `GET /users` leaves out merged rows unless asked. The UI shows "Unverified". The requester's own history is empty; a customer whose `email` equals the typed address is shown as one link, "possible match", never with their tickets (ADR 0008 section 14: never "as the visitor's own"). The badge stays for the whole chat: a merge is refused until the chat has ended (section 4). |
 | Anything sent to a visitor | Nothing is built from the requester's `user` row. `ChatMessage.author_id` is null when `sender` is `visitor`, so a merge cannot be seen from the widget (it would otherwise change to the customer's ID mid-chat). |
 
 ### 4. The merge
 
-`mergeUnverifiedRequester(context, { userId, intoUserId })` in
+`mergeUnverifiedRequester(context, { userId, intoUserId, fromUserId? })` in
 `packages/services/src/chat/merge-unverified-requester.ts`. Operation: `POST /users/{id}/merge`
-with `{ into_user_id }` and an `Idempotency-Key`. The caller needs `user.create_end_user` (PRD
-section 17: "create or edit end user") and `ticket.update` on the ticket, in scope (IAM-06).
-`S` is the unverified requester, `T` the established customer. In one `withTenant`:
+with `{ into_user_id, from_user_id? }` and an `Idempotency-Key`. The caller needs
+`user.create_end_user` (PRD section 17: "create or edit end user") and `ticket.update` on the
+ticket, in scope (IAM-06). `S` is the unverified requester and `T` the established customer it
+is merged into. `from_user_id` says what the caller believes `S` is merged into now: left out
+for a **first merge**, and the customer `F` for a **correction** of a wrong merge. In one
+`withTenant`:
 
 | Step | Statement | Refusal |
 | --- | --- | --- |
-| 1 | Read `S` and `T` by ID, no lock | Either is missing under RLS: 404 (another workspace's ID and an unknown ID look the same) |
-| 2 | `S` must have `unverified_visitor`, no `merged_into_id`, no `erased_at`. `T` must have `role = 'end_user'`, `unverified_visitor = false`, no `erased_at` | 422 `not_mergeable` |
-| 3 | Find the ticket: `SELECT id FROM ticket WHERE requester_id = S`, no lock. Check the caller's scope on it. Then read the `state` of the ticket's `chat_session`, no lock | Out of scope: 404. The chat is `queued` or `active`: 409 `chat_live`, "End the chat first" |
-| 4 | `lockTicket(tx, ticketId)`, then `S` (`FOR NO KEY UPDATE`), then `T` (`FOR SHARE`); repeat the checks of step 2 and read `chat_session.state` again | `S` merged meanwhile: 409 `already_merged`. The chat is `queued` or `active`: 409 `chat_live` |
+| 1 | Read `S` and `T` by ID, and `F` in a correction, no lock | Any is missing under RLS: 404 (another workspace's ID and an unknown ID look the same) |
+| 2 | `S` must have `unverified_visitor` and no `erased_at`. `T` must have `role = 'end_user'`, `unverified_visitor = false`, no `erased_at`. In a correction `F` must differ from `T` and have no `erased_at`. Then `S.merged_into_id` must be what the caller said: NULL for a first merge, `F` for a correction | 422 `not_mergeable`. `S.merged_into_id` is something else: 409 `already_merged` |
+| 3 | Find the ticket: `SELECT id FROM ticket WHERE unverified_requester_id = S`, no lock. Check the caller's scope on it. Then read the `state` of the ticket's `chat_session`, no lock | Out of scope: 404. The chat is `queued` or `active`: 409 `chat_live`, "End the chat first" |
+| 4 | `lockTicket(tx, ticketId)`, then `S` (`FOR NO KEY UPDATE`), then `T`, and `F` in a correction, `FOR SHARE`, the lower ID first; repeat the checks of step 2 and read `chat_session.state` again | `S` merged or moved meanwhile: 409 `already_merged`. The chat is `queued` or `active`: 409 `chat_live` |
 | 5 | `UPDATE ticket SET requester_id = T`, with whatever else any requester change sets (TKT-01a) | |
-| 6 | `appendTicketEvent`: source `agent`, the agent as actor, `{ field: 'requester_id', from: S, to: T }`; this raises `ticket.updated` (ADR 0006) | |
+| 6 | `appendTicketEvent`: source `agent`, the agent as actor, `{ field: 'requester_id', from, to: T }`, where `from` is `S` on a first merge and `F` in a correction; this raises `ticket.updated` (ADR 0006) | |
 | 7 | `UPDATE "user" SET merged_into_id = T, merged_at = now(), unverified_email = NULL WHERE id = S` | |
-| 8 | `writeAuditEvent`: `user.merged`, area `data`, target `S`, details `{ into_user_id, ticket_id }` (IDs only, ADR 0007) | |
-| 9 | `enqueueOutboxEvent`: `user.merged { user_id: S, into_user_id: T }` | |
+| 8 | `writeAuditEvent`: `user.merged`, area `data`, target `S`, details `{ into_user_id, from_user_id, ticket_id }`; `from_user_id` is null on a first merge (IDs only, ADR 0007) | |
+| 9 | `enqueueOutboxEvent`: `user.merged { user_id: S, into_user_id: T, from_user_id }` | |
 
 - **Never during a live chat (security finding M4).** A merge is refused while the chat is
   `queued` or `active`, as erasure is (section 5). A chat back in the queue after a transfer is
@@ -208,8 +232,10 @@ section 17: "create or edit end user") and `ticket.update` on the ticket, in sco
   (ADR 0012 section 2), and `ended` and `visitor_left` are final (`chat-routing-states.md`), so
   the read at step 4 cannot be overtaken: once a merge is allowed, that chat is never live
   again.
-- **Lock order.** The ticket row first (ADR 0006 section 1), then `S`, then `T`. `S` is always
-  an unverified row and `T` never is, so two merges cannot take them in opposite orders.
+- **Lock order.** The ticket row first (ADR 0006 section 1), then `S`, then the customers. `S`
+  is always an unverified row and a customer never is, so two merges cannot take them in
+  opposite orders. `T` and `F` are share locks, which never wait for each other; the fixed
+  order (lower ID first) is there so nobody has to reason about it.
   `setAgentPresence` (ADR 0011) locks an agent's row and never a ticket; neither `S` nor `T` is
   an agent. The merge reads `chat_session.state` under the ticket lock; it does not lock or
   write `chat_session` or `chat_offer`.
@@ -219,8 +245,21 @@ section 17: "create or edit end user") and `ticket.update` on the ticket, in sco
   dialog (below): saving a typed address as a customer makes it an address we match on
   (failure 3). There is no "promote" operation.
 - **Two unverified requesters** are not merged into each other; both are merged into a customer.
-- **No undo operation in the MVP.** After a wrong merge the requester is an established
-  customer, so the ticket update can move the ticket to the right one (question 6).
+- **A wrong merge is corrected by merging again (security finding M5).** The same operation,
+  with `from_user_id` = the customer the chat is filed under now and `into_user_id` = the right
+  one. Steps 5 and 7 are one transaction, so the ticket and `S.merged_into_id` move together
+  and the rule of section 1 holds at every commit. Each correction writes its own history step
+  and its own audit row, with `from` and `to`. The dialog is the same, and also names the
+  customer the chat leaves: it goes from that customer's portal, email and data export.
+- **The merge is the only writer of this ticket's requester.** The ticket update refuses the
+  change (422 `use_merge`, section 3). If it did not, an agent could move the ticket and leave
+  `merged_into_id` behind, and the wrong customer's export would still hold a stranger's chat.
+- **`from_user_id` is the caller's proof that they know where the chat is filed.** Without it,
+  two agents who merge one visitor into two customers at the same moment would both succeed,
+  the second silently undoing the first. With it the second gets 409 `already_merged`.
+- **There is no way back to "unverified".** The typed address was dropped at the first merge
+  (step 7). When the right person is not yet a customer, the agent creates one first, with an
+  address from the transcript or from the person (question 6).
 
 **The merge dialog: what counts as confirmation.** PRD CHT-02 says an agent merges "after
 confirming who it is" and does not say how. The dialog (in the chat panel once the chat has
@@ -272,6 +311,14 @@ merge while the visitor's socket is down.
 - **A person is a row plus the rows merged into it.** `listPersonRowIds(tx, userId)` in
   `packages/services/src/privacy/` returns the row and every row with `merged_into_id = userId`.
   Export and erasure find a person's comments, uploads and history steps only through it.
+- **The pointer always follows the ticket (security finding M5).** `merged_into_id` names the
+  customer the chat's ticket is filed under, because the merge writes both in one transaction
+  and nothing else writes either (section 4). After a correction from Tom to U,
+  `listPersonRowIds(Tom)` no longer returns `S` and `listPersonRowIds(U)` does: Tom's export
+  holds nothing the visitor wrote, erasing Tom leaves the chat alone, and U's export has it.
+  What Tom himself wrote on that ticket while it was his (a reply by email) is still Tom's.
+- **Until it is corrected, a wrong merge is in the wrong customer's export.** No rule here can
+  tell a wrong merge from a right one; the dialog and the audit row are the controls.
 - **Erasing an unverified requester** is the same job as for anyone, by user ID. It clears
   `name` (to the erased placeholder) and `unverified_email`, sets `erased_at`, turns the bodies
   of its comments into "[erased]", deletes its uploads and runs the two erasure functions of
@@ -288,8 +335,11 @@ merge while the visitor's socket is down.
   unmerged row that only typed the same address. Sending a stranger's chat to the customer
   would be a disclosure; deleting it is not.
 - **Order against a merge.** Erasure's first transaction sets `erased_at` on the row; it lists
-  the person's rows afterwards. A merge holds `T` `FOR SHARE` and refuses an erased `T`. So a
-  merge either commits before the erasure lists the rows, or is refused.
+  the person's rows afterwards. A merge holds `T` `FOR SHARE` and refuses an erased `T`. A
+  correction also holds `F`, the customer the chat leaves, `FOR SHARE` and refuses an erased
+  `F`. So a merge or a correction either commits before the erasure lists the rows, or is
+  refused. A correction refused this way loses nothing it could keep: the chat is erased with
+  `F`.
 - **No orphans.** The purge function that deletes a ticket for good (retention PRV-03, and
   permanent deletion TKT-09) deletes, in the same transaction, every unverified requester,
   merged or not, that no ticket, comment or history step still names.
@@ -299,9 +349,9 @@ merge while the visitor's socket is down.
 - **This ADR adds no room, no socket event and no client event,** so there is nothing new to
   subscribe to. A merge joins, leaves and disconnects nobody. The `ticket.updated` it raises
   reaches staff rooms named by `roomName` with the job's workspace (ADR 0010 section 8).
-- **A merge across workspaces is a 404 that changes nothing.** `S` or `T` of another workspace
-  is not visible under RLS at step 1. Even with a wrong check, `user_merged_into_fk` carries
-  `tenant_id`, so the pointer cannot cross.
+- **A merge across workspaces is a 404 that changes nothing.** `S`, `T` or `F` of another
+  workspace is not visible under RLS at step 1. Even with a wrong check, `user_merged_into_fk`
+  and `ticket_unverified_requester_fk` carry `tenant_id`, so neither pointer can cross.
 - **The same typed address in two workspaces is two unrelated rows.** A typed address links in
   no workspace, so CHT-02 "A matched email links only within this workspace" holds trivially:
   workspace B is never read. Staff lookups by `unverified_email` run under RLS.
@@ -322,11 +372,11 @@ Where each ADR of this story says how a cross-workspace subscription is refused 
 
 | What | Where | Lane |
 | --- | --- | --- |
-| `resolveChatRequester`, `mergeUnverifiedRequester`. **The only code that writes `unverified_visitor`, `unverified_email`, `merged_into_id` or `merged_at`,** apart from erasure | `packages/services/src/chat/` | realtime-dev (security review by path, CLAUDE.md rule 5) |
+| `resolveChatRequester`, `mergeUnverifiedRequester`. **The only code that writes `unverified_visitor`, `unverified_email`, `merged_into_id` or `merged_at`,** apart from erasure. The start-chat use case is the only writer of `ticket.unverified_requester_id`, and `mergeUnverifiedRequester` the only writer of `requester_id` on a ticket that has it | `packages/services/src/chat/` | realtime-dev (security review by path, CLAUDE.md rule 5) |
 | `listPersonRowIds`, the erasure and export steps | `packages/services/src/privacy/` | backend-dev (security review by path) |
 | `findCustomerByEmail` (repository); `requesterMailAddress` (pure) | `packages/services/src/users/`; `packages/domain/src/users/` | backend-dev |
 | The migration and the constraint tests | `packages/db/` | backend-dev (security review) |
-| `POST /users/{id}/merge`, the `User` fields, `StartChatRequest.email` optional, `user.merged` | `packages/api-spec/`, `apps/api/src/routes/` | backend-dev |
+| `POST /users/{id}/merge`, the `User` fields, `Ticket.unverified_requester_id` (staff shape only), `StartChatRequest.email` optional, `user.merged` | `packages/api-spec/`, `apps/api/src/routes/` | backend-dev |
 
 No path is new, so `repo-structure.md` is unchanged.
 
@@ -344,8 +394,9 @@ No path is new, so `repo-structure.md` is unchanged.
 - PRV-02a "types Tom's email to confirm": a requester with no address is confirmed by name; a
   live chat blocks erasure; a customer's erasure takes unmerged rows that typed the address.
 - TEN-05 does not say what Restricted means for a chat (question 11).
-- PRD section 14: `user` gains four columns, `tenant_settings` one.
-- ADR 0008: `StartChatRequest.email` becomes optional; `User` gains three fields;
+- PRD section 14: `user` gains four columns, `ticket` one, `tenant_settings` one.
+- ADR 0008: `StartChatRequest.email` becomes optional; `User` gains three fields; the staff
+  `Ticket` gains read-only `unverified_requester_id`;
   `ChatMessage.author_id` is null for a visitor's message; one new operation; one new event,
   `user.merged`. ADR 0009, 0010, 0011 and 0012 are unchanged: they were written for this.
   ADR 0009 section 2 and ADR 0010 step 3 say a visitor writes as `ticket.requester_id`, so a
@@ -371,8 +422,13 @@ No path is new, so `repo-structure.md` is unchanged.
 - Mail about an unverified chat goes to an address nobody proved. A stranger can make us send
   one chat's follow-up mail to someone else's mailbox; it holds only that chat. The same is
   true of the web form today.
-- A wrong merge shows a stranger's chat ticket to the real customer (portal, email). It shows
-  the stranger nothing new, and changes nothing on the customer's record.
+- A wrong merge shows a stranger's chat ticket to the real customer (portal, email), and puts
+  it in that customer's data export until an agent corrects it. It shows the stranger nothing
+  new, and changes nothing on the customer's record.
+- A correction moves the ticket and the pointer together. It cannot take back mail already
+  sent, and a reply the wrong customer wrote stays on the ticket under their name.
+- On a ticket that a chat visitor opened, the requester can be changed only by a merge, for
+  the life of the ticket.
 - Erasing a customer may erase a chat that an impostor started with the customer's address.
 - **G4:** nothing here blocks the move. No state in a process or in Valkey; plain columns and
   constraints; the lock order is ADR 0006's.
@@ -386,45 +442,47 @@ added to the named story's acceptance criteria by the orchestrator.
 | --- | --- | --- |
 | **Never linked, first test to write.** Tom is a customer in A and in B. A chat starts on A's widget typing Tom's address, and another typing an unknown address. Both: 201; a new row with `unverified_visitor = true`, `email IS NULL`, `unverified_email` as typed; Tom's row in A is byte-equal before and after, and his ticket count is unchanged; nothing of B is read or changed | CHT-02 | failure 1, or a typed address crosses workspaces |
 | **The same response, the same work.** For those two calls and a third with no address: the same status, the same header names, bodies with the same keys and types; the list of SQL statements the application sent (text, not parameters) is identical; none reads `user`; none has `ON CONFLICT`. No stopwatch | CHT-02 | failure 2 |
-| `packages/db`: the constraints refuse an unverified row with `email`, with an organisation, with `is_verified = true`, with role `agent`; `unverified_email` or `merged_into_id` on an established row; `merged_into_id` equal to `id`; `merged_into_id` naming a user of another workspace. Two unverified rows with the same `unverified_email` both insert | CHT-02 | the rule lives in code only; failure 3 |
+| `packages/db`: the constraints refuse an unverified row with `email`, with an organisation, with `is_verified = true`, with role `agent`; `unverified_email` or `merged_into_id` on an established row; `merged_into_id` equal to `id`; `merged_into_id` naming a user of another workspace. Two unverified rows with the same `unverified_email` both insert. A second ticket with the same `unverified_requester_id` is refused, and so is one naming a user of another workspace | CHT-02 | the rule lives in code only; failure 3 |
 | `findCustomerByEmail` with an address that only an unverified requester typed returns nothing; an email from that address then makes a new established customer and a new ticket; a portal sign-up with it does not attach to the unverified row | CHT-02 (the function); EML-02a and WEB-05 (one scenario each) | failure 3 |
 | No address: with "Require email" off, 201 and `unverified_email IS NULL`, and the ticket says it cannot continue by email; with it on, 422 on `email` and no row | CHT-02 | the setting is ignored |
 | Typing `x@acme.com` where `acme.com` is an organisation's domain: the row has no organisation, "requester is verified" is false, no organisation SLA applies | CHT-02 | failure 4 |
 | Access mode: Closed refuses; a block-listed typed address is refused the same way whether or not a customer has it | CHT-02 | the mode check reads the customer list |
-| A source scan: `unverified_visitor`, `unverified_email`, `merged_into_id` and `merged_at` are written only in `services/src/chat/` and `services/src/privacy/`; `unverified_email` is read only by `requesterMailAddress`, the inbound thread check and staff reads of users (the `User` mapper, the list filter and search) | CHT-02 | a second writer or a matcher appears |
+| A source scan: `unverified_visitor`, `unverified_email`, `merged_into_id` and `merged_at` are written only in `services/src/chat/` and `services/src/privacy/`; `ticket.unverified_requester_id` is written only by the start-chat use case; `unverified_email` is read only by `requesterMailAddress`, the inbound thread check and staff reads of users (the `User` mapper, the list filter and search) | CHT-02 | a second writer or a matcher appears |
 | After the chat ended and a merge: a reload with the visitor's token gets the same answer (status and body) as before the merge; the token generation is unchanged | CHT-03 | a merge touches credentials |
 | A retry that arrives after the chat ended and `S` was merged: the stored message comes back, `duplicate: true`, and nothing is written. Every `/visitor` payload and visitor read has `author_id` null for a visitor's message and `sender` `visitor`; the `/visitor` socket received no event caused by the merge | CHT-05a | a merge breaks a retry, or can be seen from the widget |
 | The transcript by email goes to `unverified_email` before a merge and to `T.email` after; with no address nothing is sent. The answer to the request has the same status and body before and after a merge and never contains an address | CHT-07 | mail follows the typed address after a merge, or the answer shows that one happened |
 | **Never during a live chat:** `POST /users/{id}/merge` while the chat is `queued`, while it is `active`, and while it is `queued` again after a transfer: 409 `chat_live`; no row changed, no audit row, no outbox row. A caller without scope on the ticket gets 404, not 409. The same call after the chat ended (`ended`, and `visitor_left`): 200. A merge racing the end of the chat: 409 or 200, and never a merged row whose chat is live | CHT-09 | failure 5 (security finding M4) |
 | **The merge, what moves and what does not:** after `POST /users/{id}/merge` on an ended chat, the ticket's requester is `T`; the `chat_session` and `chat_offer` rows are equal before and after; earlier comments still have `S` as author; `T`'s row is byte-equal; one `ticket_event`, one `user.merged` audit row with IDs only, one `user.merged` and one `ticket.updated` outbox row | CHT-09 | a merge changes more than the ticket's requester |
 | **Cross-workspace merge:** Lee of B merges A's `S`; A's agent merges `S` into B's `T`: both 404, no row changed in either workspace (the two-tenant helper) | CHT-09 | a merge crosses workspaces |
-| Refusals: `T` unverified, `T` an agent, `S` established, `S` or `T` erased, `S` equal to `T`: 422; `S` already merged: 409; the ticket outside the agent's scope: 404; a caller without `user.create_end_user`: 403. Two agents merge `S` into two customers at once: one 200, one 409, one `ticket_event` | CHT-09 | a merge runs twice or without the right |
-| The ticket update refuses `requester_id` on a ticket whose requester is unverified, and a requester or CC that is unverified or merged: 422 | CHT-09 | a second way to move a chat's requester |
-| **Lock order:** ADR 0012's lock-order test with the merge added to the flows on one chat: no `40P01`. A source scan: `mergeUnverifiedRequester` calls `lockTicket` before it writes `user` | CHT-09 | a merge deadlocks a chat |
+| Refusals: `T` unverified, `T` an agent, `S` established, `S` or `T` erased, `S` equal to `T`, `from_user_id` equal to `into_user_id`: 422; `S` already merged and no `from_user_id`: 409 `already_merged`; a `from_user_id` that is not what `S` is merged into: 409; the ticket outside the agent's scope: 404; a caller without `user.create_end_user`: 403. Two agents merge `S` into two customers at once: one 200, one 409, one `ticket_event` | CHT-09 | a merge runs twice or without the right |
+| **Correction (security finding M5):** `S` is merged into Tom, then `POST /users/{S}/merge` with `{ into_user_id: U, from_user_id: Tom }`: 200; the ticket's requester and `S.merged_into_id` are both U; a second `ticket_event` (`from` Tom, `to` U), a second `user.merged` audit row and outbox row, each with `from_user_id`; Tom's and U's rows are byte-equal; `listPersonRowIds(Tom)` no longer returns `S` and `listPersonRowIds(U)` does. Two corrections at once to two customers: one 200, one 409 | CHT-09 | a correction leaves the pointer behind |
+| **The rule of section 1,** run after every test of the merge suite: no ticket with `unverified_requester_id` has a `requester_id` other than `coalesce(S.merged_into_id, S.id)` | CHT-09 | the ticket and the pointer disagree |
+| The ticket update refuses any change of `requester_id` on a ticket that has `unverified_requester_id`, before a merge and after one: 422 `use_merge`. It refuses a requester or CC that is unverified or merged: 422. The staff `Ticket` carries `unverified_requester_id`; the portal's ticket and every visitor payload do not | CHT-09 | a second way to move a chat's requester |
+| **Lock order:** ADR 0012's lock-order test with the merge and a correction added to the flows on one chat: no `40P01`. A source scan: `mergeUnverifiedRequester` calls `lockTicket` before it writes `user` | CHT-09 | a merge deadlocks a chat |
 | The chat panel shows "Unverified", an empty history and at most one "possible match" link; none of that customer's tickets is in the page. While the chat is live the merge control is disabled and says "End the chat first". The merge dialog shows the four points of section 4 and its button works only after the tick (Playwright) | CHT-09 | a typed address shows a customer's history; a merge is offered on the visitor's word |
 | A merge attempted while the visitor's socket is down for 20 seconds (the chat is still `active`): 409 `chat_live`; the visitor reconnects into the same chat | CHT-10 | a dropped socket is read as an ended chat |
 | The customer page of `T` lists the merged chat; `GET /users` leaves out merged rows by default and returns `unverified_visitor` on the others | WS-08 | merged rows clutter the customer list |
-| Erase an unverified requester: `name` and `unverified_email` are gone, bodies are "[erased]", the old visitor token gets `chat_session: null`, `user.erased` is raised; 409 while its chat is live. Erase `T` after a merge: `S`'s name and the bodies `S` wrote are gone. Unmerged rows that typed `T`'s address are erased and counted; B's rows with that address are unchanged | PRV-02a | failure 6 |
-| Export of `T` includes what merged rows wrote and nothing from an unmerged row that typed the same address | PRV-01 | export discloses a stranger's chat |
+| Erase an unverified requester: `name` and `unverified_email` are gone, bodies are "[erased]", the old visitor token gets `chat_session: null`, `user.erased` is raised; 409 while its chat is live. Erase `T` after a merge: `S`'s name and the bodies `S` wrote are gone. Unmerged rows that typed `T`'s address are erased and counted; B's rows with that address are unchanged. After a correction from Tom to U, erasing Tom leaves `S` and its messages alone. A correction away from a customer whose erasure has started: 422, and `S` is erased with that customer | PRV-02a | failure 6 |
+| Export of `T` includes what merged rows wrote and nothing from an unmerged row that typed the same address. After a correction from Tom to U: Tom's export has neither `S`'s name nor anything `S` wrote, and U's has both | PRV-01 | export discloses a stranger's chat |
 | Deleting a ticket for good deletes the unverified requester nothing else names | PRV-03, TKT-09 | orphan rows keep a name and an address |
 
 ## Follow-ups this decision causes
 
 | What | Story |
 | --- | --- |
-| Expand migration: the four `user` columns, the constraints and indexes of section 1, `tenant_settings.chat_require_email` (security review). `StartChatRequest.email` becomes optional (422 when the setting is on). The widget's bootstrap answer says whether the address is required. `resolveChatRequester`. `User` gains `unverified_visitor`, `unverified_email`, `merged_into_id`; `GET /users` gains the filters. `findCustomerByEmail` and `requesterMailAddress`, the one function for each job. How a portal session reaches `POST /chat/sessions`, with IAM-08. Update `data-model.md` | CHT-02 |
+| Expand migration: the four `user` columns, `ticket.unverified_requester_id`, the constraints and indexes of section 1, `tenant_settings.chat_require_email` (security review). The start-chat use case sets `unverified_requester_id`. `StartChatRequest.email` becomes optional (422 when the setting is on). The widget's bootstrap answer says whether the address is required. `resolveChatRequester`. `User` gains `unverified_visitor`, `unverified_email`, `merged_into_id`; `GET /users` gains the filters. `findCustomerByEmail` and `requesterMailAddress`, the one function for each job. How a portal session reaches `POST /chat/sessions`, with IAM-08. Update `data-model.md` | CHT-02 |
 | `toChatMessage` returns `author_id: null` when `sender` is `visitor` | CHT-05a |
 | The transcript goes to `requesterMailAddress`; what the widget offers a visitor who typed no address | CHT-07 |
-| **The merge** (question 7: its own story, or part of CHT-09): `POST /users/{id}/merge`, `mergeUnverifiedRequester`, `user.merged` in `OUTBOX_EVENT_TYPES` and in the audit action list (ADR 0007), the 409 `chat_live` while the chat is `queued` or `active`, the merge dialog with its four points, the three 422s on the ticket update, the "Unverified" badge and the "possible match" link | CHT-09 or a new CHT story |
+| **The merge** (question 7: its own story, or part of CHT-09): `POST /users/{id}/merge` with `from_user_id` for a correction, `mergeUnverifiedRequester`, the staff `Ticket.unverified_requester_id`, `user.merged` in `OUTBOX_EVENT_TYPES` and in the audit action list (ADR 0007), the 409 `chat_live` while the chat is `queued` or `active`, the merge dialog with its four points, the three 422s on the ticket update (`use_merge` for a requester change, and an unverified or merged row named as requester or as CC), the "Unverified" badge and the "possible match" link | CHT-09 or a new CHT story |
 | The customer page and list show and filter unverified and merged rows | WS-08 |
 | An inbound reply from an unverified requester's typed address is added as that requester; nothing is matched or merged | EML-02a |
 | A public reply to a requester with no address is stored, not sent, and says so | EML-01 |
 | Sign-up never attaches to an unverified row (one scenario) | WEB-05 |
 | Requester conditions (PRD section 9, "People") never read `unverified_email` | RUL-01, RUL-03 |
-| `listPersonRowIds`; the extra erasure steps of section 5; confirmation by name; the 409 while a chat is live | PRV-01, PRV-02a |
+| `listPersonRowIds`; the extra erasure steps of section 5; confirmation by name; the 409 while a chat is live; the two tests after a correction | PRV-01, PRV-02a |
 | The purge function deletes unverified requesters that nothing names | PRV-03, TKT-09 |
 | Customer counts leave out unverified rows | RPT-01 |
-| PRD PR: a merge story; CHT-02's scenario title; CHT-09's panel; PRV-02a's confirmation; TEN-05 Restricted for chat; section 14's `user` and `tenant` lines; `user.merged` in section 15 | orchestrator |
+| PRD PR: a merge story; CHT-02's scenario title; CHT-09's panel; PRV-02a's confirmation; TEN-05 Restricted for chat; section 14's `user`, `ticket` and `tenant` lines; `user.merged` in section 15 | orchestrator |
 
 ## Revisit when
 
@@ -434,7 +492,9 @@ added to the named story's acceptance criteria by the orchestrator.
   run", which needs this ADR and ADR 0010 step 3 changed.
 - One person shows up as many unverified rows: reuse the row while the browser holds a valid
   visitor token of an earlier chat.
-- Wrong merges are reported: add an undo operation. The history step keeps `from` and `to`.
+- Agents need to put a chat back to "unverified" (the right person is nobody's customer and
+  left no address): add an un-merge. It needs the typed address kept at the merge, which this
+  ADR drops. The history steps and audit rows keep every `from` and `to`.
 - Integrators ask to match chat visitors themselves: `unverified_email` in `user.created` stays
   out (events carry no personal data); they read the user by ID.
 
@@ -466,8 +526,12 @@ added to the named story's acceptance criteria by the orchestrator.
    Either way the merge dialog says what counts as confirmation: a reply from the typed
    address, or a check you already use outside the chat (a call back to the number on record).
    What the visitor types or says in the chat never counts. Accept that wording?
-6. **No undo in the MVP.** A wrong merge is corrected by moving the ticket to the right
-   customer. Accept?
+6. **A wrong merge is corrected by merging again, into the right customer** (security finding
+   M5). The chat's ticket and its "merged into" link move together, so the wrong customer's
+   portal, email and data export no longer hold the chat, and both steps are in the audit log.
+   On a ticket that a chat visitor opened, the requester can be changed in no other way. There
+   is no way back to "unverified": when the right person is not a customer yet, the agent
+   creates one first. Accept?
 7. **The PRD has no story that builds the merge.** Recommendation: a new CHT story in P2 (merge
    from the chat panel and the customer page, with the "Unverified" badge). Add it?
 8. **When no customer exists yet, the agent saves the visitor as a customer** (create, then
@@ -487,6 +551,7 @@ added to the named story's acceptance criteria by the orchestrator.
 12. **The offline message form (CHT-08) is not covered by this ADR.** Recommendation: it follows
     the web form's rule (matched by address, as email is), because nothing is returned to the
     browser and the conversation continues only in that mailbox. Accept?
-13. **A new event, `user.merged`,** with the two user IDs, sent to webhooks so an integrator who
-    syncs customers can follow a merge. Accept the name and the addition to the PRD's list?
+13. **A new event, `user.merged`,** with user IDs only (the visitor's row, the customer, and on
+    a correction the customer the chat left), sent to webhooks so an integrator who syncs
+    customers can follow a merge. Accept the name and the addition to the PRD's list?
 14. Is every difference from the PRD and from ADR 0008 listed above acceptable?
