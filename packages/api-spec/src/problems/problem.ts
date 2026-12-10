@@ -98,15 +98,23 @@ export function problemBody(
 
 /**
  * The error a use case or handler throws to answer with a problem. The Fastify error handler
- * (`@helpdesk/api-spec/fastify`) renders it; `extensions` adds members such as the current
- * `ticket` on a 412 (StaleTicketProblem).
+ * (`@helpdesk/api-spec/fastify/problem-error-handler`) renders it.
+ *
+ * `extensions` asks for extra members, such as the current `ticket` on a 412 (StaleTicketProblem).
+ * It is a request, NOT the wire body (security review M3): the handler sends an extension only when
+ * the operation declares a problem schema for that status (`problemSchemas`), and only the keys
+ * that schema names. Without a declared schema every extension is dropped. So a row passed here as
+ * the repository loaded it cannot leak a column the contract does not name. Never send
+ * `extensions` yourself, and never log them: they may hold personal data.
  */
 export class ProblemError extends Error {
   readonly code: ProblemCode;
   readonly status: number;
   readonly detail: string;
   readonly errors: readonly ProblemFieldErrorBody[];
-  readonly extensions: Readonly<Record<string, unknown>>;
+  // A private field behind a getter, not a plain property: log serialisers and `{ ...error }` copy
+  // an error's own enumerable properties, and these values must never reach a log line.
+  readonly #extensions: Readonly<Record<string, unknown>>;
 
   constructor(
     code: ProblemCode,
@@ -123,11 +131,19 @@ export class ProblemError extends Error {
     this.status = PROBLEM_TYPES[code].status;
     this.detail = detail;
     this.errors = options.errors ?? [];
-    this.extensions = options.extensions ?? {};
+    this.#extensions = options.extensions ?? {};
   }
 
-  /** The body to send: the problem plus any extension members. */
-  toBody(): ProblemBody & Record<string, unknown> {
-    return { ...this.extensions, ...problemBody(this.code, this.detail, this.errors) };
+  /** The extra members asked for. Unfiltered: only the error handler may read them. */
+  get extensions(): Readonly<Record<string, unknown>> {
+    return this.#extensions;
+  }
+
+  /**
+   * The standard members only: `type`, `title`, `status`, `detail` and `errors`. The extensions
+   * are deliberately not here, so nothing that sends `toBody()` can leak them.
+   */
+  toBody(): ProblemBody {
+    return problemBody(this.code, this.detail, this.errors);
   }
 }

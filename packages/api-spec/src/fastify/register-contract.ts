@@ -116,7 +116,10 @@ function routeSchema(operation: OperationDefinition): Record<string, unknown> {
  * Installs the Zod validator and serializer on `app`, and the RFC 9457 error handler unless
  * `options.errorHandler` is false. A request that breaks a schema is answered 400 with a problem
  * naming each invalid field before the handler runs. A response that breaks its schema is a 500:
- * a field that is not in the contract never leaves the API.
+ * a field that is not in the contract never leaves the API. That holds for error bodies too:
+ * `problemErrorHandler` parses each one with the operation's `problemSchemas` entry for the
+ * status, or with the shared `Problem` schema, and sends only the parsed data (ADR 0008 section 15).
+ * A caller that passes `errorHandler: false` must still end in `problemErrorHandler`.
  *
  * Paths are relative to the operation's base: register `api` operations inside a plugin with the
  * `/api/v1` prefix and `root` operations (health) on the root instance.
