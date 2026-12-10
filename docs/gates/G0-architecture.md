@@ -134,7 +134,9 @@ Fable design review (commit 748df8a).
 ### ARCH-02a: API contract (ADR 0008, PR #166)
 
 **Accepted (Mohsin, 10 Dec 2026, group A):** questions 1, 2, 3, 5 to 10, 12 to 20, 23, 25, 26, and the
-first two operations of 18. Still open (group B): 4 (with the OAuth callback from 18), 11, 22, 24, 27.
+first two operations of 18. Still open (group B): 11, 22, 24, 27. Question 4 answered 10 Dec 2026: **B,** Google and Apple sign-in
+(IAM-03a #21, IAM-03b #117) moves to V1 with the stories kept unchanged (PRD PR #179); the OAuth
+callback is not on the MVP public list. The contract's three identity operations stay, unregistered, until V1.
 Conditions from the security check, posted on the stories that meet them:
 - Q2: an IAM-05 test that `/api/auth/*` returns 404.
 - Q3: the TOTP step only after the password step, with a per-account attempt cap; workspace creation
