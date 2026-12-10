@@ -7,6 +7,7 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerContract } from '@helpdesk/api-spec/fastify';
+import { ProblemError } from '@helpdesk/api-spec/problems';
 import { guardCommittedFiles } from '../__fixtures__/committed-files-guard.fixture.ts';
 
 guardCommittedFiles();
@@ -121,5 +122,114 @@ describe('@ARCH-02a registerContract enforces the contract on every route', () =
     };
 
     await expect(register()).rejects.toThrow(/notInTheContract/);
+  });
+
+  // Security review M3: the 412 carries a whole ticket, so it must go through its declared schema.
+  const staleTicket = {
+    id: TICKET_ID,
+    number: 101,
+    subject: 'Printer on fire',
+    status: 'open',
+    priority: null,
+    type: null,
+    due_at: null,
+    requester_id: REQUESTER_ID,
+    submitter_id: null,
+    assignee_id: null,
+    group_id: null,
+    organization_id: null,
+    channel: 'portal',
+    tags: [],
+    custom_fields: [],
+    locale: null,
+    follow_up_of_id: null,
+    is_demo: false,
+    created_at: '2026-12-10T09:00:00.000Z',
+    updated_at: '2026-12-10T09:30:00.000Z',
+    solved_at: null,
+    closed_at: null,
+  };
+  const staleRequest = {
+    method: 'PATCH' as const,
+    url: `/tickets/${TICKET_ID}`,
+    headers: { 'content-type': 'application/json', 'if-match': '"v1"' },
+    payload: { subject: 'New subject' },
+  };
+
+  it('@ARCH-02a @api a 412 keeps the declared ticket but drops every field outside StaleTicketProblem', async () => {
+    const app = newApp();
+    await registerContract(app, {
+      updateTicket: async () => {
+        throw new ProblemError('precondition_failed', 'The ticket changed.', {
+          extensions: {
+            ticket: { ...staleTicket, tenant_id: 'tenant-a-secret', internal_flag: 'x' },
+            tenant_id: 'tenant-a-secret',
+            internal_flag: 'x',
+          },
+        });
+      },
+    });
+
+    const response = await app.inject(staleRequest);
+
+    expect(response.statusCode).toBe(412);
+    expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
+    const body = response.json() as Record<string, unknown>;
+    expect(body).toMatchObject({ status: 412, ticket: { id: TICKET_ID, number: 101 } });
+    expect(body).not.toHaveProperty('tenant_id');
+    expect(body).not.toHaveProperty('internal_flag');
+    expect(body['ticket']).not.toHaveProperty('tenant_id');
+    expect(body['ticket']).not.toHaveProperty('internal_flag');
+    expect(response.body).not.toContain('tenant-a-secret');
+  });
+
+  it('@ARCH-02a @api a 412 whose ticket breaks StaleTicketProblem is a generic 500 that leaks nothing', async () => {
+    const app = newApp();
+    await registerContract(app, {
+      updateTicket: async () => {
+        throw new ProblemError('precondition_failed', 'The ticket changed.', {
+          extensions: { ticket: { id: TICKET_ID, tenant_id: 'tenant-a-secret' } },
+        });
+      },
+    });
+
+    const response = await app.inject(staleRequest);
+
+    expect(response.statusCode).toBe(500);
+    expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(problemOf(response)).toMatchObject({ status: 500 });
+    expect(response.body).not.toContain('tenant-a-secret');
+  });
+
+  it('@ARCH-02a @api an error with no declared schema keeps only the RFC 9457 members and errors', async () => {
+    const app = newApp();
+    await registerContract(app, {
+      // createTicket declares no problem schema for 422.
+      createTicket: async () => {
+        throw new ProblemError('unprocessable', 'The ticket breaks a rule.', {
+          errors: [{ field: 'subject', code: 'too_long', message: 'Too long' }],
+          extensions: { tenant_id: 'tenant-a-secret', internal_flag: 'x', ticket: staleTicket },
+        });
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/tickets',
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        subject: 'Printer on fire',
+        requester_id: REQUESTER_ID,
+        comment: { body_md: 'Hello' },
+      },
+    });
+
+    expect(response.statusCode).toBe(422);
+    const body = response.json() as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(
+      ['detail', 'errors', 'instance', 'status', 'title', 'type'].sort(),
+    );
+    expect(body['errors']).toEqual([{ field: 'subject', code: 'too_long', message: 'Too long' }]);
+    expect(response.body).not.toContain('tenant-a-secret');
   });
 });
