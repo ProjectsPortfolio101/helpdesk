@@ -25,7 +25,7 @@ Zendesk's admin model with the sharp edges removed, live chat that is genuinely 
 ### Goals for the MVP
 
 1. A new tenant goes from signup to a working helpdesk (email connected, widget installed, starter rules live) in under 15 minutes.
-2. Every customer message, from any channel, lands as one ticket thread with a full, auditable event history.
+2. Every email and web form message lands as one ticket thread with a full, auditable event history, and every chat as one conversation with its own history, linked to any ticket made from it.
 3. Live chat delivers messages agent to customer in under 500 ms at the 95th percentile, survives reloads and network drops, and never loses or duplicates a message.
 4. The rule engine reproduces Zendesk's triggers, automations, views and macros, and fixes the limits listed in the feature map's design rules.
 5. Tenant data is isolated by Postgres row-level security and proven by automated cross-tenant tests.
@@ -57,7 +57,7 @@ Zendesk's admin model with the sharp edges removed, live chat that is genuinely 
 | **Priya, tenant owner** | Founder or head of ops at a 12-person ecommerce brand in Manchester. Signs up, pays later, owns compliance. | Set up in an afternoon; know the data is safe; see whether support is getting better. | Zendesk setup takes weeks; unclear GDPR position; reports she cannot trust. |
 | **Marco, admin** | Support lead at a SaaS company in Lisbon, 8 agents. Builds the rules. | Triggers, automations and views that behave predictably; a way to test them; starter rules that just work. | Rules that loop, overwrite each other or silently skip tickets; no dry run; macro sprawl. |
 | **Aisha, agent** | Full-time agent, handles email and chat at once, 40 to 80 tickets a day. | One queue, fast replies, context on the customer, drafts she can trust, chats that never drop. | Tab-switching between tools; colliding with a colleague on the same ticket; retyping the same answers. |
-| **Tom, customer (end user)** | Buys from Priya's store; contacts support from his phone. | A quick answer, ideally from an article; if not, a human who already has the context; one thread across email and chat. | Repeating himself; chat that vanishes on reload; no reply for days with no explanation. |
+| **Tom, customer (end user)** | Buys from Priya's store; contacts support from his phone. | A quick answer, ideally from an article; if not, a human who already has the context, with his earlier emails and chats in one place. | Repeating himself; chat that vanishes on reload; no reply for days with no explanation. |
 | **Developer at a tenant** | Wires the widget and webhooks into the tenant's own site. | One script tag, signed identity, signed webhooks with clear docs. | Widgets that break the host page; unsigned webhooks; vague event payloads. |
 
 ## 3. User journeys
@@ -971,7 +971,7 @@ Scenario: Valid signature identifies the visitor
 Scenario Outline: Bad identity stays anonymous
   Given identify is called with <problem>
   When the widget opens
-  Then the visitor is anonymous and no history is shown
+  Then the visitor is anonymous and the conversation is not linked to any customer
   Examples:
     | problem                  |
     | no signature             |
@@ -989,7 +989,7 @@ Scenario: A new identified visitor becomes a customer
 Scenario: The signing secret belongs to one workspace
   Given a signature made with workspace B's identity secret
   When it is used on workspace A's widget
-  Then the visitor is anonymous and no history is shown
+  Then the visitor is anonymous and the conversation is not linked to any customer
 
 @IAM-08 @ui @security
 Scenario: A new identity on a shared browser hides the previous one
@@ -6496,7 +6496,7 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 
 | Capability | End user | Agent | Admin | Owner |
 | --- | --- | --- | --- | --- |
-| `ticket.create` | Own (portal, email, chat) | Yes | Yes | Yes |
+| `ticket.create` | Own (portal, email, offline chat form) | Yes | Yes | Yes |
 | `ticket.read` | Own | Scoped | All | All |
 | `ticket.update` (status, priority, assignee, fields) | No | Scoped | All | All |
 | `ticket.comment.public` | Own | Scoped | All | All |
@@ -6508,6 +6508,10 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `email.suspended.manage` (view, recover, delete suspended email) | No | No | Yes | Yes |
 | `user.reset_2fa` | No | No | Agents only | Yes |
 | `chat.accept` / `chat.transfer` | No | Yes | Yes | Yes |
+| `conversation.read` (open and ended chats, transcripts; a colleague's chat read-only, WS-09) | Own current chat only | Scoped | All | All |
+| `conversation.note` (internal note on a chat) | No | Scoped | All | All |
+| `conversation.ticket_create` (turn a chat into a ticket, CHT-11) | No | Scoped | All | All |
+| `conversation.delete` (permanently delete one ended chat, PRV-06) | No | No | Yes | Yes |
 | `user.read` (end users) | Self | Yes | Yes | Yes |
 | `user.update_self` (own name, language, time zone) | Self | Self | Self | Self |
 | `user.create_end_user` / edit end user | No | Yes | Yes | Yes |
@@ -6528,7 +6532,7 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `reports.view` | No | Own and group stats | Yes | Yes |
 | `audit.view` | No | No | Yes | Yes |
 | `privacy.manage` (export, erase) | Request only (by contacting support) | No | Yes | Yes |
-| `tenant.settings` (access mode, retention, locales, demo data) | No | No | Yes, except retention | Yes |
+| `tenant.settings` (access mode, ticket and conversation retention, locales, demo data) | No | No | Yes, except retention | Yes |
 | `tenant.transfer_ownership` / delete tenant | No | No | No | Yes |
 
 **Security Lead note:** admins can erase data but not change retention or delete the tenant; those stay with the owner so one compromised admin account cannot destroy everything. Product would like admins to have retention; Security wins for MVP.
