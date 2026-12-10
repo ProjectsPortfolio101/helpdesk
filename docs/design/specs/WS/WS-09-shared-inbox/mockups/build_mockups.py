@@ -408,7 +408,7 @@ def conv_card(state, mobile=False, cust_btn=False):
                 msg("agent", "You", "10:34", "Thanks. It left the warehouse yesterday and should reach you tomorrow.", "failed"),
                 msg("visitor", "Tom Baker", "10:36", "ok 👍 and the second parcel?"),
                 msg("visitor", "Tom Baker", "10:38", "Hello? Are you still there?"),
-                notice("Tom lost connection at 10:39. The chat ends at 10:49 if he does not come back."),
+                notice("Tom lost connection at 10:39. The chat ends at 10:49 if they do not come back."),
             ]
             typing = ""
             slot = f"""<div class="slot"><div class="alert warn" role="status" data-testid="chat-reminder">{ic("clock", True)}<span class="grow"><b style="font-weight:600">Tom is waiting for your reply</b> · 4 min</span><button class="btn link">1 more waiting</button></div></div>"""
