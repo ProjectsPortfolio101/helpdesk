@@ -8,6 +8,9 @@
   "available", the tick, the two graces). ADR 0013, the last of this story, covers the
   unverified requester.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-04, CHT-07 and CHT-10.
+- Changed in fix round 1 (10 Dec 2026) after the reviews of PR #186: only the first candidate's
+  slot lock waits (sections 2 and 4, security finding L6); the transfer note never reaches the
+  `/staff` chat room, and "Differences" says what ADR 0010 now marks (finding M1, code review).
 
 ## Context
 

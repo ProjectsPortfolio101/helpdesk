@@ -9,6 +9,12 @@
   ADR 0012 (routing).
 - Longer than one page on purpose: it is the brief for CHT-02, for the merge, and for what
   PRV-02a must do with these rows.
+- Changed in fix round 1 (10 Dec 2026) after the security review of PR #186: a merge is refused
+  while the chat is `queued` or `active`, and the merge dialog says what counts as confirmation
+  (section 4, questions 5 and 8, finding M4); a wrong merge is corrected by merging again, the
+  ticket and `merged_into_id` move together, and `ticket.unverified_requester_id` is new
+  (sections 1, 3, 4 and 5, question 6, finding M5); mail to an `unverified_email` is capped and
+  the transcript goes out once per chat (section 3, finding M6).
 
 ## Context
 
@@ -38,7 +44,8 @@ NOT NULL, so every chat needs a `user` row. Six failures to prevent:
 holds `email`" is a one-way door once real people chat (G4), because rows that once matched by a
 typed address cannot be told apart afterwards; the column names are expensive once three stories
 read them; "a merge rewrites no history" is expensive to reverse; who may merge, when a merge
-may run, how a wrong merge is corrected and the erasure rules are cheap. Revisit on the signals under "Revisit when".
+may run, how a wrong merge is corrected and the erasure rules are cheap. Revisit on the signals
+under "Revisit when".
 
 **Words used here.** A *verified identity* is a portal session or the signed identity of IAM-08
 (CHT-02). An *unverified requester* is the `user` row made from a pre-chat form sent without
