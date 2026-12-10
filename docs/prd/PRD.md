@@ -108,7 +108,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 
 ## 4. Scope and the MVP cut line
 
-The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0), less IAM-03 (Google and Apple sign-in, moved to V1 at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
+The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0) and CHT-11, CHT-12, CHT-13, WS-09 and PRV-06 (added with the chat redesign, Mohsin, 10 Dec 2026), less IAM-03 (Google and Apple sign-in, moved to V1 at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
 
 | Epic | Code | Build phase | Weeks | Depends on |
 | --- | --- | --- | --- | --- |
