@@ -104,5 +104,5 @@ Scenario: A silent exporter is visible
 **Depends on:** INFRA-02a (#10) (merged)
 **Open questions:** none known
 **Docs impact:** a short "Reading the build spend dashboard" section in `docs/ops/` (docs-writer, after merge)
-**Test mapping:** filled on the story branch in `docs/stories/INFRA-05.md`
+**Test mapping:** `tests/infra/INFRA-05.static.test.mjs` (@unit, one `describe` per scenario and one for the checkable rules, incl. generator drift check), `tests/infra/INFRA-05.prometheus.test.mjs` (@integration, throwaway Prometheus with synthetic samples; reconcile, slicing, privacy at runtime, orchestrator naming, silent exporter), helpers and the pinned contract (path, panel titles, columns, variables) in `tests/infra/lib/spend-dashboard.mjs`. Panels are found by exact title.
 
