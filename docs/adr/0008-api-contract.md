@@ -403,6 +403,26 @@ suggested answers".
   hours, rotated on resume; then the server returns that JWT in both fields with equal times.
 - **`POST /chat/sessions`** needs the bootstrap JWT (so the key, domain and rate checks have
   passed), creates the chat and returns credentials bound to it. Five chats a minute per IP.
+- **Who the chat belongs to (security review M1 and S2; Mohsin, G0, 10 Dec 2026, option B).**
+  A chat is linked to an existing customer only on a verified identity: a portal session, or
+  the signed identity of IAM-08. An email typed in the pre-chat form is a claim, never proof:
+  it never links the chat to an existing customer, never shows that customer's history to the
+  agent as the visitor's own, and never sends that customer's data to the visitor. The
+  requester is a new, unverified person. Status, body and the checks that run are the same
+  whether or not the typed email belongs to a customer. An agent may merge the unverified
+  person into the existing customer after confirming who they are.
+  - Options: (A) match by the typed email: anyone who knows a customer's address takes over
+    that customer's chat history (account takeover by email match); (B) link only on a verified
+    identity (chosen); (C) match by email but hide history until verified: still tells a
+    stranger the address is a customer, and one forgotten check is option A.
+  - Forecast: prevents disclosure of one customer's data to a stranger. Cheap to change now
+    (no caller); a one-way door in practice once chats hold real people (G4), because wrongly
+    merged histories cannot be told apart afterwards. Revisit if agents merge so often that it
+    slows first reply: then add email verification inside the chat, never matching.
+  - Not decided here: the PRD wording of CHT-02 (#54, a PRD PR), and how an unverified
+    requester is stored (ARCH-02b, #114). `user` has `UNIQUE (tenant_id, email)` and
+    `ticket.requester_id` is NOT NULL, so the typed email cannot simply go into `user.email`
+    of a second row. Until ARCH-02b lands, no story writes the chat-start use case.
 - **Cost rule for CHT-01:** bootstrap runs on every page view of a customer's website. Without
   a chat it writes nothing to the database; the pre-chat token is stateless.
 - **For ARCH-02b (#114):** the socket handshake takes `visitor_jwt`; on expiry the widget calls
@@ -479,7 +499,7 @@ review kept or changed; every later story follows them.
     | -------------------------------------------------------- | -------- | ---------------------- | ------------------------------------------------------- |
     | `PATCH /users/me` `updateCurrentUser`                    | `all`    | `user.update_self`     | `name`, `locale`, `timezone`                            |
     | `PATCH /users/{id}` `updateUser`                         | staff    | `user.create_end_user` | `name`, `locale`, `timezone`, `organization_id`, `tags` |
-    | `PATCH /users/{id}/agent_settings` `updateAgentSettings` | staff    | `user.manage_agents`   | `role`, `ticket_scope`, `chat_capacity`                 |
+    | `PATCH /users/{id}/agent_settings` `updateAgentSettings` | staff    | `user.manage_agents`   | `role` (`agent` or `admin`), `ticket_scope`, `chat_capacity` |
 
     - `user.update_self` is new. The matrix row "`user.create_end_user` / edit end user" gave
       customers "Self (profile only)" under a staff name. Customers no longer hold
@@ -488,15 +508,34 @@ review kept or changed; every later story follows them.
       could no longer edit a customer, which the matrix allows; (b) keep one body under
       `user.create_end_user` and check `role` in the use case: H1 again, one level up (an agent
       sends `role: "admin"`); (c) split (chosen, and what the review asked for).
-    - Record checks left to the use case (rule 10): `updateUser` on a target who is an agent,
-      admin or owner also needs `user.manage_agents` (403); `updateAgentSettings` never changes
-      the owner's role (403); another workspace's ID is a 404.
+    - **`role` accepts `agent` and `admin` only (security review S1).** The schema is
+      `z.enum(['agent', 'admin'])`, not `UserRole`, so `owner` and `end_user` are a 400 before
+      any handler runs. The same rule one level up: which _values_ give power is the
+      contract's answer, like which fields. Section 17 gives admins `user.manage_agents`
+      "except owner".
+      - `owner` is set only by the ownership-transfer flow (`tenant.transfer_ownership`, owner
+        only). That flow has no story yet (PRD open question "Owner transfer and workspace
+        delete"; question 27). Until it exists nothing in the API sets `role = owner` except
+        workspace creation (TEN-01).
+      - `end_user` is never set here. An agent leaves by deactivation (IAM-07); a customer
+        becomes an agent only by invitation (IAM-07), which enrols the second factor.
+    - Record checks left to the use case (rule 10), each tested by IAM-06 and IAM-07:
+      - `updateUser` on a target who is an agent, admin or owner also needs
+        `user.manage_agents` (403);
+      - `updateAgentSettings`: the target must already be staff (agent, admin or owner). A
+        customer's ID is a 404, the same answer as an unknown ID;
+      - `updateAgentSettings`: nobody changes their own `role` or `ticket_scope` (403), whatever
+        their role. `chat_capacity` is not covered by this check;
+      - `updateAgentSettings` never changes the owner's role (403);
+      - another workspace's ID is a 404.
     - Forecast: prevents a customer or an agent raising their own role when one `if` is
       forgotten. Cheap to change now (no caller exists); expensive once the portal (WEB-04) and
       the admin screens (IAM-06, IAM-07) call it. Revisit if a third story needs per-field
       rights on one record: then mark fields with a capability in the schema instead.
     - PRD: section 15 needs the two new paths and section 17 the `user.update_self` row
       (question 26).
+    - Fitness check for S1: `src/schemas/user-field-hardening.test.ts` (`owner` and `end_user`
+      are a 400 and the handler does not run; the generated enum is exactly `agent`, `admin`).
 
 19. **Error bodies are filtered like success bodies (security review M3).** The error handler
     sends only the output of a schema parse, never the object the error carried: (a) the
@@ -548,6 +587,7 @@ review kept or changed; every later story follows them.
 | Tests never write the committed files | `src/__fixtures__/committed-files-guard.test.ts` | a test changes `openapi.json` or the client |
 | Error bodies are filtered | `src/fastify/register-contract.integration.test.ts` | a 412 sends a key `StaleTicketProblem` does not name; an undeclared extension is sent; a body that breaks its schema is not the generic 500 |
 | Customers change only their own profile | `src/schemas/user-self-service.test.ts` | `PATCH /users/me` accepts a staff field, `PATCH /users/{id}` is open to `all`, or customers hold `user.create_end_user` |
+| Only `agent` and `admin` can be given as a role | `src/schemas/user-field-hardening.test.ts` | `updateAgentSettings` accepts `role` `owner` or `end_user`, or the generated enum is not exactly `agent`, `admin` |
 | Same schemas validate | `src/fastify/contract-validation.integration.test.ts` | a bad body is not a 400 problem naming the field |
 | Conventions and public list | `src/rules/lint-spec.test.ts` over fixtures and the committed document | any rule in section 8 is broken |
 | Client compiles | `src/generate/client.test.ts` (`tsc`, TypeScript 7, strict) | the client has a type error |
@@ -579,7 +619,10 @@ to that story's acceptance criteria.
 | --- | --- | --- |
 | H1 | IAM-05 | test that an end user's session gets 403 on `updateUser` and `updateAgentSettings`, and that `updateCurrentUser` changes only the caller |
 | H1 | IAM-06, IAM-07 | implement `updateAgentSettings` and the record checks in section 15 rule 18 |
-| M1 | Mohsin, then CHT-02 and TEN-05 | decide whether a chat matches a customer by an unverified email; the refusal never depends on whether the email exists; Closed mode needs a signed identity (IAM-08); `requester_verified` |
+| S1 | IAM-06, IAM-07 | in the `updateAgentSettings` use case, each with a test: the target must already be staff (a customer's ID is a 404); nobody changes their own `role` or `ticket_scope` (403); the owner's role never changes (403). The contract already refuses `role` `owner` and `end_user` (400) |
+| S1 | the ownership-transfer story (none yet; PRD open question, question 27) | the only operation that sets `role = owner`: its own path and a strict body under `tenant.transfer_ownership` (rule 18), with its audit action (L9) |
+| M1 | CHT-02 (#54), TEN-05, ARCH-02b (#114) | **Decided: option B (Mohsin, G0, 10 Dec 2026), section 14.** A chat links to an existing customer only on a verified identity (a portal session, or the signed identity of IAM-08). CHT-02's wording changes in a PRD PR. ARCH-02b designs how an unverified requester is stored (the review's `requester_verified` flag is one option). TEN-05: the refusal never depends on whether the email exists; Closed mode needs the signed identity |
+| S2 | CHT-02 (#54) | option B wording in the PRD (a PRD PR); a test that a typed email of an existing customer creates a new, unverified requester and links nothing, and that status and body are identical to the answer for an unknown email |
 | M2 | EML-01 | the architect adds a raw-body flag to the adapter before the inbound route is registered: verify in `preValidation`, a route body limit, no replay of a provider message ID |
 | L1 | CHT-03 | a visitor token used again after it was replaced ends the chat's credentials |
 | L2, L3 | IAM-05 | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
@@ -589,6 +632,11 @@ to that story's acceptance criteria.
 | L7 | INT-01a, INT-01b | check the address again at delivery, connect to the checked address, follow no redirect; the test send too |
 | L8 | RUL-07, PRV-02a | decide in ADR 0007 how erasure reaches trigger audit rows that hold rule text |
 | L9 | IAM-01, IAM-07, TEN-05, AI-01, PRV-03, RPT-02, RUL-07, the ownership-transfer story | add the missing audit actions (password change and reset, invite, deactivation, ownership transfer, settings, exports, automations, macros) |
+| N1 | this PR (backend-dev) | `PATCH /users/me`: `name` refuses control characters, `timezone` is an IANA zone, `locale` is a BCP 47 tag (`src/schemas/user-field-hardening.test.ts`) |
+| N1 | IAM-07, CHT-02 | the same name rule (no control characters) on the other name fields: `CreateUserRequest.name` and `UpdateUserRequest.name` (IAM-07); `StartChatRequest.name` (CHT-02). Reuse the one schema `PATCH /users/me` uses, never a second regex |
+| N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
+| N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
+| no-store | IAM-05 | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
 
 ## Revisit when
 
@@ -722,3 +770,12 @@ to that story's acceptance criteria.
     scope and chat capacity. It needs a PRD PR: two paths in the section 15 Users row, and a
     `user.update_self` row in section 17 (End user: Self; Agent, Admin, Owner: Self), with the
     `user.create_end_user` row changed to "No" for end users. Accept?
+27. **Nothing in the API can make someone the owner (security review S1).** `updateAgentSettings`
+    takes `role` `agent` or `admin` only, so an admin cannot promote themselves or anyone to
+    owner. Ownership transfer is in the section 17 matrix but has no story (PRD open question
+    "Owner transfer and workspace delete", recommended there for V1 with a manual runbook).
+    Until then an owner who leaves needs that runbook. Recommendation: keep it V1, and write
+    the runbook step before G4. Accept?
+28. **Answered (Mohsin, G0, 10 Dec 2026): option B.** A chat links to an existing customer only
+    on a verified identity; a typed email never does (section 14). CHT-02 (#54) changes in a
+    PRD PR; ARCH-02b (#114) designs how the unverified requester is stored.

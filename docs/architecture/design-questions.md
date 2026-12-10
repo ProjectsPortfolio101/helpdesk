@@ -20,14 +20,18 @@ scans one tenant's rows instead of using a full-text index.
 ## 4. Omnichannel linking: solving one conversation solves all
 
 Today each conversation is its own `ticket`, and one person is one `user` row per workspace, so
-email, chat and web-form tickets from the same address already share a requester. What is missing
-is a way to say "these tickets are one matter".
+email and web-form tickets from the same address already share a requester. A chat does not: it
+shares a requester only when the visitor's identity is verified (a portal session, or the signed
+identity of IAM-08). An email typed in the pre-chat form never links the chat to an existing
+customer (Mohsin, G0, 10 Dec 2026; ADR 0008 section 14). What is missing is a way to say "these
+tickets are one matter".
 
 Data-model impact when a story asks for it: one new tenant-owned table, `ticket_link`
 (`tenant_id`, `ticket_id`, `linked_ticket_id`, `kind`), added with an expand migration. Nothing in
 today's schema has to change, and `ticket.follow_up_of_id` shows the same pattern. "Solve all"
-would be one use case that writes a `ticket_event` for each linked ticket. A chat visitor who gave
-no email stays a separate person until they are identified; merging people is a separate decision.
+would be one use case that writes a `ticket_event` for each linked ticket. A chat visitor
+without a verified identity, whether or not they typed an email, stays a separate person until an
+agent confirms who they are and merges them; how that person is stored is ARCH-02b (#114).
 
 ## 5. Owner-configurable customer panel tied to custom fields
 
