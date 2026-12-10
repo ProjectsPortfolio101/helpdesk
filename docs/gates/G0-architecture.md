@@ -17,7 +17,7 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-01b | #113 | Event log, outbox and audit design; ADRs 0006 and 0007, migrations 0012 to 0014 | #158 | Merged |
 | ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | PR #171 (re-apply of #164) | Merged |
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Merged (PR #166, 10 Dec 2026; 3 fix rounds) |
-| ARCH-02b | #114 | Real-time chat design | | In review (PR #186: ADRs 0009 to 0013, two diagrams) |
+| ARCH-02b | #114 | Real-time chat design | | Merged (PR #186, `f1672f5`, 10 Dec 2026): ADRs 0009 to 0013, two diagrams; one fix round; code review, QA, security approve; Mohsin approved (G2) |
 
 ## Questions Mohsin checks
 
@@ -143,7 +143,7 @@ backup expiry, and must exist before the first paying tenant (G4 gate item). PRD
 longer random Basic password from a secrets manager compared in constant time, Postmark's IP allowlist
 in production from day one, a replay check on the message ID, and reply threading that does not trust
 From alone (EML-01); SES signatures come with the planned move to SES. Question 11 answered 10 Dec 2026: **A,** a customer-safe `/requests`
-resource (PRD section 15, PRD PR to follow), built with the portal stories (WEB-03 #50); `/tickets` stays staff-only. Question 4 answered 10 Dec 2026: **B,** Google and Apple sign-in
+resource (PRD section 15, PRD PR #187 merged), built with the portal stories (WEB-03 #50); `/tickets` stays staff-only. Question 4 answered 10 Dec 2026: **B,** Google and Apple sign-in
 (IAM-03a #21, IAM-03b #117) moves to V1 with the stories kept unchanged (PRD PR #179); the OAuth
 callback is not on the MVP public list. The contract's three identity operations stay, unregistered, until V1.
 Conditions from the security check, posted on the stories that meet them:
@@ -244,6 +244,9 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
 From ADRs 0009 to 0013 (Fable, four runs, PR #186). 60 questions (0009: 11, 0010: 11, 0011: 9,
 0012: 15, 0013: 14). Copied here after the reviews, grouped for Mohsin as for ARCH-02a (security
 advisory check first). Already raised: recovery recommended off for the MVP (0009 Q2, 0010 Q7).
+Fix round 1 (security M1 to M6) reworded 0009 Q2, Q3, Q11; 0010 Q6, Q7; 0013 Q5, Q6, Q8, Q13.
+Code review's should-fix A (ADR 0012 line ~471, scan scope) is carried on CHT-04a (#56), not
+edited in the ADR; review follow-ups are on #43, #44, #46, #53, #56, #61, #62.
 
 ## Demo script (Mac mini)
 
@@ -262,7 +265,7 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | ARCH-01b | 1 outline, 4 examples | 4 of 4 (PR #158) |
 | ARCH-01c | 11 (6 scenarios, 1 outline with 5 examples) | 11 of 11 (PR #171; 56 lint and 89 integration tests) |
 | ARCH-02a | 10 (5 scenarios, 1 outline with 5 examples) | 10 of 10 (PR #166; 158 unit and 9 integration tests) |
-| ARCH-02b | 9 Checkable rules (design only) | 9 of 9 by the architect's self-check; reviews running |
+| ARCH-02b | 9 Checkable rules (design only) | 9 of 9, confirmed by QA at `094dae6` |
 
 ## Decisions taken during step 1
 
