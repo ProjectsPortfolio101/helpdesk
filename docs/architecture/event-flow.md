@@ -81,6 +81,7 @@ sequenceDiagram
 
 - **The audit log.** `audit_event` is written inside the same transaction as the action it
   records, and does not use the outbox (ADR 0007).
-- **Chat messages on the socket.** The API emits to the chat room straight after COMMIT and
-  clients heal gaps from REST by `seq` (PRD section 16). The realtime ADR (ARCH-02b, #114) decides
-  which socket events also ride the outbox.
+- **Chat messages on the socket.** The API emits to the chat rooms straight after COMMIT and
+  clients heal gaps from REST by `seq` (PRD section 16). ADR 0010 says which socket events ride
+  the outbox: every one with a commit behind it, through the `realtime` queue and a worker job
+  that publishes to the socket servers. The picture is `chat-message-sequence.md`.
