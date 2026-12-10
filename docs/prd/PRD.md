@@ -3107,11 +3107,20 @@ Scenario Outline: A chat ends
     | Tom   | ended by visitor |
 
 @CHT-07 @worker
-Scenario: A silent chat ends on its own
-  Given the silence limit is 30 minutes
-  When neither Tom nor Aisha sends a message for 30 minutes
+Scenario: A chat ends when the visitor stays silent
+  Given the silence limit is 5 minutes
+  And Aisha's message is the last one in the chat
+  When Tom sends nothing for 5 minutes
   Then the conversation ends with reason "ended after silence"
   And Tom sees "This chat has ended. Write again to start a new one"
+  And Aisha's chat slot is freed
+
+@CHT-07 @realtime
+Scenario: An agent who has not replied is reminded
+  Given Tom's message is the last one in the chat
+  When Aisha has not replied for 2 minutes
+  Then Aisha sees an on-screen alert "Tom is waiting for your reply" until she replies
+  And the chat does not end
 
 @CHT-07 @realtime
 Scenario: Visitor leaves
@@ -3150,7 +3159,8 @@ Scenario Outline: Transfer cannot target another workspace
 | Term or number | Value |
 | --- | --- |
 | Transcript email | Sent only when the visitor asks for it (PRD section 20 table, J2.6) |
-| Silence limit | Workspace setting changed by admins; default 30 minutes (proposed range 5 to 240 minutes). Counts from the last message by either side |
+| Silence limit | Workspace setting changed by admins; default 5 minutes (Mohsin, 10 Dec 2026; proposed range 1 to 60 minutes). Counts only the visitor's silence: it starts when an agent's message is the last one and restarts whenever the visitor writes. An agent's silence never ends a chat |
+| Agent reminder | When the visitor's message has waited 2 minutes (proposed) without an agent reply, the assigned agent sees an on-screen alert that stays until they reply (Mohsin, 10 Dec 2026) |
 | Coming back | A visitor who writes again after a chat ended starts a new conversation; the agent sees the earlier one in the chat panel (CHT-09) |
 
 #### CHT-08 Leave a message when the team is offline
