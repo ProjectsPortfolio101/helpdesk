@@ -34,3 +34,5 @@
 /infra/tunnel/                      @mhussain101
 /.env.example                       @mhussain101
 /packages/eslint-config/boundaries.json @mhussain101
+/packages/api-spec/src/events/      @mhussain101
+/packages/api-spec/src/public-operations/  @mhussain101
