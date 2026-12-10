@@ -175,7 +175,7 @@ export const updateUser = defineOperation({
     "the user's sessions (IAM-07). The owner's role cannot be changed here. A customer may call " +
     'it for their own ID only, and only with name, locale and timezone: another ID is a 404 ' +
     'and any other field a 403 (WEB-04).',
-  access: { kind: 'session', capability: 'user.create_end_user', audience: 'all' },
+  access: { kind: 'session', capability: 'user.create_end_user' },
   params: userParams,
   headers: unsafeHeaders,
   body: UpdateUserRequest,

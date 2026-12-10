@@ -9677,7 +9677,7 @@
           }
         },
         "x-capability": "user.create_end_user",
-        "x-audience": "all"
+        "x-audience": "staff"
       },
       "delete": {
         "operationId": "deactivateUser",
