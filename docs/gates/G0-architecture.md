@@ -248,6 +248,377 @@ Fix round 1 (security M1 to M6) reworded 0009 Q2, Q3, Q11; 0010 Q6, Q7; 0013 Q5,
 Code review's should-fix A (ADR 0012 line ~471, scan scope) is carried on CHT-04a (#56), not
 edited in the ADR; review follow-ups are on #43, #44, #46, #53, #56, #61, #62.
 
+Status: group A and group B to be answered by Mohsin.
+
+Prepared by the security reviewer on 10 Dec 2026 from `origin/main` at `f1672f5` (PR #186 merged).
+Sources: the "Questions Mohsin checks at G0" section at the end of each ADR; my security reviews on
+PR #186 (part 1, part 2, and the re-review after fix round 1); the code review and QA comments on
+the same PR.
+
+#### Counts
+
+- **60 questions:** ADR 0009 has 11, ADR 0010 has 11, ADR 0011 has 9, ADR 0012 has 15 and ADR 0013 has 14.
+- **Group A, accept together: 50 questions.**
+  - 3 are already settled by your chat identity decision (ADR 0013 questions 1, 2 and 3).
+  - 2 more fit decisions you have already made: ADR 0009 question 5 (your audit IP rule applies)
+    and question 9 (fits the decision to leave the visitor page trail out of the MVP).
+  - 4 come with a condition from my reviews (ADR 0009 Q3 and Q7, ADR 0011 Q9, ADR 0013 Q12), and
+    4 more carry a follow-up for a later story (ADR 0009 Q4 and Q5, ADR 0012 Q11, ADR 0013 Q10).
+    Most of the conditions are already written into the ADRs; the exception is ADR 0009 Q7.
+- **Group B, real choices: 9 decisions.** They cover 10 numbered questions, plus one decision with
+  no number in the ADRs: whether reports show declines per agent (my finding L7).
+- **Disagreements:** after fix round 1, the architect, the code reviewer, QA and I agree on every
+  recommendation below. There is one place where I would block if the other option were chosen:
+  B2, the separate realtime Valkey.
+- **Google and Apple sign-in (moved to V1):** none of these 60 questions depends on that decision.
+  The two ways a chat counts as verified are portal sign-in and the website's signed identity
+  (IAM-08).
+
+#### Words used here (one line each)
+
+- **Connection:** the live link that is always open between a browser and our server, and that carries chat as it happens (a "socket").
+- **Valkey:** a fast store that keeps data in memory. Today one copy runs the background jobs (email, SLA timers, webhooks); live chat also passes through it.
+- **Recovery:** a feature of the chat library. When a browser drops off for less than 2 minutes, it replays the live events the browser missed.
+- **Visitor token and JWT:** the two passes the chat widget holds. The token lasts 24 hours and is exchanged for a short pass (the JWT), which opens the connection and sends messages.
+- **Unverified requester:** the person record made from what an anonymous visitor typed. It is never linked to an existing customer automatically.
+- **Merge:** an agent links an unverified requester's chat to a real customer record.
+- **Erasure and export:** deleting, or handing over, a person's data at their request (PRV-02 and PRV-01).
+- **Workspace:** one of your customers' helpdesks.
+
+
+#### Group B: real choices, most important first
+
+##### B1. Merging an anonymous chat into a customer: when, and who may do it (ADR 0013 questions 5 and 8)
+
+**The question.** An anonymous visitor types "tom@acme.com". The agent believes it is Tom and wants
+to link the chat to Tom's customer record. When may the agent do it, and which agents may?
+
+**Options for when:**
+- **A. Only after the chat has ended.** While the chat is live, the panel says "Unverified" and shows none of Tom's tickets. A merge attempt says "End the chat first".
+- **B. During the chat as well.** The "Unverified" label stays and Tom's tickets stay hidden until the chat ends. Messages sent after the merge are still stored under the typed name. Tom's SLA and rules apply from the moment of the merge.
+
+**Options for who:**
+- **A. Any agent who can edit customers and can see the ticket.** Agents have this right by default, and every merge is in the audit log.
+- **B. Admins and owners only.**
+
+**Recommendation:** A and A: merge only after the chat has ended, by any agent with the right. The
+architect and I agree on "when"; it was my finding M4.
+
+**Pros and cons:**
+- After the chat ends (A): an impostor cannot talk an agent into a merge mid-chat and then ask "what
+  address or orders do you have for me?". It is also less to build than B. The cost: a real Tom who
+  chats without signing in gets his own SLA and priority only once the chat is over. Signing in to
+  the portal first links him at once.
+- During the chat (B): Tom's SLA applies sooner. But it is more to build, and the screen has to hide
+  things the merge has just linked, which is easy to get wrong later.
+- Any agent (A): in a team of 2 to 25 people, nobody waits for an admin. The audit log and the
+  correction in B4 cover mistakes. More people can make a wrong merge, though, and until it is
+  fixed a wrong merge puts a stranger's chat in a customer's portal and data export.
+- Admins only (B): fewer wrong merges, but admins become a queue, and in a small team the admin is
+  often away.
+
+**Question 8, which goes with this one:** when no customer exists yet, a "Save as customer" button
+creates one and merges in one step. It follows the same rule (only after the chat ends) and shows
+the same dialog. Nothing is linked automatically, even when the typed address later proves itself.
+
+**Conditions from my reviews, whatever you choose:**
+- The merge dialog says what counts as confirmation:
+  - a reply from the typed address that our email checks show really came from that address and
+    belongs to this conversation (finding L9: a reply with a forged sender is not proof); or
+  - a check outside the chat, such as calling back the number on record.
+- What the visitor types or says in the chat never counts as confirmation.
+- An agent who cannot see the ticket gets the same "not found" answer for every refusal (finding L8).
+
+**What it changes for your customers and costs:** their own customers' details are not disclosed to
+someone who only claimed a name. Linking happens a few minutes later than it could. Option A is the
+cheaper one to build.
+
+##### B2. A separate Valkey for live chat, with nothing written to disk (ADR 0010 question 6; ADR 0011 question 8 follows it)
+
+**The question.** Today one Valkey (256 MB) runs the email, SLA and webhook jobs and writes all of
+its contents to a file on disk. Live chat would pass message text and agent names through the same
+Valkey. Should live chat get its own small Valkey instead, one that keeps everything in memory only?
+
+**Options:**
+- **A. A separate live-chat Valkey:** memory only, with a size cap and a password, and never backed up (recommended; a condition of my review).
+- **B. One Valkey that rewrites its file daily** (the alternative in the ADR). I do not accept this one.
+- **C. One Valkey with no file at all:** not offered, because email and SLA jobs waiting in the queue would vanish on every restart.
+
+**Recommendation:** A.
+
+**Pros and cons:**
+- A:
+  - One anonymous visitor who floods a chat can no longer fill the shared store and stop email, SLA
+    timers and webhooks for every workspace (finding M3).
+  - Chat text never lands in a file or a backup, where an erasure request could not reach it.
+  - Losing this Valkey loses no message: messages live in the database, and browsers re-read them.
+  - It costs one more container to run and watch, about 256 MB more memory on the Mac mini, a short
+    devops story and, once hosted (G4), a second small instance with a small monthly bill.
+- B: nothing new to run. But chat text sits on disk and in backups for up to a day, and a flood can
+  still stop every workspace's email and SLA jobs.
+
+Three limits come with it. Normal visitors never notice them: a send limit per chat, at most 5
+connections per chat, and a cap on packet size.
+
+**What it changes:** email and SLA keep working even when someone abuses the chat, and erasure means
+what it says. The cost is one more small service.
+
+##### B3. A story to build the merge (ADR 0013 question 7)
+
+**The question.** The PRD has no story that builds the merge, the "Unverified" label or the
+correction. Should we add one?
+
+**Options:**
+- **A. A new CHT story in P2:** merging from the chat panel and from the customer page, the "Unverified" label, "Save as customer", the correction (B4), the audit and the admin guide note (recommended, and the architect's recommendation).
+- **B. Add it to CHT-09** (the agent's chat panel).
+- **C. No merge in the MVP:** move it to V1.
+
+**Recommendation:** A.
+
+**Pros and cons:**
+- A: a small, clearly bounded story with its own security review, so its tests do not get lost. It
+  adds one story to P2's work and budget, and one more security review for you to approve (G2).
+- B: no new story. But CHT-09 becomes large, and a privacy-sensitive feature is mixed into a
+  screen-layout story, which makes review harder.
+- C: less to build. But every anonymous chat stays a separate, unlinked person for ever, so a
+  customer's history is scattered. Your G0 decision ("an agent can merge it after confirming who it
+  is") and the PRD would also have to change.
+
+**What it changes:** with A or B, agents can bring an anonymous chat into the customer's history once
+it is confirmed. With C they cannot.
+
+##### B4. Fixing a wrong merge by merging again (ADR 0013 question 6)
+
+**The question.** An agent merges a chat into the wrong customer. How is it put right?
+
+**Options:**
+- **A. Merge again, into the right customer** (recommended; my finding M5; already in the ADR). The chat's ticket and its "merged into" link move together, and both steps are in the audit log. There is no way back to "unverified": if the right person is not a customer yet, the agent creates them first.
+- **B. An "unmerge" button** that returns the chat to unverified, then a fresh merge.
+- **C. No tool in the MVP:** we fix it by hand when asked.
+
+**Recommendation:** A.
+
+**Pros and cons:**
+- A: one action that fixes it, and the wrong customer's portal, emails and data export no longer
+  hold the stranger's chat.
+- B: more states, more code and more tests, for the same result.
+- C: until someone fixes it by hand, the wrong customer's data export hands a stranger's chat to
+  them. Under UK GDPR that can be a personal data breach.
+
+**What a correction cannot do:** recall emails already sent to the wrong customer. The workspace may
+then have to decide whether that is a reportable breach (UK and EU GDPR give 72 hours). The admin
+guide will say so and point to the audit record (finding N4).
+
+**What it changes:** an agent's mistake is cheap to fix and stays out of data requests.
+
+##### B5. Erasing a customer also erases anonymous chats that typed their address (ADR 0013 question 9)
+
+**The question.** A customer asks to be erased. Do we also erase anonymous chats in which someone
+typed that customer's email address, even if they were never merged?
+
+**Options:**
+- **A. Yes.** The data export, by contrast, includes only the chats that were merged into the customer (recommended; the architect and I agree).
+- **B. No:** erase only the customer's own chats and the ones merged into them.
+- **C. List them,** and let the admin tick which ones to erase.
+
+**Recommendation:** A.
+
+**Pros and cons:**
+- A: the address is that customer's personal data, whoever typed it, so the erasure is complete.
+  Deleting a stranger's chat discloses nothing to anyone; sending it to the customer would. The
+  catch: if an impostor used the address, the impostor's chat (perhaps evidence of fraud) is erased
+  too. The audit record counts these chats separately.
+- B: an impostor's chat is kept, but the customer's address stays in our data after we said
+  "erased". That is incomplete erasure and a complaint risk.
+- C: a person decides, but it is slower, easy to get wrong and needs more screens.
+
+**What it changes:** erasure requests are honoured in full. A workspace may lose the record of an
+impostor's chat.
+
+##### B6. Switch "recovery" off for the MVP (ADR 0009 question 2, the same decision as ADR 0010 question 7)
+
+**The question.** Should we switch off the chat library's feature that replays missed live events
+after a short drop?
+
+**Options:**
+- **A. Off** (recommended by the architect and me).
+- **B. On,** with three extra protections and their tests: a replay goes only to the same kind of user that dropped off, replays are limited per IP address, and a test proves that a visitor gets no staff events.
+
+**Recommendation:** A.
+
+**Pros and cons:**
+- A:
+  - Closes the hole I found (M1): a visitor could have replayed the staff side of their own chat.
+  - Stops anyone making the server do expensive replays across every workspace.
+  - Means less code and fewer tests.
+  - Loses no messages: the widget and the agent app already re-read missed messages from the
+    database after every reconnect.
+  - The costs: a one-line change to ADR 0001, typing indicators from a drop are not replayed
+    (nobody notices), and a small database read on each reconnect.
+- B: keeps a library feature, but it relies on our own code wrapped around the library, which has
+  to be re-tested at every upgrade, and some risk remains.
+
+**What it changes:** nothing your customers can see, and it is cheaper to build.
+
+##### B7. The widget's short pass lasts 15 minutes (ADR 0009 question 11; this is ADR 0008 question 16)
+
+**The question.** How long should the widget's short pass (JWT) last?
+
+**Options:**
+- **A. 15 minutes,** renewed quietly by the widget, with the 24-hour visitor token behind it (recommended by the architect and me).
+- **B. One pass that lasts 24 hours.**
+
+**Recommendation:** A.
+
+**Pros and cons:**
+- A: a stolen pass (from a shared computer, a browser extension or malware) works for at most 15
+  minutes, and less once the real visitor moves to another page. The widget renews it about every
+  15 minutes while a chat is open. That is a little more traffic, and the renewal code is built
+  either way.
+- B: simpler. But a stolen pass can read and write that chat until the visitor's next page view,
+  and for a whole day if the visitor has left.
+
+**What it changes:** nothing in normal use, and the cost is negligible.
+
+##### B8. How a new chat gets its group (ADR 0012 question 6)
+
+**The question.** Which group of agents is a new chat offered to? The PRD does not say.
+
+**Options:**
+- **A. A workspace setting, "chats go to this group",** applied when the chat starts. With no group set, the chat goes to any available agent (recommended).
+- **B. The visitor picks a department on the pre-chat form** (for example Sales or Support), and the admin chooses which groups appear there.
+- **C. No groups for chat in the MVP:** every chat goes to any available agent.
+
+**Recommendation:** A, and B later in V1 if customers ask for it.
+
+**Pros and cons:**
+- A: simple, and enough for most teams of 2 to 25. A workspace with two teams cannot split chats by
+  topic.
+- B: suits workspaces with separate teams. But it is more to build, the form gets an extra field
+  (which can mean fewer chats started), and it needs a rule for a department with nobody online.
+- C: simplest. But a workspace where only Support should take chats cannot set that up.
+
+Transfer to another group works with every option. Security is the same for all three: offers
+still go only to agents of the right workspace and group.
+
+**What it changes:** with A, admins choose where chats land, and visitors see no extra question.
+
+##### B9. Showing declined and missed chat offers per agent in reports (RPT-01; my finding L7)
+
+**The question.** Should the reporting dashboard (RPT-01, built in P6) show, for each agent, how
+many chat offers they declined or let run out?
+
+**Context.**
+- The system keeps a row for every chat offer, because routing needs it.
+- The PRD already says declines are "counted for reporting" (CHT-04).
+- The PRD already shows some figures per agent: replies, solved tickets and first reply time.
+  Admins see them, and each agent sees their own row.
+
+**Options:**
+- **A. Per agent,** shown the same way as the existing per-agent figures (admins see all, agents see their own row).
+- **B. Team totals only,** per group, with no names.
+- **C. No decline figures in the MVP.**
+
+**Recommendation:** A, on three conditions:
+- the raw offer rows are kept for 90 days, then only the counts;
+- no per-agent idle time is reported;
+- the admin guide tells workspaces to inform their agents.
+
+**Pros and cons:**
+- A: a manager can see who is missing chats, which is useful in a small team and consistent with
+  the existing per-agent figures. But it is monitoring of staff, so each workspace must be open
+  with its agents about it (UK GDPR transparency). A "missed" offer can also be unfair, for example
+  when the agent was on a call.
+- B: less intrusive, but the manager cannot act on one person's pattern.
+- C: nothing to build in P6, but it contradicts CHT-04's "counted for reporting".
+
+**Not urgent:** this can be decided when RPT-01 is refined in P6. Whatever you choose, the offer
+rows need a retention period (PRV-03), and the cleanup of the event log must include the "status
+changed" events.
+
+**What it changes:** your customers get a staffing insight, and carry a small privacy duty towards
+their own staff.
+
+
+#### Group A: accept together (50)
+
+Accepting means taking the ADR's recommended answer. "Condition" marks something from my reviews
+that goes with accepting.
+
+##### ADR 0009: connections, rooms and who may listen
+
+- **Q1** Staff and visitors get separate channels, so a staff-only event can never reach a visitor; an event for both sides is sent twice. Accept.
+- **Q3** A replaced visitor token keeps working for 30 seconds, so a page change in the middle of a swap does not end the chat. Accept. Condition (my M2), now in the ADR: the 30 seconds can be used once per swap, and the short pass carries a generation number, so a swap also cuts off copied passes.
+- **Q4** If a copied visitor token is reused, the chat ends for the real visitor too, because we cannot tell the two apart. Accept. Follow-up L5: record it as a suspected theft (a history step and a count), not just "visitor left".
+- **Q5** A refused attempt by an agent to watch a chat or ticket is written to the audit log of the agent's own workspace, under the area "data". Accept "data". Your audit IP rule (kept 30 days, then deleted, no hash) applies to these rows. Follow-up: an hourly cap per agent on these rows.
+- **Q6** Refusals by anonymous visitors are counted, not written to the audit log, so nobody can flood the log. Accept.
+- **Q7** A quiet change of rights (a ticket moved out of an agent's scope, an agent removed from a group) can take up to 60 seconds to reach an open connection; a sign-out takes about a second. Accept, with a correction and conditions:
+  - The question understates the exposure: in those 60 seconds the agent can also receive the visitor's chat messages, not only typing signals.
+  - Conditions (my L1 and L3):
+    - every way of ending a session cuts the connection at once: sign-out, password change or reset, "sign out other devices", and an admin ending someone's sessions;
+    - role, scope and group changes do the same, so the 60 seconds covers only a lost signal;
+    - this plumbing is built before the first chat story;
+    - a connection is dropped after 2 re-checks in a row fail.
+- **Q8** WebSocket only; a network that blocks it falls back to checking for new messages every 5 seconds. Accept.
+- **Q9** No live connection for portal customers, and none for the widget before a chat starts. Accept. This fits your decision to leave the visitor page trail out of the MVP.
+- **Q10** Room names gain a workspace prefix, so they differ from PRD section 16, plus a one-line change to the repo map. Accept.
+
+##### ADR 0010: message numbering and delivery
+
+- **Q1** The ticket is locked before the chat (as in ADR 0006), so one line of PRD section 16 changes. Accept.
+- **Q2** Internal notes get no message number, so a visitor can neither see nor count them. Accept.
+- **Q3** Every chat message is delivered two ways: directly for speed, and through the outbox (the guaranteed queue) as a backstop. The cost is one small background job per message. Accept.
+- **Q4** Single chat lines are not sent to webhooks and Slack as "comment added"; integrators get "chat started" and "chat ended". Accept.
+- **Q5** A new internal event, `access.revoked` ("disconnect these connections"), is never sent to webhooks. Accept.
+- **Q8** Agents send chat messages over the live connection only, and the ticket's public reply box is disabled while a chat is live; visitors can also send through the normal API. Accept. An agent whose connection drops sees the message wait, not disappear.
+- **Q9** Each message's client ID must be a random ID in the standard format (UUID); nothing has been released yet. Accept.
+- **Q10** The size of the live stream rests on an estimate until the load test in P6, which includes a server restart at peak. Accept. With recovery off (B6) the stream matters less.
+- **Q11** The listed differences from the PRD and ADRs 0008 and 0009 are acceptable. Accept, given your group B answers.
+
+##### ADR 0011: who is online
+
+- **Q1** The system sets an agent to Away after 15 idle minutes and to Offline after 10 minutes without a connection. The agent comes back only by choosing Online. Accept: chats are not offered to someone who has walked away.
+- **Q2** No chat offers from the moment an agent has no connection (the PRD said after 60 seconds). Accept.
+- **Q3** Deadlines are checked every 10 seconds, so "2 minutes" means 120 to 130 seconds, and a crashed server is noticed up to 90 seconds late. Accept.
+- **Q4** After an outage on our side, every timer restarts, so no chat is handed away or ended because we were down. Accept.
+- **Q5** A visitor who can only check for messages every 5 seconds counts as present; an agent in the same position does not. Accept.
+- **Q6** The widget is told only whether anyone is available (yes or no), never how many or who. Accept.
+- **Q7** Colleagues see someone connect or drop up to 10 seconds late; a status the agent chose shows within a second. Accept.
+- **Q8** Who is online is kept in the live-chat Valkey; the status the agent chose is kept in the database. Accept; it follows B2.
+- **Q9** The listed differences are acceptable. Accept. Condition: the "drop after 2 failed re-checks" rule from Q7 of ADR 0009, without which an online marker could outlive a database outage unchecked.
+
+##### ADR 0012: routing chats to agents
+
+- **Q1** The chat queue and the offers live in the main database, not in Valkey, which changes the PRD. Accept.
+- **Q2** Nobody gets a chat without accepting it, even on a transfer to a named agent. Accept.
+- **Q3** A transferred chat leaves the sender at once and waits, first in line, for the receiver. If nobody accepts, it is offered to the group; after 5 minutes the visitor gets the leave-a-message form. Accept. A small decision for CHT-07: today any agent who may transfer and can see the ticket can transfer a colleague's live chat, even to themselves; whether only the assigned agent may do so can be settled there.
+- **Q4** An open offer holds one of the agent's chat slots for its 30 seconds. Accept.
+- **Q5** Everyone is asked once before anyone is asked twice; an agent who declined is not asked again, and one who did not answer is. Accept.
+- **Q7** An agent limited to their own tickets is offered their group's chats but sees no preview until they accept. Accept.
+- **Q8** The "chat ended" event gains a reason (agent ended, visitor left, left unanswered, no agent), and webhooks receive it. Accept the names.
+- **Q9** A new event, "chat requeued", is not sent to webhooks in the MVP; it is easy to open later and hard to withdraw. Accept.
+- **Q10** Notices such as "Aisha joined the chat" are not stored as messages; the ticket history shows each change of agent. Accept.
+- **Q11** A new request lets a visitor leave a chat (`POST /chat/sessions/{id}/leave`). Accept. Follow-up for CHT-04b: it falls under the per-chat visitor limit.
+- **Q12** Accept and decline are normal API requests; the live connection only announces. Accept.
+- **Q13** While a chat is live, its ticket's assignee changes only by accept or transfer, not from the ticket screen and not by a rule. Accept.
+- **Q14** The 5 minutes count from the chat's last entry into the queue, and queue position goes by when it first started, so a transferred chat goes first. Accept.
+- **Q15** The listed differences are acceptable. Accept.
+
+##### ADR 0013: the anonymous chat visitor
+
+- **Q1** A visitor who is not signed in always becomes a new, separate "unverified" person, even if they type an existing customer's address. The typed address is used only to email them about this chat. **Settled:** your G0 chat identity decision.
+- **Q2** "Same response either way" is proven by the code doing the same work (it never reads the customer list on this path), not by timing. **Settled:** this is how your decision is tested, and it is a stronger test than timing.
+- **Q3** Each anonymous chat makes its own person, so three chats are three unverified people until an agent merges them. **Settled:** it follows from your chat identity decision.
+- **Q4** A merge moves the chat's ticket to the customer and changes nothing on the customer's record; the typed address is dropped. Accept.
+- **Q10** Erasure is confirmed by typing the email, or the name when there is no email, and a person with a live chat cannot be erased until the chat ends. Accept. Follow-up: that block also covers the typed-address chats that B5 erases.
+- **Q11** In a Restricted workspace (only allowed domains may open tickets), the pre-chat form requires an address and checks it against the allow and block lists, as the web form does; it never asks "is this a known customer". Accept.
+  - This turns "Require email" on only for Restricted workspaces, which fits your decision that it is off by default.
+  - A typed address is not proof, exactly as with the web form today.
+  - The stricter option (only signed-in visitors may chat in a Restricted workspace) remains if you want Restricted to mean "proven people only".
+- **Q12** The leave-a-message form (CHT-08) follows the web form's rule (matched by address, like email). Accept, together with the caps on mail to unproven addresses, now in the ADR (my M6).
+- **Q13** A new webhook event, "user merged", carries IDs only, so an integrator can follow a merge. Accept.
+- **Q14** The listed differences are acceptable. Accept.
+
 ## Demo script (Mac mini)
 
 _Filled when INFRA-02a and ARCH-01a merge:_ clean clone, `pnpm install`, `pnpm stack:up`, migrate,
