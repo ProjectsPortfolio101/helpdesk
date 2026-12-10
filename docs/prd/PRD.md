@@ -5930,10 +5930,11 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 | Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). |
 | Deleted tickets | `GET /deleted_tickets`, `POST /deleted_tickets/{id}/restore`, `DELETE /deleted_tickets/{id}` | DELETE removes for good (`ticket.delete_permanently`). |
 | Ticket events | `GET /tickets/{id}/events` | Read-only audit trail. |
-| Comments | `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments` | `public` flag; end users forced public. |
+| Comments | `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments` | `public` flag. Staff only: customers read and reply through `/requests`. |
+| Requests (customers) | `GET /requests`, `GET /requests/{id}`, `GET/POST /requests/{id}/comments` | The customer-safe view of the caller's own tickets (WEB-03): subject, customer-facing status, public comments, attachments and dates only; never internal notes, assignee, group, priority, tags, SLA timers or internal fields. Replies are always public; a reply to a closed request creates a follow-up. Another customer's request is 404. `/tickets` stays staff-only (G0, Mohsin, 10 Dec 2026). |
 | Attachments | `POST /uploads` (returns token), `GET /attachments/{id}/download` | Upload then reference token in comment. |
 | Search | `GET /search?query=` | Mixed results with `result_type`. |
-| Users | `GET/POST /users`, `GET/PATCH/DELETE /users/{id}`, `GET /users/me`, `POST /users/{id}/export`, `POST /users/{id}/erase` | DELETE deactivates; erase is PRV-02. |
+| Users | `GET/POST /users`, `GET/PATCH/DELETE /users/{id}`, `GET/PATCH /users/me`, `PATCH /users/{id}/agent_settings`, `POST /users/{id}/export`, `POST /users/{id}/erase` | DELETE deactivates; erase is PRV-02. `PATCH /users/me`: everyone's own name, language and time zone. `PATCH /users/{id}`: staff only, a customer's profile. `PATCH /users/{id}/agent_settings`: role (agent or admin only), ticket scope and chat capacity (`user.manage_agents`); the owner role is never set here (G0, security H1 and S1 on ARCH-02a). |
 | Identities | `GET /users/me/identities`, `POST /users/me/identities/{provider}/link`, `DELETE /users/me/identities/{id}` | IAM-03 (V1). |
 | Sessions | `GET /users/me/sessions`, `DELETE /users/me/sessions/{id}` |  |
 | Organisations | `GET/POST /organizations`, `GET/PATCH/DELETE /organizations/{id}` |  |
@@ -6017,7 +6018,8 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `user.reset_2fa` | No | No | Agents only | Yes |
 | `chat.accept` / `chat.transfer` | No | Yes | Yes | Yes |
 | `user.read` (end users) | Self | Yes | Yes | Yes |
-| `user.create_end_user` / edit end user | Self (profile only) | Yes | Yes | Yes |
+| `user.update_self` (own name, language, time zone) | Self | Self | Self | Self |
+| `user.create_end_user` / edit end user | No | Yes | Yes | Yes |
 | `user.manage_agents` (invite, role, groups, scope, deactivate) | No | No | Yes, except owner | Yes |
 | `org.manage` | No | Read; edit notes | Yes | Yes |
 | `identity.link` (Google, Apple) | Self | No (V1 SSO) | No | No |
