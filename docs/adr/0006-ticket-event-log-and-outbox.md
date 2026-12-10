@@ -196,7 +196,7 @@ Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
   hand (Postgres 18.7): a migrator that is the owner but not a superuser validates a foreign key
   under the table's forced RLS, so with `app.tenant_id` unset it sees no row and accepts orphans.
   Here that is harmless (demo data only before G4, and the down empties the table); for any later
-  foreign key on a populated tenant table it is not (follow-up for ADR 0002). The two-tenant
+  foreign key it is not: the rule is ADR 0002, section "Migrations under forced RLS". The two-tenant
   seed must insert an `outbox_event` row first and use its ID.
 - **Down loses the delivery log.** `0013_outbox.down.sql` empties `webhook_delivery` (with
   `TRUNCATE`, which RLS does not filter) as well as dropping `outbox_event`: every delivery attempt
