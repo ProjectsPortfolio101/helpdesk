@@ -51,9 +51,9 @@ const ids = {
 
 const dashboard = () => loadDashboard();
 const hasCostOrTokens = (e) => FILTERED_METRIC.test(e);
-const FABLE_CAP = JSON.parse(
-  readFileSync(join(ROOT, '.claude', 'budget.json'), 'utf8'),
-).fable_cap_usd;
+/** A repo input file as it is right now (the real file, read at test time, never a copy of its numbers). */
+const repoJson = (rel) => JSON.parse(readFileSync(join(ROOT, rel), 'utf8'));
+const FABLE_CAP = repoJson('.claude/budget.json').fable_cap_usd;
 /** Panels that are project-wide by design: the agent, model and effort variables must not reach them. */
 const PROJECT_WIDE = [T.fable, T.fableOverTime];
 
@@ -371,7 +371,7 @@ describe(`${ids.slice} (@unit)`, () => {
       assert.ok(variableByName(d, name), `variable "${name}" is missing`);
     }
     const phase = JSON.stringify(variableByName(d, 'phase'));
-    for (const id of ['P0', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'])
+    for (const id of Object.keys(repoJson('.claude/budget.json').phases))
       assert.ok(phase.includes(id), `phase variable lacks ${id}`);
     assert.match(phase, /All|includeAll":\s*true/);
   });
@@ -700,12 +700,14 @@ async function inSandbox(body) {
   }
 }
 
-/** Replaces the "<from> to <to>" weeks cell of one phase row in the sandbox copy of BUILD-PLAN.md. */
-function setWeeks(sb, id, from, to) {
-  const row = new RegExp(`^(\\|\\s*${id}\\b[^|]*\\|)\\s*\\d+\\s+to\\s+\\d+\\s*\\|`, 'm');
+/** Gives one phase `count` planned weeks in the sandbox copy of BUILD-PLAN.md, keeping its first week. */
+function setWeeks(sb, id, count) {
+  const row = new RegExp(`^(\\|\\s*${id}\\b[^|]*\\|)\\s*(\\d+)\\s+to\\s+\\d+\\s*\\|`, 'm');
   const text = sb.readText('BUILD-PLAN.md');
-  assert.match(text, row, `BUILD-PLAN.md has no weeks row for ${id}`);
-  sb.writeText('BUILD-PLAN.md', text.replace(row, `$1 ${from} to ${to} |`));
+  const m = text.match(row);
+  assert.ok(m, `BUILD-PLAN.md has no weeks row for ${id}`);
+  const from = Number(m[2]);
+  sb.writeText('BUILD-PLAN.md', text.replace(row, `$1 ${from} to ${from + count - 1} |`));
 }
 
 /** One Phases-table query by ref id (A start, B planned or actual end, C budget), as PromQL text. */
@@ -716,25 +718,59 @@ const phaseConst = (n, id) => `label_replace(vector(${n}), "phase", "${id}", "",
 /** The Fable cap the dashboard currently uses, read from the cap panel's `vector(<cap>)` target. */
 const fableExprs = (d, title = T.fable) => exprsOf(panelByTitle(d, title));
 
+/** Planned weeks of one phase as the generator reads them: the "<from> to <to>" cell, counted inclusive. */
+function plannedWeeks(planText, id) {
+  const row = new RegExp(`^\\|\\s*${id}\\b[^|]*\\|\\s*(\\d+)\\s+to\\s+(\\d+)\\s*\\|`, 'm');
+  const m = planText.match(row);
+  assert.ok(m, `BUILD-PLAN.md has no weeks row for ${id}`);
+  return Number(m[2]) - Number(m[1]) + 1;
+}
+/**
+ * Values for the edits below, all derived from the sandbox copy of the real inputs so that they always
+ * differ from them (a fixed number could one day equal the real one and turn "the edit shows up" into
+ * a no-op). `p1Start` is twelve days after P0 started, nudged a day if it equals the real P1 start.
+ */
+function editedValues(sb) {
+  const budget = JSON.parse(sb.readText('.claude/budget.json'));
+  const phase = JSON.parse(sb.readText('docs/phase.json'));
+  const p0Start = Date.parse(phase.started_at.P0);
+  let p1Start = p0Start + 12 * 86400 * 1000;
+  if (p1Start === Date.parse(phase.started_at.P1)) p1Start += 86400 * 1000;
+  return {
+    oldCap: budget.fable_cap_usd,
+    newCap: budget.fable_cap_usd + 71,
+    p0Budget: budget.phases.P0.budget_usd,
+    oldP1Budget: budget.phases.P1.budget_usd,
+    newP1Budget: budget.phases.P1.budget_usd + 75,
+    p0Start,
+    p1Start,
+    p1Iso: new Date(p1Start).toISOString().replace('.000Z', 'Z'),
+    oldP1Weeks: plannedWeeks(sb.readText('BUILD-PLAN.md'), 'P1'),
+  };
+}
+
 describe(`${REBUILD} (@unit)`, () => {
   test('@INFRA-05 an edit to the Fable cap, a phase budget, a phase start or the planned weeks shows in the dashboard after one generation', async () => {
     await inSandbox((sb) => {
       assert.equal(sb.run().status, 0, 'first generation');
-      const p0Start = Date.parse(JSON.parse(sb.readText('docs/phase.json')).started_at.P0);
+      const v = editedValues(sb);
       assert.ok(
-        fableExprs(sb.dashboard()).includes('vector(150)'),
-        'baseline: the real cap is 150',
+        fableExprs(sb.dashboard()).includes(`vector(${v.oldCap})`),
+        `baseline: the cap in .claude/budget.json is ${v.oldCap}`,
       );
 
       sb.editJson('.claude/budget.json', (b) => {
-        b.fable_cap_usd = 321;
-        b.phases.P1.budget_usd = 275;
+        b.fable_cap_usd = v.newCap;
+        b.phases.P1.budget_usd = v.newP1Budget;
       });
       sb.editJson('docs/phase.json', (p) => {
         p.current_phase = 'P1';
-        p.started_at.P1 = '2026-12-20T00:00:00Z';
+        p.started_at.P1 = v.p1Iso;
+        // A made-up P1 start must not sit after a real later start, so later phases are "not started".
+        for (const id of Object.keys(p.started_at)) if (id > 'P1') p.started_at[id] = null;
       });
-      setWeeks(sb, 'P1', 3, 8); // six planned weeks
+      const newWeeks = v.oldP1Weeks + 3;
+      setWeeks(sb, 'P1', newWeeks);
       assert.equal(
         sb.run(['--check']).status,
         1,
@@ -743,48 +779,50 @@ describe(`${REBUILD} (@unit)`, () => {
 
       assert.equal(sb.run().status, 0, 'regeneration after the edits');
       const d = sb.dashboard();
-      const p1Start = Date.parse('2026-12-20T00:00:00Z');
 
       // Fable cap: both cap panels, and the amber (0.8 x cap) and red (cap) steps.
       for (const title of [T.fable, T.fableOverTime]) {
         const exprs = fableExprs(d, title);
         assert.ok(
-          exprs.includes('vector(321)'),
+          exprs.includes(`vector(${v.newCap})`),
           `"${title}" must use the new cap: ${exprs.join(' | ')}`,
         );
-        assert.ok(!exprs.includes('vector(150)'), `"${title}" still shows the old cap`);
+        assert.ok(!exprs.includes(`vector(${v.oldCap})`), `"${title}" still shows the old cap`);
       }
       const steps = panelByTitle(d, T.fable).fieldConfig.defaults.thresholds.steps.map(
         (s) => s.value,
       );
-      assert.ok(steps.includes(321), `red step must be the new cap, got ${steps}`);
+      assert.ok(steps.includes(v.newCap), `red step must be the new cap, got ${steps}`);
       assert.ok(
-        steps.some((v) => v !== null && Math.abs(v - 256.8) < 1e-6),
-        `amber step must be 80% of 321, got ${steps}`,
+        steps.some((x) => x !== null && Math.abs(x - v.newCap * 0.8) < 1e-6),
+        `amber step must be 80% of ${v.newCap}, got ${steps}`,
       );
 
       // Phase budget: P1 changed, P0 did not.
       const budgets = phaseTableExpr(d, 'C');
       assert.ok(
-        budgets.includes(phaseConst(275, 'P1')),
-        'P1 budget 275 missing from the Phases table',
+        budgets.includes(phaseConst(v.newP1Budget, 'P1')),
+        `P1 budget ${v.newP1Budget} missing from the Phases table`,
       );
-      assert.ok(!budgets.includes('vector(200)'), 'the old P1 budget 200 is still there');
-      assert.ok(budgets.includes(phaseConst(600, 'P0')), 'P0 budget must be unchanged');
-
-      // Phase start: P1 starts when edited, P0 now ends then, P1 is planned for six weeks.
-      assert.ok(phaseTableExpr(d, 'A').includes(phaseConst(p1Start, 'P1')), 'P1 start missing');
       assert.ok(
-        phaseTableExpr(d, 'A').includes(phaseConst(p0Start, 'P0')),
+        !budgets.includes(phaseConst(v.oldP1Budget, 'P1')),
+        `the old P1 budget ${v.oldP1Budget} is still there`,
+      );
+      assert.ok(budgets.includes(phaseConst(v.p0Budget, 'P0')), 'P0 budget must be unchanged');
+
+      // Phase start: P1 starts when edited, P0 now ends then, P1 is planned for the new number of weeks.
+      assert.ok(phaseTableExpr(d, 'A').includes(phaseConst(v.p1Start, 'P1')), 'P1 start missing');
+      assert.ok(
+        phaseTableExpr(d, 'A').includes(phaseConst(v.p0Start, 'P0')),
         'P0 start must be unchanged',
       );
       assert.ok(
-        phaseTableExpr(d, 'B').includes(phaseConst(p1Start, 'P0')),
+        phaseTableExpr(d, 'B').includes(phaseConst(v.p1Start, 'P0')),
         'P0 must end where P1 starts',
       );
       assert.ok(
-        phaseTableExpr(d, 'B').includes(phaseConst(p1Start + 6 * WEEK_MS, 'P1')),
-        'P1 planned end must be its start plus six weeks',
+        phaseTableExpr(d, 'B').includes(phaseConst(v.p1Start + newWeeks * WEEK_MS, 'P1')),
+        `P1 planned end must be its start plus ${newWeeks} weeks`,
       );
       assert.equal(
         variableByName(d, 'phase').current.value,
@@ -844,28 +882,34 @@ describe(`${REBUILD} (@unit)`, () => {
       const w = sb.startWatch();
       try {
         await eventually(() => existsSync(sb.out), 'the first tick writes the dashboard');
-        assert.ok(fableExprs(sb.dashboard()).includes('vector(150)'), 'baseline cap');
+        const v = editedValues(sb);
+        assert.ok(fableExprs(sb.dashboard()).includes(`vector(${v.oldCap})`), 'baseline cap');
 
         sb.editJson('.claude/budget.json', (b) => {
-          b.fable_cap_usd = 321;
+          b.fable_cap_usd = v.newCap;
         });
         await eventually(
-          () => fableExprs(sb.dashboard()).includes('vector(321)'),
+          () => fableExprs(sb.dashboard()).includes(`vector(${v.newCap})`),
           'the new Fable cap reaches the file',
         );
 
-        const start = Date.parse('2026-12-20T00:00:00Z');
+        const start = v.p1Start;
         sb.editJson('docs/phase.json', (p) => {
-          p.started_at.P1 = '2026-12-20T00:00:00Z';
+          p.started_at.P1 = v.p1Iso;
+          for (const id of Object.keys(p.started_at)) if (id > 'P1') p.started_at[id] = null;
         });
         await eventually(
           () => phaseTableExpr(sb.dashboard(), 'A').includes(phaseConst(start, 'P1')),
           'the new phase start reaches the file',
         );
 
-        setWeeks(sb, 'P1', 2, 9); // eight planned weeks
+        const newWeeks = v.oldP1Weeks + 4;
+        setWeeks(sb, 'P1', newWeeks);
         await eventually(
-          () => phaseTableExpr(sb.dashboard(), 'B').includes(phaseConst(start + 8 * WEEK_MS, 'P1')),
+          () =>
+            phaseTableExpr(sb.dashboard(), 'B').includes(
+              phaseConst(start + newWeeks * WEEK_MS, 'P1'),
+            ),
           'the new planned weeks reach the file',
         );
 
@@ -890,6 +934,7 @@ describe(`${REBUILD} (@unit)`, () => {
           'first write and one interval tick',
         );
         const data = sb.dashboard();
+        const v = editedValues(sb);
 
         // Same data, different bytes: the watcher must leave the file exactly as it is.
         const reformatted = `${JSON.stringify(data, null, '\t')}\n`;
@@ -917,12 +962,12 @@ describe(`${REBUILD} (@unit)`, () => {
         );
 
         // Saved properly: it recovers on its own.
-        sb.writeText(
-          '.claude/budget.json',
-          good.replace('"fable_cap_usd": 150', '"fable_cap_usd": 222'),
-        );
+        const fixedCap = v.oldCap + 72;
+        const fixed = good.replace(/("fable_cap_usd":\s*)[\d.]+/, `$1${fixedCap}`);
+        assert.notEqual(fixed, good, 'the fixed budget file must differ from the original');
+        sb.writeText('.claude/budget.json', fixed);
         await eventually(
-          () => fableExprs(sb.dashboard()).includes('vector(222)'),
+          () => fableExprs(sb.dashboard()).includes(`vector(${fixedCap})`),
           'the fixed input reaches the file',
         );
       } finally {
@@ -932,26 +977,31 @@ describe(`${REBUILD} (@unit)`, () => {
   });
 
   test('@INFRA-05 a phase with no Weeks row in BUILD-PLAN.md stops the generator with a message that names the phase', async () => {
+    // Phase ids come from the real budget file: remove the plan row of its last phase, and add a phase
+    // one number past it. No phase id is assumed to exist.
+    const phaseIds = Object.keys(repoJson('.claude/budget.json').phases);
+    const lastId = phaseIds.at(-1);
+    const extraId = `P${Math.max(...phaseIds.map((id) => Number(id.slice(1)))) + 1}`;
     const cases = [
       {
-        what: 'the P3 row is removed from the plan',
-        id: 'P3',
+        what: `the ${lastId} row is removed from the plan`,
+        id: lastId,
         breakIt: (sb) =>
           sb.writeText(
             'BUILD-PLAN.md',
             sb
               .readText('BUILD-PLAN.md')
               .split('\n')
-              .filter((line) => !/^\|\s*P3\b/.test(line))
+              .filter((line) => !new RegExp(`^\\|\\s*${lastId}\\b`).test(line))
               .join('\n'),
           ),
       },
       {
-        what: 'a phase P7 is added to the budget but not to the plan',
-        id: 'P7',
+        what: `a phase ${extraId} is added to the budget but not to the plan`,
+        id: extraId,
         breakIt: (sb) =>
           sb.editJson('.claude/budget.json', (b) => {
-            b.phases.P7 = { name: 'Extra', budget_usd: 10 };
+            b.phases[extraId] = { name: 'Extra', budget_usd: 10 };
           }),
       },
     ];

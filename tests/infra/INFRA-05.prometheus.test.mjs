@@ -570,7 +570,7 @@ describe('@INFRA-05 The phase table equals the budget gate for each phase (@inte
       startIso: '',
     },
   ];
-  const dash = buildDashboard({ phases, fableCap: 150, current: 'P1' });
+  const dash = buildDashboard({ phases, fableCap: FABLE_CAP, current: 'P1' });
   const spendExpr = () => {
     const panel = panelByTitle(dash, T.phases);
     return panel.targets.find((t) => t.refId === refIdOfColumn(panel, 'Spend')).expr;
@@ -631,7 +631,7 @@ describe('@INFRA-05 The forecast waits for two days of data (@integration)', () 
           startIso: '',
         },
       ],
-      fableCap: 150,
+      fableCap: FABLE_CAP,
       current: 'P0',
     });
   const headline = async (elapsed) => {
