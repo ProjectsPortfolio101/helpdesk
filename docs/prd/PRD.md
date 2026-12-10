@@ -108,7 +108,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 
 ## 4. Scope and the MVP cut line
 
-The MVP is the 84 MVP rows of the feature map, grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
+The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
 
 | Epic | Code | Build phase | Weeks | Depends on |
 | --- | --- | --- | --- | --- |
@@ -1502,6 +1502,83 @@ Scenario: Result counts are announced
 
 - [ ] Results return in under 500 ms at p95 on the seeded 100k-ticket tenant (checked by: k6 script, PERF-07).
 - [ ] Search runs through a purpose-built database function that takes the workspace from the session, never as an input, and uses the search indexes; row-level security is never weakened for speed (checked by: security review).
+
+#### TKT-09 Delete and restore tickets
+
+**As** Aisha, an agent with permission to delete, **I want** to delete a ticket and restore it if I got it wrong, **so that** spam and test tickets leave the queue without losing anything by mistake.
+
+Phase P1 · Size M · Depends on: TKT-01, TKT-08 · Added at G0 (Mohsin, 10 Dec 2026)
+
+```gherkin
+@TKT-09 @api
+Scenario: A deleted ticket leaves every view and search
+  Given ticket 104 is Open and appears in the view "My open tickets"
+  When I delete ticket 104
+  Then ticket 104 appears in "Deleted tickets"
+  And it no longer appears in any other view or in search results
+
+@TKT-09 @api
+Scenario: Restore puts a ticket back exactly as it was
+  Given ticket 104 was Open, assigned to me with priority High when it was deleted
+  When I restore ticket 104 from "Deleted tickets"
+  Then ticket 104 is Open, assigned to me with priority High
+  And its history shows who deleted it and who restored it
+
+@TKT-09 @api
+Scenario: Deleted tickets are removed for good after 30 days
+  Given ticket 104 was deleted 30 days ago
+  When the nightly clean-up runs
+  Then ticket 104 is permanently deleted with its comments, attachments and AI logs
+  And the audit log records that 1 ticket was permanently deleted
+
+@TKT-09 @api
+Scenario: An admin can delete permanently before the 30 days
+  Given ticket 104 is in "Deleted tickets"
+  When Marco, an admin, deletes it permanently
+  Then ticket 104 can no longer be restored
+  And the audit log records the permanent deletion by Marco
+
+@TKT-09 @api
+Scenario: Nothing acts on a deleted ticket
+  Given ticket 104 is in "Deleted tickets"
+  When a trigger, automation or SLA check runs
+  Then ticket 104 is not changed and raises no notification
+
+@TKT-09 @api @security
+Scenario Outline: Only people with the right permission can delete
+  Given ticket 104 is Open
+  When <who> tries to <action> ticket 104
+  Then it is refused with "<message>"
+  And ticket 104 is unchanged
+  Examples:
+    | who                                   | action             | message          |
+    | an agent without permission to delete | delete             | Not allowed      |
+    | an agent with permission to delete    | permanently delete | Not allowed      |
+    | an admin of another workspace         | delete             | Ticket not found |
+
+@TKT-09 @ui @a11y
+Scenario: Deleted tickets view is accessible
+  Given there are 3 tickets in "Deleted tickets"
+  When I open "Deleted tickets" and restore one with the keyboard only
+  Then the view has no axe violations and the restored ticket leaves the list
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Delete | Soft delete: the ticket keeps every field, comment, attachment and its history; it is only marked deleted, with who and when |
+| "Deleted tickets" | A system view, like Zendesk's, listing deleted tickets with who deleted them and when, and the date they will be removed for good |
+| 30 days | Counted from the moment of deletion; the nightly clean-up removes tickets deleted 30 or more days ago |
+| Permission to delete | `ticket.delete` (delete and restore): admins and the owner by default; an admin can grant it to an agent. `ticket.delete_permanently`: admins and the owner only |
+| Hidden | Not shown in any view, search, report, count, customer portal or SLA dashboard; triggers, automations and SLA timers ignore it |
+
+**Rules:**
+
+- [ ] Delete and restore are ticket events (`source: agent`), so history survives a restore; only the permanent deletion removes the ticket and its history, through the same purge function as retention (PRV-03), which writes its own audit row (checked by: integration test, security review).
+- [ ] A customer reply by email to a deleted ticket creates a new ticket instead of reopening it (checked by: integration test).
+
+**Out of scope:** bulk delete (V1, with bulk "mark as spam"); webhook events for delete and restore; customers deleting tickets.
 
 ### Epic WS: Agent workspace
 
@@ -5827,7 +5904,8 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 
 | Resource | Endpoints | Notes |
 | --- | --- | --- |
-| Tickets | `GET/POST /tickets`, `GET/PATCH /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. |
+| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). |
+| Deleted tickets | `GET /deleted_tickets`, `POST /deleted_tickets/{id}/restore`, `DELETE /deleted_tickets/{id}` | DELETE removes for good (`ticket.delete_permanently`). |
 | Ticket events | `GET /tickets/{id}/events` | Read-only audit trail. |
 | Comments | `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments` | `public` flag; end users forced public. |
 | Attachments | `POST /uploads` (returns token), `GET /attachments/{id}/download` | Upload then reference token in comment. |
@@ -5909,6 +5987,8 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `ticket.comment.public` | Own | Scoped | All | All |
 | `ticket.comment.internal` / read internal notes | No | Scoped | All | All |
 | `ticket.bulk_update` | No | Scoped | All | All |
+| `ticket.delete` (delete, restore) | No | If granted by an admin | Yes | Yes |
+| `ticket.delete_permanently` | No | No | Yes | Yes |
 | `ticket.export_csv` | No | No | Yes | Yes |
 | `email.suspended.manage` (view, recover, delete suspended email) | No | No | Yes | Yes |
 | `user.reset_2fa` | No | No | Agents only | Yes |
@@ -6105,7 +6185,7 @@ Every story in sections 5 to 13 was checked against Appendix A for a success pat
 - [ ] Bot check on the web form. Recommendation: Cloudflare Turnstile, as Cloudflare is already a sub-processor; confirm its cookie use at G4.
 - [ ] Owner transfer and workspace delete (in the permissions matrix, no story yet). Recommendation: V1, with a manual operations runbook until then.
 - [ ] Dead-letter queue page (OPS-03). Recommendation: a platform-operator page behind Cloudflare Access, never in tenant admin; tenant admins see only their own rule errors and webhook failures (OBS-04).
-- [ ] Ticket delete and spam clean-up for agents. Recommendation: a bulk "mark as spam" (solve, tag spam, block sender) in V1; ticket delete stays out of the MVP.
+- [x] Ticket delete and spam clean-up for agents. Decided at G0 (Mohsin, 10 Dec 2026): ticket delete is in the MVP as a soft delete with a 30-day recoverable "Deleted tickets" view, as in Zendesk (TKT-09, P1). Bulk "mark as spam" stays in V1.
 - [ ] Should customers see when a reply started as an AI draft? AI-06's story is written for Tom, but its scenarios only label AI output for agents. Recommendation: no customer label in the MVP (a human always edits and sends), and say so in the privacy notice template; revisit with the V1 customer-facing bot.
 - [ ] Help centre cookies. Recommendation: cookie-free like the widget; count article votes per day with a salted hash of IP and user agent (PRIV-01).
 
