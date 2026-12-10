@@ -80,7 +80,9 @@ ADR 0006, ticket event log and outbox:
   fed by the outbox).
 
 ADR 0007, audit log:
-- [ ] IP in clear for 30 days, then only a keyed hash until day 400.
+- [x] IP in clear for 30 days, then only a keyed hash until day 400. **Mohsin, 10 Dec 2026: C.** The real
+  IP is kept 30 days, then deleted; no hash is kept in the audit log (matches PRIV-01). ADR 0007 and
+  PRV-04 (#99) change to match; no `AUDIT_IP_HASH_KEY` for the audit log.
 - [ ] User agent kept 400 days, or blanked at 30 days with the IP.
 - [x] Areas `sign_in`, `team`, `rules`, `settings`, `data`: complete, and matching the design's
   Area filter?
