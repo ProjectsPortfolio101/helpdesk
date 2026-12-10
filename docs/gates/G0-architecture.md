@@ -172,7 +172,9 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
     confirming. CHT-02 "Returning customer is matched" changes (PRD PR to follow); ARCH-02b designs
     how an unverified chat requester is stored.
     Follow-up answered 10 Dec 2026: email on the pre-chat form is optional, with a workspace setting
-    "Require email", off by default (B). Both are in PRD PR #174.
+    "Require email", off by default (B). Both are in PRD PR #174 (merged). Visitor page trail
+    (pages viewed before a chat): not in the MVP; a V1 story, off by default and only with the
+    website's consent (Mohsin, 10 Dec 2026: A).
 26. (Fix round 1, security H1) `PATCH /users/{id}` splits three ways: `PATCH /users/me` for
     everyone's own name, locale and timezone (`user.update_self`); `PATCH /users/{id}` staff only for
     customer profiles; `PATCH /users/{id}/agent_settings` for role, scope and chat capacity
