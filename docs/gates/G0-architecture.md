@@ -18,6 +18,9 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | PR #171 (re-apply of #164) | Merged |
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Merged (PR #166, 10 Dec 2026; 3 fix rounds) |
 | ARCH-02b | #114 | Real-time chat design | | Merged (PR #186, `f1672f5`, 10 Dec 2026): ADRs 0009 to 0013, two diagrams; one fix round; code review, QA, security approve; Mohsin approved (G2) |
+| ARCH-03 | #207 | Shared inbox and agent chat screens (designer) | #209 | Draft; its visual decisions move into ARCH-04; its section 13 (what the architect needs) feeds ARCH-05 |
+| ARCH-04 | to create | Design consultation, DESIGN.md version one, six key screens (designer) | | Brief drafted, waiting for Mohsin's go (`docs/planning/briefs/ARCH-04-designer.md`) |
+| ARCH-05 | to create | Chat architecture around conversations: ADR 0006, 0008 to 0013, `docs/architecture/` (architect) | | Brief drafted, waiting for Mohsin's go (`docs/planning/briefs/ARCH-05-architect.md`) |
 
 ## Questions Mohsin checks
 
@@ -194,7 +197,9 @@ recommendation disagreed with; conditions recorded with each answer when Mohsin 
     unerasable `payload`. Stricter than the security finding asked. Accept?
 13. Webhook deliveries are thin (IDs and changes, no record), and the MVP has no API keys for a
     receiver to fetch the record. Recommended: INT-01b adds the current record next to `data` at
-    delivery time. Accept?
+    delivery time. Accept? (Update 10 Dec 2026: decision 11 and PRD PR #208 set the Standard
+    Webhooks format and conversation events without message text; this question now covers ticket
+    events only, and ARCH-05 revisits it in ADR 0008.)
 14. The audit action allowlist lives in `@helpdesk/api-spec/events`, not `packages/domain`. Accept?
 15. Are the 19 audit actions (the 9 from ADR 0007 plus 10 the PRD names) the right start?
 
@@ -249,6 +254,10 @@ gate). Consequences:
 
 - ADR 0010, 0012 and 0013 assume "chat = ticket" and will be revised; 0009 and 0011 mostly stand.
   The ARCH-02b group A and B questions below are on hold until the revision.
+- Update (10 Dec 2026, drift audit): the ARCH-02b group A and B questions below were written for
+  "chat = ticket" and are **superseded, not live**: ARCH-05 revises ADR 0006 and 0008 to 0013 and the
+  diagrams in `docs/architecture/`, and writes the new questions for this gate. The paragraph above
+  (own tab and inbox, home dashboard) is replaced by the 3a and 3b update below.
 - PRD: CHT-01 to CHT-10, sections 14 to 17, and WS-05, WS-08, IAM-08, PRV-01, PRV-02a, PRV-05,
   RPT-01, RPT-02, INT-01, INT-03, ADM-05, TEN-05, TEN-06 to be reviewed; new stories for the
   conversations inbox, "turn into ticket", the unified home dashboard, conversation reports and
@@ -272,7 +281,7 @@ Fix round 1 (security M1 to M6) reworded 0009 Q2, Q3, Q11; 0010 Q6, Q7; 0013 Q5,
 Code review's should-fix A (ADR 0012 line ~471, scan scope) is carried on CHT-04a (#56), not
 edited in the ADR; review follow-ups are on #43, #44, #46, #53, #56, #61, #62.
 
-Status: group A and group B to be answered by Mohsin.
+Status: superseded by ARCH-05 (chat redesign); do not answer group A or B below.
 
 Prepared by the security reviewer on 10 Dec 2026 from `origin/main` at `f1672f5` (PR #186 merged).
 Sources: the "Questions Mohsin checks at G0" section at the end of each ADR; my security reviews on
