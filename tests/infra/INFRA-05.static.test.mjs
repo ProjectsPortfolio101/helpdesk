@@ -933,10 +933,10 @@ describe(`${REBUILD} (@unit)`, () => {
 
   test('@INFRA-05 a phase with no Weeks row in BUILD-PLAN.md stops the generator with a message that names the phase', async () => {
     const cases = [
-      [
-        'the P3 row is removed from the plan',
-        'P3',
-        (sb) =>
+      {
+        what: 'the P3 row is removed from the plan',
+        id: 'P3',
+        breakIt: (sb) =>
           sb.writeText(
             'BUILD-PLAN.md',
             sb
@@ -945,17 +945,17 @@ describe(`${REBUILD} (@unit)`, () => {
               .filter((line) => !/^\|\s*P3\b/.test(line))
               .join('\n'),
           ),
-      ],
-      [
-        'a phase P7 is added to the budget but not to the plan',
-        'P7',
-        (sb) =>
+      },
+      {
+        what: 'a phase P7 is added to the budget but not to the plan',
+        id: 'P7',
+        breakIt: (sb) =>
           sb.editJson('.claude/budget.json', (b) => {
             b.phases.P7 = { name: 'Extra', budget_usd: 10 };
           }),
-      ],
+      },
     ];
-    for (const [what, id, breakIt] of cases) {
+    for (const { what, id, breakIt } of cases) {
       await inSandbox((sb) => {
         sb.run();
         const good = readFileSync(sb.out, 'utf8');
