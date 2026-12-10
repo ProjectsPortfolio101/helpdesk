@@ -202,7 +202,11 @@ and `CHECK (kind <> 'transcript' OR NOT public)`.
 
 **`attachment`** gains `conversation_id uuid` (set at upload) and `conversation_message_id uuid`
 (set when the message is sent), both foreign keys **with no `ON DELETE` action**, and its check
-becomes `num_nonnulls(comment_id, article_id, conversation_id) <= 1`.
+becomes `num_nonnulls(comment_id, article_id, conversation_id) <= 1`. It also gains
+`uploaded_by_visitor boolean NOT NULL DEFAULT false` with
+`CHECK (NOT uploaded_by_visitor OR uploader_id IS NULL)`: the visitor's upload operation sets it
+to true (a visitor has no `user` row), and a staff upload sets the existing `uploader_id` to
+the caller. Together they say who uploaded a file; step 7 of section 5 and R22 read them.
 
 **`attachment_share`**: `attachment_id`, `comment_id`, `created_at`; primary key
 `(tenant_id, attachment_id, comment_id)`; no `ON DELETE` action on either foreign key.
@@ -215,7 +219,7 @@ becomes `num_nonnulls(comment_id, article_id, conversation_id) <= 1`.
 | `conversation_message.body` where `sender = 'visitor'` | the same | `'[erased]'`, `redacted_at = now()` |
 | `conversation_message.body` of agents and notes | the same | kept; PRV-02b's flagging of notes that name the person covers them |
 | `transcript_note.entries[].body` where `sender` is `visitor` | the ticket is deleted (PRV-03) | `'[erased]'` in place |
-| Files the visitor sent (`attachment` with `conversation_id`, and their `attachment_share` rows) | no conversation and no share needs them (R21) | object and rows deleted, shares included |
+| Files the visitor sent (`attachment` with `uploaded_by_visitor` and this `conversation_id`, and their `attachment_share` rows) | no conversation and no share needs them (R21) | object and rows deleted, shares included |
 | `conversation.visitor_id`, `conversation_read`, `conversation_event`, `conversation_ticket` | the conversation is deleted | not personal data on their own; not edited |
 
 ### 3. What a conversation's state is
@@ -257,7 +261,7 @@ operation call it. Inside one `withTenant`, in this order:
 | 4 | Visitor sends only: the per-conversation send limit (ADR 0010 section 9) | `rate_limited` |
 | 5 | `ended_at IS NULL` | `chat_closed` |
 | 6 | The `UPDATE` of R7, which also sets: for a visitor message `last_visitor_message_at = now()` and `oldest_unanswered_at = coalesce(oldest_unanswered_at, now())`; for an agent's public message `last_agent_message_at = now()` and `oldest_unanswered_at = NULL`; for a note neither | |
-| 7 | `insertConversationMessage`; set `conversation_message_id` on the named `attachment` rows, which must have this `conversation_id` and no message yet | an attachment of another conversation: `invalid` |
+| 7 | `insertConversationMessage`; then one `UPDATE attachment SET conversation_message_id = $message WHERE id = ANY($ids) AND conversation_id = $1 AND conversation_message_id IS NULL AND <the caller uploaded it>`, where "the caller uploaded it" is `uploaded_by_visitor` for a visitor credential and `uploader_id = $caller` for staff. It must change exactly as many rows as IDs were named | any other count: `invalid`, the transaction rolls back, nothing is stored. The answer is the same whichever condition failed: another conversation's file, a file already on a message, **someone else's upload**, an unknown ID |
 | 8 | `enqueueOutboxEvent(tx, { type: 'conversation.message_created', payload: { conversation_id, message_id, staff_seq, seq, public } })` | |
 | 9 | `COMMIT` | failure: `unavailable`, nothing emitted |
 
@@ -344,9 +348,18 @@ not be the caller's own (question 6). One transaction:
   `conversation_id`) and no `attachment_share` remains. Deleting a conversation sets
   `conversation_id` and `conversation_message_id` to NULL on files that still have a share and
   releases the rest. Purging a ticket deletes its shares, then releases files left with none.
-- **R22.** A shared file is downloaded by staff through whichever side they may read (the
-  conversation or the ticket), by the visitor only through their own open conversation
-  (CHT-06), and never through the portal.
+- **R22.** Who may download a conversation's file. Every refusal is a 404 with the body an
+  unknown ID gets, whichever condition failed:
+
+  | Caller | Allowed when all of these hold |
+  | --- | --- |
+  | Staff, through the conversation | `conversation.read`; the conversation in scope; `scan_status = 'clean'`. A note's file is included |
+  | Staff, through the ticket | an `attachment_share` joins the file to a transcript note of a ticket they may read; `scan_status = 'clean'` |
+  | The visitor, `GET /widget/conversations/{id}/attachments/{attachment_id}/download` (CHT-06) | the conversation in the path is the JWT's and is open; `attachment.conversation_id` is that conversation; **`attachment.conversation_message_id` points at a message with `public = true`**; `scan_status = 'clean'`. So a note's file, a file uploaded and not yet sent, and another conversation's file are all 404 |
+  | The portal | never |
+
+  A visitor is never told a note's attachment ID either: the visitor's message list and
+  `chat:message` are built by the visitor mapper, which maps public messages only (R31).
 - **R23.** Tickets with `origin` `offline_message` (CHT-04b) and `email_reply` (CHT-11) are made
   by their own use cases (CHT-08, EML-02); each inserts the `conversation_ticket` row in the
   transaction that creates the ticket. The ticket's first event has source `end_user`.
@@ -442,7 +455,7 @@ Staff operations take the session cookie; visitor operations the visitor JWT.
 | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | staff, `conversation.read`, in scope | **The PRD's read-only resource.** List: cursor pages of 50, filters `state` (`open`, `ended`), `visitor_id`, `customer_id`, and `visitor_email` for holders of `conversation.delete` only; `ended` is newest `ended_at` first. One conversation: the row's facts, `tickets` (`id`, `number`, `subject`), `visitor_connected`, `visitor_disconnected_since`, `ends_at` (ADR 0011 amendment), and `permissions` (`reply`, `note`, `create_ticket`, `end`, `transfer`, `link`, `delete`, `take`), worked out by the same pure functions the use cases call. Messages: public messages and notes, by `staff_seq`. |
 | `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `GET /inbox/chats`, `GET /conversation_offers`, `PUT /conversations/{id}/read` | staff | First-party reads the agent app needs (ADR 0015 section 11, ADR 0016 section 4). |
 | `POST /conversations/{id}/notes`, `PATCH /conversations/{id}` (name, email, tags), `PUT /conversations/{id}/customer`, `POST /conversations/{id}/tickets`, `POST /conversations/{id}/end`, `POST /conversations/{id}/transfer`, `POST /conversation_offers/{id}/accept`, `/decline`, `DELETE /conversations/{id}` | staff | First-party writes. |
-| `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET` and `POST /widget/conversations/{id}/messages`, `POST .../leave`, `POST .../rating`, `POST .../transcript`, `POST .../uploads`, `GET .../attachments/{attachment_id}/download` | the visitor | The ID in the path must be the JWT's conversation. |
+| `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET` and `POST /widget/conversations/{id}/messages`, `POST .../leave`, `POST .../rating`, `POST .../transcript`, `POST .../uploads`, `GET .../attachments/{attachment_id}/download` | the visitor | The ID in the path must be the JWT's conversation. An upload is marked `uploaded_by_visitor`; a send accepts only the visitor's own uploads (section 5 step 7); a download serves only files of public messages (R22). |
 
 - **R34.** No operation under `/conversations/**`, `/conversation_offers/**` or `/inbox/**`
   accepts a visitor credential, and none under `/widget/**` accepts a session cookie.
@@ -459,6 +472,7 @@ Staff operations take the session cookie; visitor operations the visitor JWT.
 | A retry arrives after the chat ended | step 3 runs before step 5: the stored message comes back, `duplicate: true` |
 | A transfer commits between an agent's send and its lock | step 2 runs under the lock: `forbidden`, `not_assigned`; nothing stored |
 | A colleague's app shows a reply box by mistake | the use case refuses (R16); the `permissions` object is advice, never the control |
+| A visitor learns the ID of a note's file, or of a file an agent uploaded and has not sent | R22: the download is 404 unless the file is on a public message; step 7: a send naming a file the caller did not upload is `invalid`, so a visitor cannot make an agent's file public |
 | Two conversions at once | they queue on the conversation lock; both succeed (R19); the `Idempotency-Key` stops a double click |
 | The conversation is deleted while a ticket shows its file | R21: the file keeps its share and stays |
 | A file is still being scanned at conversion | it is shared like any other; it downloads only once `scan_status = 'clean'` (CHT-06) |
@@ -535,6 +549,7 @@ marked. Time is a fake clock, never a wait. "The two-tenant helper" is in `packa
 | **Conversion** (`create-ticket-from-conversation.integration.test.ts`). A conversation with 3 public messages, 1 note, 1 clean file and the tag "returns": the ticket has `channel = 'chat'`, the tag, the caller as assignee, one `ticket_event` with source `agent` and `created_from`; one comment of kind `transcript`, not public, whose entries are the 3 public messages and not the note; one `attachment_share` and still one `attachment` row and one stored object; the conversation is unchanged and open (R18, R20). A second conversion makes a second ticket and note (R19). As workspace B: 404 and nothing created. With the visitor JWT: 403 | CHT-11 | failure 5 |
 | The transcript note is absent from `GET /requests/{id}/comments`, from outbound mail on the ticket and from the portal page; `PATCH` or `DELETE` on it is refused (R20) | CHT-11 | the customer sees or receives the note |
 | **Files.** Delete the conversation: the shared file's object and row remain, with no owner; purge the ticket: object and rows are gone. Delete a conversation whose file has no share: gone at once. A source scan finds `DELETE FROM attachment` and the object delete only in `releaseAttachments` (R21). The visitor of conversation 8 and B's agent get 404 for a file of A's conversation 7 (R22) | CHT-06 (download), CHT-11 (share), PRV-06 (delete) | a file is stored twice, lost early or kept for ever |
+| **A note's file never reaches the visitor.** Lee adds a note with file F, and uploads G without sending it. With the conversation's own visitor JWT: the download of F and of G is 404 with the same body as an unknown ID; `chat:send` naming G is `invalid`, stores no message, and G still has no message; the visitor's message list and every `/visitor` event name neither ID. Aisha naming Lee's G in her own send or note is `invalid`. The visitor downloads a file of a public message, and Lee downloads F through the conversation (the positive controls): 200. The CHECK refuses a row with `uploaded_by_visitor` and an `uploader_id` (step 7, R22) | CHT-06 | a visitor reads a note's file, or makes someone else's upload public |
 | **Rating.** Fake clock. Accepted and ended by the agent: a rating is stored once; a second is 409; at 15 minutes and 1 second: 422; for `visitor_left` and `missed`: 422; from another conversation's JWT: 403; B's agent reading it: 404; the comment appears in no log line, outbox row or webhook body (R24 to R27) | CHT-12 | a chat is rated twice, late, by a stranger, or the comment leaks |
 | Unread: 3 visitor messages and 1 colleague's note after my position give 4; my own note gives 0 more; after `PUT .../read` the count is 0 and survives a new session; B's agent cannot write a position for A's conversation (R28, R29) | CHT-09 | counts are per browser, or cross workspaces |
 | A spec lint in `@helpdesk/api-spec/rules`: no `/widget/**` operation has cookie security and no staff conversation operation has `visitor_token` (R34); a type test: no conversation outbox schema has a free string key (R30) | the enabler story | a credential reaches the wrong surface, or text can enter a payload |
