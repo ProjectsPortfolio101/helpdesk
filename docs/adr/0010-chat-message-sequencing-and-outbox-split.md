@@ -4,14 +4,18 @@
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114), run 2 of 4. Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter),
   ADR 0006 (event log, outbox, lock order), ADR 0008 sections 10, 11 and 14 (event payloads,
-  visitor credentials) and ADR 0009 (namespaces, rooms, the recovery gate). The next ADRs of this
-  story cover presence and routing, and the unverified requester.
+  visitor credentials) and ADR 0009 (namespaces, rooms, the recovery gate). ADR 0011
+  (presence), ADR 0012 (routing) and ADR 0013 (the unverified requester) follow it.
+- **Superseded in part by ADR 0012 section 10:** chat offers and the queue are Postgres rows
+  whose events ride the outbox, the re-queue event is `chat.requeued`, and `chat.ended` gains
+  `reason`. Sections 7 and 10 and the follow-ups mark each place.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-05a and CHT-10.
 - Changed in fix round 1 (10 Dec 2026) after the reviews of PR #186: question 7 carries the
   conditions for keeping recovery on, and nothing that is not public goes to the `/staff` chat
   room (security finding M1); a per-chat send limit, a cap on sockets per chat, a small
   `maxHttpBufferSize` and a realtime Valkey with nothing on disk (sections 8 and 9, question 6,
-  finding M3); a cross-workspace section (12) and its fitness row (QA).
+  finding M3); a cross-workspace section (12) and its fitness row (QA); the parts ADR 0012
+  supersedes are marked (code review).
 
 ## Context
 
@@ -264,19 +268,24 @@ nothing was committed, or the event concerns one socket only, it is sent directl
 exceptions: `chat:message` is sent directly for speed and has an outbox twin, `chat:sync`; and
 `chat:seen` is sent directly because the next one, or the next read, corrects a lost one.
 
+**Superseded in part by ADR 0012 section 10** (written after this section, in the same story).
+The rule above stands. What changed is the last row of the table: chat offers and queue counts
+are not Valkey state. They are Postgres rows, so a commit is behind each and they ride the
+outbox. The re-queue event this section left open is `chat.requeued`.
+
 | Socket event | Travels | Why |
 | --- | --- | --- |
 | The acknowledgement of `chat:send` | direct, to the sender, after `COMMIT` | It is the answer to a request. |
 | `chat:message` | direct, from the gateway that handled the send, after `COMMIT` | PERF-03. A lost one is healed by the next row. |
 | `chat:sync` | outbox: `chat.message_created` | The guarantee for every message, and the only path for messages not sent through a socket. |
-| `chat:agent_joined`, `chat:ended`, a chat going back to the queue | outbox: `chat.agent_joined`, `chat.ended`, a new event (run 3) | Written by REST handlers and worker jobs, which have no socket. Must never be announced for a change that rolled back. |
+| `chat:agent_joined`, `chat:ended`, a chat going back to the queue (`chat:requeued`) | outbox: `chat.agent_joined`, `chat.ended`, `chat.requeued` (named by ADR 0012 section 10) | Written by REST handlers and worker jobs, which have no socket. Must never be announced for a change that rolled back. |
 | The kick: disconnecting every socket of a session, a user or a chat's visitor (ADR 0009 section 7) | outbox: a new internal event, `access.revoked` (section 8) | The same two reasons. Until the job runs, ADR 0009's 60-second re-check still holds. |
 | Staff pokes for a changed ticket or view, and notifications | outbox: `ticket.*`, `sla.*` | A commit is behind each. Named by the WS story that first needs each; always thin (IDs only), the client refetches through REST, which applies the agent's scope. |
 | `chat:typing` | direct, `volatile`, never stored | No commit. Worthless a few seconds later. |
 | `chat:seen` | direct, after its own one-row update | A value, not an event: the next one corrects a lost one, and the chat session read carries it. |
 | `auth:expired`, `room:left`, answers to `watch` (ADR 0009) | direct, to one socket | They come from that socket's own handler or timer. |
 | `realtime:degraded` | direct, `local` | It reports Valkey being down, so it cannot travel through Valkey. |
-| Presence, queue counts, chat offers | run 3 | State that lives in Valkey has no commit and no outbox; a worker that emits uses the publisher of section 8. |
+| Presence, queue counts, chat offers | ~~run 3~~ **Superseded by ADR 0012 section 10 for chat offers and queue counts:** outbox (`chat.offered`, `chat.offer_closed`; `queue:changed` from the chat lifecycle events). Presence is ADR 0011 section 6: a status change rides the outbox (`user.presence_changed`); a connection is a lease in Valkey, and the tick publishes its changes | ~~State that lives in Valkey has no commit and no outbox~~. That is true only of connection leases (ADR 0011). Offers and the queue are Postgres rows (ADR 0012 sections 1 and 10). A worker that emits uses the publisher of section 8. |
 
 - `chat:seen { chat_session_id, seq }`: the server runs
   `UPDATE chat_session SET <side>_seen_seq = greatest(<side>_seen_seq, least($1, last_seq))` in its
@@ -304,7 +313,9 @@ exceptions: `chat:message` is sent directly for speed and has an outbox twin, `c
   jobs Valkey holds BullMQ and keeps its append-only file; its jobs hold IDs only (ADR 0006).
 - **The `realtime` queue** (`apps/worker/src/queues/realtime.queue.ts`) receives
   `chat.agent_joined`, `chat.message_created`, `chat.ended` and `access.revoked` from the relay
-  (ADR 0006 section 4), and what run 3 adds. Its jobs are in `apps/worker/src/jobs/realtime/`.
+  (ADR 0006 section 4), and the events ADR 0011 and ADR 0012 add (`user.presence_changed`,
+  `chat.requeued`, `chat.offered`, `chat.offer_closed`). Its jobs are in
+  `apps/worker/src/jobs/realtime/`.
   Each job follows ADR 0006: `withTenant(job.data.tenantId)`, load the outbox row by `eventId`,
   read any current row it needs (the agent's name), then publish after that transaction. Room
   names are built with the job's tenant.
@@ -434,7 +445,7 @@ record, so a socket and a REST read can never disagree.
 | `chat:message` | `chat_session_id`, `ticket_id`, `client_msg_id`, `comment` (the `Comment` record of `@helpdesk/api-spec`) | `chat_session_id`, `message` (the `ChatMessage` record: no `public`, no HTML, no `ticket_id`) |
 | `chat:sync` | `chat_session_id`, `last_seq` | the same |
 | `chat:agent_joined` | `chat_session_id`, `ticket_id`, `agent_id` | `chat_session_id`, `agent` (`id`, `name` as the widget shows it) |
-| `chat:ended` | `chat_session_id`, `ticket_id`, `state` | `chat_session_id`, `state` |
+| `chat:ended` | `chat_session_id`, `ticket_id`, `state`, and `reason` (added by ADR 0012 section 10) | `chat_session_id`, `state`, and `reason` (the same) |
 | `chat:typing` | `chat_session_id`, `sender` (`visitor` or `agent`), `agent_id` or null, `typing` | `chat_session_id`, `agent_id`, `typing` |
 | `chat:seen` | `chat_session_id`, `side` (`visitor` or `staff`), `seq` | the same |
 
@@ -464,9 +475,13 @@ checked against `packages/api-spec/src/events/event-payloads.ts` on this branch:
 | `chat.started` | `chat_session_id`, `ticket_id` | Yes | None |
 | `chat.agent_joined` | those two, `agent_id` | Yes: the visitor shape's name is read from the current user row | None |
 | `chat.message_created` | those two, `comment_id`, `chat_seq` | Yes: `chat:sync` needs `chat_session_id` and `chat_seq` only | None |
-| `chat.ended` | those two, `state` (`ended` or `visitor_left`) | Yes: **`chat.ended.state` confirmed** | None here. Run 3 says whether "nobody was available" (CHT-04b) needs more |
-| A chat going back to the queue (CHT-07 transfer, CHT-10 "Agent gone for 2 minutes") | no event exists | No | New event; run 3 fixes its name and keys |
+| `chat.ended` | those two, `state` (`ended` or `visitor_left`) | Yes: **`chat.ended.state` confirmed** | None here. **ADR 0012 section 10 adds one key, `chat.ended.reason`** (`agent_ended`, `visitor_left`, `visitor_left_unanswered`, `no_agent`); ADR 0012 section 8 says when each is used |
+| A chat going back to the queue (CHT-07 transfer, CHT-10 "Agent gone for 2 minutes") | no event exists | No | New event: **`chat.requeued`**; its name and keys are in ADR 0012 section 10 |
 | `access.revoked` | no event exists | No | New internal event: `kind` (`session`, `user`, `visitor_chat`), `subject_id` |
+
+**`chat.ended` changes in two ADRs; read them together.** `state` is confirmed here; `reason`
+is added by ADR 0012 section 10, on the outbox event and on both socket payloads. The story that
+owns the payload takes both.
 
 No code is changed by this story. Every change is listed under "Follow-ups" with its story.
 
@@ -509,7 +524,8 @@ changed in this PR.
 - CHT-10's "last sequence number the client acknowledged" is the client's own `lastSeq`, sent
   as `after_seq`. `chat:seen` is a read receipt and plays no part in replay.
 - `chat:sync`, `realtime:degraded` and the `realtime` queue are new.
-- The PRD's event list gains `access.revoked` (internal) and a re-queue event (run 3).
+- The PRD's event list gains `access.revoked` (internal) and the re-queue event `chat.requeued`
+  (ADR 0012 section 10).
 - ADR 0008 section 10 says `ticket.comment_added` is raised when "a step added a comment". A
   chat message is the exception: it raises `chat.message_created` only.
 - ADR 0009 section 10 put "payload schemas" in `protocol/`: there they are types; the Zod
@@ -590,14 +606,14 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 | `maxHttpBufferSize: 65_536` in the server options, from the constants file | the first socket story |
 | A per-chat limit on every other visitor REST operation that names a chat (the reads, the leave), as the security review asks | CHT-04b |
 | How both sides learn that a file's scan finished: no outbox event exists for it | CHT-06 |
-| The re-queue outbox event and its socket event; the lock-order test with end and transfer | CHT-07, shape from run 3 |
+| The re-queue outbox event `chat.requeued` and its socket event `chat:requeued`; the lock-order test with end and transfer | CHT-07, shape in ADR 0012 section 10 |
 | `chat:seen`; columns `visitor_seen_seq` and `staff_seen_seq` and the same two fields on `ChatSession`; the ticket screen's public reply is disabled while the ticket's chat is live | CHT-09 |
 | `realtime:degraded`, the 5-second read, the reconnect tests | CHT-10 |
 | Which triggers run on `chat.message_created`, since a chat message raises no `ticket.comment_added` | RUL-03 |
 | Fold a chat's message steps in the history view | TKT-02 |
 | A second Valkey container for realtime with the settings of section 9: `REALTIME_VALKEY_URL`, a password placeholder in `.env.example`, no volume, not in the backup job, the memory budget in `docker-compose.yml` redone, and the infra test. On both Valkeys: `maxmemory` with `noeviction` and an alert on memory. Renovate pin for the emitter; the lint rule; the QA-04 restart | devops-engineer, the Valkey with the first socket story |
 | Lane line for `apps/worker/src/jobs/realtime/**`; CLAUDE.md says `packages/realtime` holds "message sequencing"; PRD PR for section 16 step 2 and the section 15 event list | orchestrator (meta and PRD PRs) |
-| Run 3: the re-queue event; whether `chat.ended` needs a reason; how an agent learns of an open offer on a plain connect | this story |
+| ~~Run 3: the re-queue event; whether `chat.ended` needs a reason; how an agent learns of an open offer on a plain connect~~ **Closed: superseded by ADR 0012.** The re-queue event is `chat.requeued` and `chat.ended` gains `reason` (section 10); an agent learns of an open offer by reading `GET /chat/offers` after every connect (section 9) | answered in this story; nothing left open here |
 
 ## Revisit when
 
