@@ -15,7 +15,7 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-01a | #11 | Tenancy and RLS model, initial schema, migration lint, leak test; ADRs 0002 to 0004 | #151 | Merged |
 | ARCH-02c | #112 | Auth spike, ADR 0005 (Better Auth or fallback) | #150 | Merged |
 | ARCH-01b | #113 | Event log, outbox and audit design; ADRs 0006 and 0007, migrations 0012 to 0014 | #158 | Merged |
-| ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | | Ready |
+| ARCH-01c | #162 | Migrations under forced RLS: ADR 0002 amendment, migration template, migration lint | PR #171 (re-apply of #164) | Merged |
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Unblocked, not started |
 | ARCH-02b | #114 | Real-time chat design | | Unblocked, not started |
 
@@ -182,7 +182,7 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | ARCH-01a | 4 | 4 (PR #151) |
 | ARCH-02c | 3 | 3 (PR #150) |
 | ARCH-01b | 1 outline, 4 examples | 4 of 4 (PR #158) |
-| ARCH-01c | 9 (4 scenarios, 1 outline with 5 examples) | |
+| ARCH-01c | 11 (6 scenarios, 1 outline with 5 examples) | 11 of 11 (PR #171; 56 lint and 89 integration tests) |
 | ARCH-02a | | |
 | ARCH-02b | 0 (design only) | |
 
@@ -231,7 +231,8 @@ _From the Grafana "Build spend" dashboard at signing time._ P0 budget $180, Fabl
    sees no rows, so orphan rows pass and the key is marked valid. Harmless today (empty or demo
    data). Needs an ADR 0002 amendment and a migration-template rule before G4; story to be agreed
    with Mohsin.
-   Being closed by ARCH-01c (#162, PR #164).
+   Closed by ARCH-01c (#162, merged as PR #171). Remaining lint gaps (L7, L8, N1, N2) are TEN-02 (#14)
+   acceptance criteria before any migration that moves tenant rows and before G4 (Mohsin, option A).
 6. G4 runbook (from the ARCH-01c security review): a dedicated migrator role with no superuser and no
    `BYPASSRLS`, never the host's admin login; no `pg_read_server_files`, `pg_write_server_files` or
    `pg_execute_server_program`; a backup before any destructive down migration.
