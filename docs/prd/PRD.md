@@ -72,7 +72,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 4. Connects email by forwarding `support@herdomain` to the tenant's inbound address and verifies the sender domain (SPF and DKIM records shown).
 5. Copies the widget script tag into her site and sees the widget live.
 6. Invites two agents; they accept, set passwords and enrol 2FA.
-7. Sends a test email and a test chat; the email appears as a ticket and the chat as a conversation within 10 seconds.
+7. Sends a test chat and a test email; the chat appears as a conversation within 3 seconds, and the email appears as a ticket within 10 seconds of the email provider handing it over (EML-01; time spent in her own mail service and the provider is outside the product).
 
 ### J2. Customer gets help (Tom)
 
