@@ -37,6 +37,9 @@ All notable changes to this project are recorded here. The format follows
   (ADRs 0006 and 0007). The database keeps IP addresses in clear for 30 days, then hashes them, and
   keeps audit entries for 400 days. Migrations 0012 to 0014 add the three tables; the down step for
   0013 empties the webhook delivery log. (Issue #113, PR #158)
+- ARCH-02b Chat design is settled before any chat code is written. Nothing changes for users yet: the
+  team has agreed how chat rooms, message order, presence, routing and unverified chat requesters
+  work (ADRs 0009 to 0013). (Issue #114, PR #186)
 
 ### Cut
 
