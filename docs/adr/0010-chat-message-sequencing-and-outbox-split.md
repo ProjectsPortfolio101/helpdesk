@@ -11,7 +11,7 @@
   conditions for keeping recovery on, and nothing that is not public goes to the `/staff` chat
   room (security finding M1); a per-chat send limit, a cap on sockets per chat, a small
   `maxHttpBufferSize` and a realtime Valkey with nothing on disk (sections 8 and 9, question 6,
-  finding M3).
+  finding M3); a cross-workspace section (12) and its fitness row (QA).
 
 ## Context
 
@@ -487,6 +487,16 @@ import `packages/services` (`repo-structure.md`, the dependency table). So seque
 `packages/services/src/chat/`, not in `realtime/server` as the tree line said; the line is
 changed in this PR.
 
+### 12. Cross-workspace
+
+- This ADR adds no room and no join. How a subscription to another workspace's room is refused,
+  audited and tested is ADR 0009 section 6.
+- A send or a read that names another workspace's chat is refused the same way: RLS shows no row
+  to `sendChatMessage` step 1 or to the `after_seq` read, the `/visitor` gateway refuses any chat
+  but the JWT's (ADR 0009 section 5), and the answer is `not_found` (404 on REST).
+- `chat:sync` goes only to rooms named with the job's own workspace (section 8). Tested by the
+  "Cross-workspace send" row under "How it is tested" (CHT-05a) and the `after_seq` row (CHT-10).
+
 ### Differences from PRD sections 15 and 16 and from earlier ADRs
 
 - **Lock order.** PRD section 16 step 2 locks `chat_session` first. This ADR locks the ticket
@@ -546,6 +556,7 @@ marked. Each row is added to the named story's acceptance criteria by the orches
 | **Nothing that is not public reaches the `/staff` chat room.** A `/staff` socket in the chat room records every event it receives. An internal note is added during the chat, and the chat is transferred with a note (ADR 0012 section 7): no recorded event contains the note's body or its comment ID, and every recorded `chat:message` has `comment.public === true` and a `chat_seq`. The `/staff` `chat:message` mapper throws on a non-public comment (unit) | CHT-05a (the note during a chat, the mapper); CHT-07 (the transfer's note) | a note or other staff-only content is sent to a room whose name a visitor's socket also holds (M1) |
 | The two CHECK constraints refuse a non-public comment with a number, and a `client_msg_id` without one | CHT-05a (`packages/db`) | the rule lives in code only |
 | A chat message writes exactly one outbox row, `chat.message_created` | CHT-05a | webhooks would receive chat messages |
+| **Cross-workspace send** (the two-tenant helper in `packages/testing`). B's agent and B's visitor each send `chat:send` naming A's `chat_session_id`: the answer is `{ ok: false, error: 'not_found' }`; no comment, `ticket_event` or outbox row is written; A's `last_seq` is unchanged; nothing is emitted to A's rooms in either namespace. A's agent, in A's chat room throughout, receives nothing from B's sends and then receives a message A's own visitor sends (the positive control: the socket was listening). When that message commits, no B socket receives `chat:sync` for A's chat | CHT-05a | a send or a `chat:sync` crosses workspaces |
 | A source scan: `chat_seq`, `client_msg_id` and `last_seq` are written only in `insertChatMessage` | CHT-05a | a second writer appears |
 | The adapter and the emitter take stream name and length from the same constants (unit); with 20,000 entries in the stream, one emit from the worker leaves more than 10,000 | the first story that attaches Socket.IO | the emitter trims the stream to its default (F1) |
 | An event published by a worker job reaches a client of each namespace; a revoked session, a deactivated agent and ended chat credentials are disconnected within 2 seconds with the worker running (ADR 0009's test covers 60 seconds without it) | the first story that attaches Socket.IO; CHT-03 for the chat | the kick has no path |
@@ -558,7 +569,7 @@ marked. Each row is added to the named story's acceptance criteria by the orches
 | **The realtime Valkey** (an infra test, like `tests/infra/`): `CONFIG GET` returns `appendonly no`, an empty `save`, a `maxmemory` above 0 and `maxmemory-policy noeviction`; a connection without the password is refused; the service has no volume and the backup job does not name it. With it filled to `maxmemory`: a chat send is still stored and acknowledged, clients get `realtime:degraded`, and a BullMQ job still runs | devops-engineer, with the first socket story | message text reaches disk or a backup, or chat traffic can stop the job queue (M3) |
 | Plain reconnect (and recovered reconnect, only if recovery stays on: question 7): missed messages are shown once, in order; two messages sent while offline are stored once each, in order | CHT-10 | replay duplicates or loses |
 | *Only if recovery stays on.* Recovery fails safe: with the client's offset trimmed out of the stream, with a malformed offset, and with Valkey stopped during the restore, the socket connects with `recovered === false`, the handshake has run and the client has read by number | CHT-10 | a failed restore is not a plain connect |
-| A visitor JWT for chat 7 reading `after_seq` of chat 8, and an agent reading a ticket outside their scope: 404 | CHT-10 | replay crosses chats |
+| A visitor JWT for chat 7 reading `after_seq` of chat 8, an agent reading a ticket outside their scope, and B's agent and B's visitor reading `after_seq` of A's chat (the two-tenant helper): 404 | CHT-10 | replay crosses chats or workspaces |
 | Valkey paused for 30 seconds: sends are stored and acknowledged, clients get `realtime:degraded`, read every 5 seconds and show the message within 6; afterwards nothing is shown twice | CHT-10 | the send path depends on Valkey |
 | k6 at the PERF-03 load for 10 minutes: p95 under 500 ms; the stream stays under `STREAM_MAX_LEN` and its oldest entry is at least 120 seconds old; one API restart at peak, after which every client holds every number; Valkey memory is reported | QA-04 (P6) | the estimate of section 9 is wrong |
 
