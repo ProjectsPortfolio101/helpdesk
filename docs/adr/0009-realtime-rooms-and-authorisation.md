@@ -12,7 +12,8 @@
   recovery off is the recommendation for the MVP, and section 8 says what the gate must also do
   if it stays on (finding M1); the 30-second grace is used at most once per rotation, the JWT
   carries the token generation (`gen`), and the token and the JWT each carry their own `typ`
-  (sections 4 and 9, findings M2 and L2).
+  (sections 4 and 9, findings M2 and L2); `maxHttpBufferSize` and a cap on `/visitor` sockets
+  per chat (sections 1 and 4, finding M3, decided in ADR 0010 section 9).
 
 ## Context
 
@@ -124,6 +125,8 @@ next ADR). Revisit on the signals under "Revisit when".
   `connectionStateRecovery` option is left out of the server options. Only if Mohsin keeps it
   on: `connectionStateRecovery: { maxDisconnectionDuration: 120_000, skipMiddlewares: false }`,
   together with everything in section 8.
+- `maxHttpBufferSize: 65_536`, not the 1 MB default: the largest packet a client may send, set
+  near the 10,000-character message limit (ADR 0010 section 9).
 - **Never emit without a room.** `io.emit(...)` and `namespace.emit(...)` reach every workspace,
   and the adapter also replays a room-less event to every recovered socket. Every emit goes
   through `emitToRoom(room, event, payload)` (section 10).
@@ -177,7 +180,7 @@ Never read from `auth`, the query string or any header: a workspace, a user ID o
 
 ### 4. Visitor handshake (`/visitor`)
 
-In this order; any failure is `unauthorized`:
+In this order; any failure is `unauthorized`, except the cap of step 7:
 
 1. Find the workspace from the `Host` header, as above. The cookie header is never read.
 2. Read `visitor_jwt` from the `auth` payload. The widget passes `auth` as a function that reads
@@ -194,7 +197,9 @@ In this order; any failure is `unauthorized`:
 6. Inside the tenant transaction, load that `chat_session`: it exists, its state is `queued` or
    `active`, its credentials have not ended, and the JWT's `gen` passes the generation check
    (both section 9).
-7. Set the context and join the one room of section 5.
+7. Check the cap on sockets per chat: with five `/visitor` sockets of that chat already live,
+   refuse with `rate_limited` (ADR 0010 section 9 says how they are counted). Then set the
+   context and join the one room of section 5.
 
 There is no `Origin` rule here: the JWT is sent by the widget's own code, not by the browser, so
 another website cannot ride it.

@@ -9,7 +9,9 @@
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-05a and CHT-10.
 - Changed in fix round 1 (10 Dec 2026) after the reviews of PR #186: question 7 carries the
   conditions for keeping recovery on, and nothing that is not public goes to the `/staff` chat
-  room (security finding M1).
+  room (security finding M1); a per-chat send limit, a cap on sockets per chat, a small
+  `maxHttpBufferSize` and a realtime Valkey with nothing on disk (sections 8 and 9, question 6,
+  finding M3).
 
 ## Context
 
@@ -149,6 +151,7 @@ one `withTenant`, in this order:
 | 2 | `lockTicket(tx, ticketId)` | **The ticket row is locked before the `chat_session` row** (ADR 0006 section 1). PRD section 16 step 2 says the opposite; see "Differences". |
 | 3 | Check the caller: staff need `ticket.comment.public` and the ticket in their scope (IAM-06), with the same pure function REST uses; a visitor is the JWT's chat (checked by the gateway, ADR 0009 section 5) and writes as `ticket.requester_id` | Writes are checked by the use case, never only by the socket. |
 | 4 | Look for a comment with this `(ticket_id, client_msg_id)`. Found and written by the same sender: **return it, write nothing** (`duplicate: true`). Found and written by someone else: `conflict` | Under the ticket lock two sends of the same ID cannot both miss. A retry succeeds even if the chat has ended since. |
+| 4a | **Visitor sends only: the per-chat send limit** of section 9, read from the `chat_session` row. Over the limit: `rate_limited`, nothing written | After step 4, so a retry of a stored message is never refused. Under the ticket lock, so two sends cannot both pass. In Postgres, so it holds across sockets, API processes and REST, and with Valkey down. |
 | 5 | The `UPDATE ... RETURNING last_seq` of section 1. No row returned: `chat_closed` | Takes the `chat_session` lock, checks the state and gives the number in one statement. |
 | 6 | `insertChatMessage`: insert the `comment` with `public = true`, `channel = 'chat'`, `chat_seq`, `client_msg_id`; link the attachments | |
 | 7 | `appendTicketEvent(tx, ...)` with `commentId`; `source` is `end_user` with the requester as actor for a visitor, `agent` with the user as actor for staff (ADR 0006). Ticket fields and `ticket_metrics` change as the domain decides for any comment (TKT-03) | History and the outbox stay ADR 0006's: no second log for chat. |
@@ -191,7 +194,8 @@ one `withTenant`, in this order:
   so three messages typed in 100 ms are stored in the order they were typed (CHT-05a "Ordering").
 - The handler never waits for Valkey: the acknowledgement is sent before the emits of section 5,
   and the per-socket send limit (SEC-08, numbers in CHT-05b) is kept in the socket's own process,
-  like its timer. A message is stored and acknowledged with Valkey down (PRD section 16).
+  like its timer. The per-chat limit of section 9 is inside the use case, in Postgres. A message
+  is stored and acknowledged with Valkey down (PRD section 16).
 
 ### 5. Fan-out: a fast path and a guaranteed path
 
@@ -292,8 +296,12 @@ exceptions: `chat:message` is sent directly for speed and has an outbox twin, `c
 - **Both read `STREAM_NAME` and `STREAM_MAX_LEN` from one constants file** (F1). `streamCount`
   stays 1.
 - The adapter and both publishers take their Valkey connection from one setting of their own
-  (`REALTIME_VALKEY_URL`), separate from BullMQ's. Today both settings name the one Valkey;
-  question 6 decides whether they stay that way.
+  (`REALTIME_VALKEY_URL`), separate from BullMQ's. **Recommended, and a condition of the
+  security review (M3): the two settings name two Valkeys** (question 6). The realtime Valkey
+  holds the adapter stream, and the presence keys of ADR 0011 (and stored sessions, if recovery
+  stays on): all of it can be lost and rebuilt. It runs with the settings of section 9: no
+  append-only file, no snapshots, a memory cap and a password, and it is never backed up. The
+  jobs Valkey holds BullMQ and keeps its append-only file; its jobs hold IDs only (ADR 0006).
 - **The `realtime` queue** (`apps/worker/src/queues/realtime.queue.ts`) receives
   `chat.agent_joined`, `chat.message_created`, `chat.ended` and `access.revoked` from the relay
   (ADR 0006 section 4), and what run 3 adds. Its jobs are in `apps/worker/src/jobs/realtime/`.
@@ -342,10 +350,26 @@ exceptions: `chat:message` is sent directly for speed and has an outbox twin, `c
   `XTRIM socket.io MINID <now minus 180 seconds>` (exact, no `~`). An entry lives at most about
   4 minutes while the worker runs; `maxLen` is the cap when it does not.
 - **Message text in Valkey.** The stream is the only place in Valkey that holds message text
-  (BullMQ jobs hold IDs, ADR 0006; stored sessions hold identity, ADR 0009). The trim keeps it
-  to about 4 minutes in memory. **Valkey's append-only file on disk keeps a written entry until
-  the file is next rewritten**, which on a quiet day can be a long time (`docker-compose.yml`
-  runs Valkey with `--appendonly yes` and a 256 MB limit, shared with BullMQ). Question 6.
+  (BullMQ jobs hold IDs, ADR 0006; stored sessions hold identity, ADR 0009). It also holds agent
+  names (`chat:agent_joined`). The trim keeps an entry about 4 minutes in memory. **Valkey's
+  append-only file on disk keeps a written entry until the file is next rewritten**, which on a
+  quiet day can be a long time, and a backup of the `valkey-data` volume keeps it longer still;
+  erasure (PRV-02) reaches neither. Today `docker-compose.yml` runs one Valkey with
+  `--appendonly yes` and a 256 MB limit, shared with BullMQ.
+- **The realtime Valkey (security finding M3; question 6).** Its own container, with these
+  settings and no others that write to disk:
+
+  | Setting | Value | Why |
+  | --- | --- | --- |
+  | Append-only file (AOF) | off: `--appendonly no` | no message text on disk |
+  | Snapshots (RDB) | off: `--save ""` | the same |
+  | Volume | none | a restart starts empty; clients read by number and presence rebuilds itself (ADR 0011) |
+  | Backups | never | there is no volume to name, and the backup job names the jobs Valkey only |
+  | Memory | `--maxmemory` set below the container's limit (start at 192 MB in a 256 MB container), `--maxmemory-policy noeviction` | a flood fills this Valkey only. Full means writes are refused, which the API treats as Valkey down (`realtime:degraded`, section 5); BullMQ is untouched. `noeviction` because an evicted stream or lease key is a silent loss |
+  | Password | `--requirepass` from the environment, carried in `REALTIME_VALKEY_URL`; reachable on the compose network and `127.0.0.1` only | the stream holds every workspace's messages |
+
+  devops-engineer sets the two memory numbers against the budget in `docker-compose.yml`; QA-04
+  confirms them.
 - **Recovery fails safe.** Confirmed in the source (F3): a missing offset, a malformed offset, a
   missing stored session and any Valkey error inside `restoreSession` all reject; Socket.IO
   catches the rejection and builds a plain connection, the handshake of ADR 0009 runs, and the
@@ -355,9 +379,48 @@ exceptions: `chat:message` is sent directly for speed and has an outbox twin, `c
   socket's last event, at most what the stream holds. An API restart at peak reconnects every
   socket at once. QA-04 must include that restart.
 - **Memory, roughly.** About 160 KB a second at the estimate with 100-character messages, so
-  about 40 MB for 4 minutes. Messages of 1,000 characters make that about 150 MB. Entries are
-  capped by count and age, not by bytes; the per-socket send limit (CHT-05b) is what bounds
-  bytes.
+  about 40 MB for 4 minutes. Messages of 1,000 characters make that about 150 MB.
+- **What bounds bytes (security finding M3).** Entries are capped by count and age, not by
+  bytes, and nothing stopped one chat JWT from opening many sockets, each sending 10,000
+  characters at the per-socket limit. Four limits:
+
+  | Limit | Where it is enforced | Number |
+  | --- | --- | --- |
+  | Sends per socket | the gateway, in process memory (section 4) | CHT-05b |
+  | **Visitor sends per chat:** every `/visitor` socket of the chat and the visitor's REST send (the fallback), counted together | `sendChatMessage` step 4a (section 2): Postgres, under the ticket lock | CHT-05b; start at 30 a minute |
+  | **`/visitor` sockets per chat** | the visitor handshake, before the join (ADR 0009 section 4 step 7) | 5 |
+  | **`maxHttpBufferSize`:** the largest packet a client may send | the server options, from the constants file of section 8 | 65,536 bytes |
+
+- **The per-chat send limit** is a fixed window on the chat row: two new columns,
+  `chat_session.visitor_send_window_started_at timestamptz` and
+  `visitor_send_count integer NOT NULL DEFAULT 0`. Step 4a reads them. If the window started
+  less than 60 seconds ago and the count has reached the limit: `rate_limited` (429 on REST),
+  nothing written. Otherwise, after step 5, one `UPDATE` in the same transaction starts a new
+  window with count 1, or adds 1. Why there:
+  - in the use case, because both gateways and the REST operation call it, so no path skips it;
+  - in Postgres, because the use case never touches Valkey and a send must work with Valkey
+    down (section 4);
+  - visitors only: staff are signed in and the per-socket limit covers them;
+  - the first message (`POST /chat/sessions`) is not counted: starting a chat has its own
+    limit per IP address (ADR 0008 section 14).
+- **The socket cap** counts the chat's live socket leases (ADR 0011 section 2): the members of
+  `t:<tenant>:presence:visitors` that start with `<chat_session_id>:` and whose score is in the
+  future. The `rest` member is not a socket and is not counted. With five already live, the new
+  connection is refused with `rate_limited`, and that tab reads over REST every 5 seconds, as
+  on a network that blocks WebSocket (ADR 0009 section 1). If the leases cannot be read it is
+  refused with `unavailable`. The count is a read before the join, so handshakes in flight at
+  the same instant can pass together: the send limit is the exact bound, and the cap keeps one
+  chat's typing and `chat:seen` traffic small.
+- **`maxHttpBufferSize: 65_536`**, not the 1 MB default. It is close to the body limit: a
+  10,000-character body is at most about 60,000 bytes as JSON, so every legal `chat:send` fits.
+  A larger packet closes the connection (Socket.IO's documented behaviour) and nothing is
+  stored. A body from 10,001 characters up to the packet limit is `invalid` (section 4).
+- **What the limits do not do.** At 30 a minute, one chat can hold about 4 MB of the stream
+  with plain Latin text and about three times that with three-byte characters (an estimate:
+  three copies of each body, for about 4 minutes). Someone who opens many chats can still fill
+  the realtime Valkey. The damage is then `realtime:degraded` for every workspace: chat falls
+  back to 5-second reads, no message is lost, and the job queue is not touched. That is why
+  the separate Valkey is a condition and not a nicety.
 
 ### 10. Two payload shapes per chat event
 
@@ -459,8 +522,10 @@ changed in this PR.
   stream format): `@socket.io/redis-streams-emitter` 0.1.1. Renovate must not auto-merge it.
 - The `/staff` message carries `body_md` and `body_html`; it is the larger half of the stream.
 - **G4:** nothing here blocks the move. The stream and the emitter need one Valkey that both
-  the API and the worker reach, with no key eviction. Check what the managed service writes to
-  disk (question 6).
+  the API and the worker reach, with no key eviction. The realtime Valkey must keep the
+  settings of section 9 on the managed service: persistence and backups off, a memory cap,
+  authentication and TLS. A managed service that cannot switch its snapshots off cannot hold
+  the stream (question 6).
 
 ## How it is tested (fitness checks)
 
@@ -487,6 +552,10 @@ marked. Each row is added to the named story's acceptance criteria by the orches
 | Lint rule `no-direct-room-access` (ADR 0009) also covers the emitter's `to`, `in`, `emit`, `socketsJoin`, `socketsLeave`, `disconnectSockets`; only `realtime/server` imports `@socket.io/redis-streams-emitter` (`boundaries.json`) | the first story that attaches Socket.IO | a job builds a room name or emits on its own |
 | Every server event type takes exactly one object argument (a type test on the two event lists) | the first story that attaches Socket.IO | F5 |
 | The trim job removes entries older than 3 minutes and keeps newer ones | the first story that attaches Socket.IO | text stays in Valkey's memory |
+| **Per-chat send limit.** With the limit at N, N+1 visitor sends inside one window, spread over three `/visitor` sockets of one chat on two API processes and the visitor's REST send: N are stored, the others get `rate_limited` (429 on REST), `last_seq` is N. A retry of a stored `client_msg_id` still returns the original. An agent's sends in the same chat are not counted. The same result with Valkey stopped | CHT-05b | the limit is per socket or per process only, misses REST, or lives in Valkey (M3) |
+| **Sockets per chat.** With five `/visitor` sockets connected on one chat, a sixth is refused with `rate_limited`; after one of the five closes, it connects. A socket on another chat is not affected | CHT-01 | one chat JWT can hold any number of sockets (M3) |
+| **`maxHttpBufferSize`.** A `chat:send` packet of 70,000 bytes closes the connection and stores nothing. A body of 10,000 three-byte characters is stored. A body of 10,001 characters is `invalid` | the first story that attaches Socket.IO (the option); CHT-05a (the bodies) | the 1 MB default is in force, or the limit is below a legal message |
+| **The realtime Valkey** (an infra test, like `tests/infra/`): `CONFIG GET` returns `appendonly no`, an empty `save`, a `maxmemory` above 0 and `maxmemory-policy noeviction`; a connection without the password is refused; the service has no volume and the backup job does not name it. With it filled to `maxmemory`: a chat send is still stored and acknowledged, clients get `realtime:degraded`, and a BullMQ job still runs | devops-engineer, with the first socket story | message text reaches disk or a backup, or chat traffic can stop the job queue (M3) |
 | Plain reconnect (and recovered reconnect, only if recovery stays on: question 7): missed messages are shown once, in order; two messages sent while offline are stored once each, in order | CHT-10 | replay duplicates or loses |
 | *Only if recovery stays on.* Recovery fails safe: with the client's offset trimmed out of the stream, with a malformed offset, and with Valkey stopped during the restore, the socket connects with `recovered === false`, the handshake has run and the client has read by number | CHT-10 | a failed restore is not a plain connect |
 | A visitor JWT for chat 7 reading `after_seq` of chat 8, and an agent reading a ticket outside their scope: 404 | CHT-10 | replay crosses chats |
@@ -505,14 +574,17 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 | `access.revoked` in `OUTBOX_EVENT_TYPES` and `WEBHOOK_EXCLUDED_EVENT_TYPES`; the `realtime` queue, the disconnect job, both publishers, the emitter dependency, the stream constants and the trim job; the enqueue calls in the IAM use cases that end a session (IAM-02, IAM-04, IAM-07 are merged by then) | a new enabler story before the first socket story (recommended), or that story |
 | A read of one chat session for the visitor that does not rotate the token (`GET /chat/sessions/{id}`), carrying the current agent (`id`, `name`); and a way for staff to read a chat session and list their live chats. Without them a client cannot learn over REST that a chat was answered or ended (section 6) | CHT-04a |
 | Expand migration: the two CHECK constraints of section 1 (security review); `SendChatMessageRequest.client_msg_id` becomes a UUID; `listTicketComments` gains `after_chat_seq`; `Comment` gains `client_msg_id` (nullable); `sendChatMessage`, `insertChatMessage`, the `chat:send` handlers, the `chat:sync` job, the client library | CHT-05a |
-| `chat:typing` numbers inside the section 9 budget; how plain text is stored in `body_md` and `body_html`; the per-socket send limit, kept out of Valkey | CHT-05b |
+| `chat:typing` numbers inside the section 9 budget; how plain text is stored in `body_md` and `body_html`; the per-socket send limit, kept out of Valkey; the per-chat visitor send limit: step 4a, its number, and the expand migration for `visitor_send_window_started_at` and `visitor_send_count` (security review) | CHT-05b |
+| The cap of 5 `/visitor` sockets per chat in the visitor handshake | CHT-01 |
+| `maxHttpBufferSize: 65_536` in the server options, from the constants file | the first socket story |
+| A per-chat limit on every other visitor REST operation that names a chat (the reads, the leave), as the security review asks | CHT-04b |
 | How both sides learn that a file's scan finished: no outbox event exists for it | CHT-06 |
 | The re-queue outbox event and its socket event; the lock-order test with end and transfer | CHT-07, shape from run 3 |
 | `chat:seen`; columns `visitor_seen_seq` and `staff_seen_seq` and the same two fields on `ChatSession`; the ticket screen's public reply is disabled while the ticket's chat is live | CHT-09 |
 | `realtime:degraded`, the 5-second read, the reconnect tests | CHT-10 |
 | Which triggers run on `chat.message_created`, since a chat message raises no `ticket.comment_added` | RUL-03 |
 | Fold a chat's message steps in the history view | TKT-02 |
-| Valkey: set `maxmemory` with `noeviction`, alert on memory, revisit the 256 MB limit; Renovate pin for the emitter; the lint rule; the QA-04 restart | devops-engineer |
+| A second Valkey container for realtime with the settings of section 9: `REALTIME_VALKEY_URL`, a password placeholder in `.env.example`, no volume, not in the backup job, the memory budget in `docker-compose.yml` redone, and the infra test. On both Valkeys: `maxmemory` with `noeviction` and an alert on memory. Renovate pin for the emitter; the lint rule; the QA-04 restart | devops-engineer, the Valkey with the first socket story |
 | Lane line for `apps/worker/src/jobs/realtime/**`; CLAUDE.md says `packages/realtime` holds "message sequencing"; PRD PR for section 16 step 2 and the section 15 event list | orchestrator (meta and PRD PRs) |
 | Run 3: the re-queue event; whether `chat.ended` needs a reason; how an agent learns of an open offer on a plain connect | this story |
 
@@ -539,12 +611,22 @@ F1 and F5 with the tests above; CHT-10 proves F3.
    sent every chat line; integrators see `chat.started` and `chat.ended`. Accept?
 5. **A new internal event, `access.revoked`,** carries "disconnect these sockets" through the
    outbox. It is never sent to webhooks. Accept the name and the addition to the PRD's list?
-6. **Message text in Valkey.** In memory it stays about 4 minutes. On disk, Valkey's append-only
-   file keeps it until the next rewrite, and Socket.IO shares Valkey's 256 MB with the job queue,
-   so a flood of chat traffic could take the queue down. Recommendation: give Socket.IO its own
-   small Valkey with no disk persistence and a memory cap (one more container; a devops story).
-   The alternative is one Valkey with a daily file rewrite, accepting up to a day on disk and
-   the shared memory. The code reads its connection from its own setting either way. Which?
+6. **A separate Valkey for realtime, with nothing on disk.** The stream Socket.IO keeps in
+   Valkey holds message text and agent names from every workspace. In memory an entry stays
+   about 4 minutes. Today's one Valkey also writes it to a file on disk, which reaches backups
+   and which erasure cannot reach. And Socket.IO shares that Valkey's 256 MB with the job
+   queue, so one anonymous visitor flooding a chat could stop email, SLA and webhook jobs for
+   every workspace (security finding M3). **Recommendation, and a condition of the security
+   review:** Socket.IO and presence get their own small Valkey with no append-only file (AOF),
+   no snapshots (RDB), a memory cap (`maxmemory`), a password (`requirepass`) and no backups.
+   It costs one more container (a devops story) and about 256 MB of memory on the Mac mini.
+   The job queue keeps today's Valkey with its file. Losing the realtime Valkey loses no
+   message: clients read by number from Postgres. Three more limits go with it (section 9): a
+   send limit per chat that covers sockets and the visitor's REST send, at most 5 sockets per
+   chat, and a packet size near the message size limit. The alternative is one Valkey with a
+   daily file rewrite: text stays on disk and in backups for up to a day and the job queue
+   stays exposed to a flood, so the security review does not accept it. The code reads its
+   connection from its own setting either way. Accept the split?
 7. **Connection state recovery: switch it off for the MVP (the same decision as ADR 0009
    question 2).** The facts: clients read by number after every connect anyway, so recovery
    protects no message; one restore reads what every workspace emitted since an offset the
