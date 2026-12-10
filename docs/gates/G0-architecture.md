@@ -139,6 +139,30 @@ From ADR 0008 "Questions Mohsin checks at G0" (Fable, commit 9e50c29). Draft unt
 14. The audit action allowlist lives in `@helpdesk/api-spec/events`, not `packages/domain`. Accept?
 15. Are the 19 audit actions (the 9 from ADR 0007 plus 10 the PRD names) the right start?
 
+Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in the ADR:
+
+16. Visitor token lifetime: PRD 15 (15-minute JWT) vs CHT-02/03 (24-hour JWT). Recommended: both,
+    a 24-hour visitor token rotated on resume, and a 15-minute JWT made from it. CHT-03 definition
+    changes; ARCH-02b must match.
+17. Five new public-list entries (widget bootstrap, widget upload and download, web form submit
+    with bot check, web form suggestions with rate limit only). Confirm.
+18. Two public operations stories need but the list does not name: `GET /web_form` and
+    `POST /auth/verify_email`. Recommended: add both (with question 4's OAuth callback).
+19. Widget key and secret: replace `widget_secret_hash` with a public `widget_key` and an
+    encrypted `widget_identity_secret` (schema change with CHT-01). Accept?
+20. Staff only by default: every session operation is staff-only unless marked `audience: 'all'`
+    (nine are). Accept?
+21. Answered 9 Dec 2026: ADM-01 moves are source `agent` with the admin as actor (PR #169).
+22. Postmark does not sign inbound webhooks. Recommended: "provider signature" means what the
+    adapter verifies (Postmark: long random Basic password plus IP list at G4; SES signs). Accept,
+    or choose a signing provider before EML-01?
+23. Operations stories need that PRD section 15 does not list (sign out other devices, password
+    and 2FA, agent-app workspace basics, widget settings, transcript by email, AI intents, KB
+    votes, INT and RPT rows, PRV-01 no-records export). Recommended: a PRD PR adding the rows.
+24. Search: mixed list or groups (#110 question 2). Recommended: groups on screen; the contract
+    serves both.
+25. Person export becomes an export record of kind `person_json`. Accept?
+
 ### ARCH-02b: real-time design
 
 _Pending._
