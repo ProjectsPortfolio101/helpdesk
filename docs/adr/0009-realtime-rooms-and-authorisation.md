@@ -4,11 +4,11 @@
 - **Amended by ARCH-05 (#212, 10 Dec 2026):** rooms and join rights for conversations, the
   read-only colleague and a cap on watched chats. See "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
-- Story: ARCH-02b (#114), run 1 of 4. Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter,
+- Story: ARCH-02b (#114). Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter,
   connection state recovery), ADR 0002 (tenancy), ADR 0005 (sessions), ADR 0007 (audit) and
-  ADR 0008 sections 5 and 14 (one credential per operation, visitor credentials). The next ADRs of
-  this story cover sequencing and the outbox split, presence and routing, and the unverified
-  requester.
+  ADR 0008 sections 5 and 14 (one credential per operation, visitor credentials). Sequencing and
+  the outbox split are ADR 0010 as amended by ADR 0014, presence is ADR 0011, routing is
+  ADR 0015 and visitor identity is ADR 0016.
 - Longer than one page on purpose: it is realtime-dev's brief for every socket story.
 - Changed in fix round 1 (10 Dec 2026) after the security review of PR #186: connection state
   recovery off is the recommendation for the MVP, and section 8 says what the gate must also do
@@ -23,6 +23,14 @@ A chat is a conversation, not a ticket (ADR 0014). The namespaces, the two hands
 60-second re-validation, the kick, the recovery gate and the visitor credentials of this ADR
 stand. What changes: which rooms exist, who may join a conversation's room, a cap on watched
 chats, and two claims.
+
+**How to read every section below that carries no banner.** The old names are history, not a second
+truth: read `chat_session` and `chat_session_id` as `conversation` and `conversation_id`,
+`/chat/sessions/**` as `/widget/conversations/**` (visitor) or `/conversations/**` (staff),
+`chat_offer` as `conversation_offer`, `queue:changed` as `inbox:changed`, outbox events `chat.*` as
+`conversation.*`, "ADR 0012" as ADR 0015 and "ADR 0013" as ADR 0016. Where a sentence says a chat
+is, has or creates a ticket, it is superseded by ADR 0014 section 1. If the two readings still
+differ, ADR 0014 to 0016 and this amendment win.
 
 **C1. Rooms (replaces the table in section 5).** Names come only from `roomName`.
 
@@ -322,7 +330,7 @@ Names are built only by `roomName` in `packages/realtime/src/server/rooms/room-n
 - **A view room carries no ticket data,** because which tickets are in a view depends on each
   agent's scope. The client refetches the view through REST, which applies the scope.
 - **In `/visitor`, a payload that names a chat must name the JWT's chat.** The message events of
-  the next ADR carry `chat_session_id` in both namespaces. The `/visitor` gateway compares it
+  ADR 0010 carry `chat_session_id` in both namespaces. The `/visitor` gateway compares it
   with `socket.data.chatSessionId` before any use case runs; a different value is `not_found`
   and nothing about that chat is returned (CHT-05a "A visitor cannot join another chat", CHT-10
   "Replay never crosses chats or workspaces"). It is the socket form of the G0 question 17
@@ -383,7 +391,7 @@ A right can end three ways; each has a bound.
   session, `t:<tenant>:agent:<user_id>` for every socket of a user, the `/visitor` chat room for
   a chat's credentials. Routes and use cases cannot import the realtime code
   (`repo-structure.md`), so how the kick travels from the use case that ends the right to the
-  socket server is part of the outbox split in the next ADR. Until that path exists, the
+  socket server is part of the outbox split in ADR 0010 (section 8). Until that path exists, the
   60-second bound is the guarantee.
 - **Always `disconnect(true)`.** A disconnect by the server is not recoverable: Socket.IO stores
   no session for it, so a kicked socket cannot come back through section 8.
@@ -636,7 +644,7 @@ is added to the named story's acceptance criteria by the orchestrator.
 | Renovate: no auto-merge for `socket.io` and `@socket.io/redis-streams-adapter` | devops-engineer |
 | What the agent sees when a chat's credentials end | CHT-03 |
 | Handshake rate limits per IP address and per workspace (SEC-08): numbers | CHT-01 (`/visitor`), IAM-05 (`/staff`) |
-| How the kick reaches the socket server | the next ADR of this story |
+| How the kick reaches the socket server | ADR 0010 section 8 |
 
 ## Revisit when
 
@@ -657,7 +665,7 @@ is added to the named story's acceptance criteria by the orchestrator.
 
 1. **Two namespaces.** Staff and visitors never share a room, so an event for both sides of a
    chat is sent twice, once in each shape. Accept, over one shared room?
-2. **Connection state recovery: switch it off for the MVP (recommended; changed from run 1,
+2. **Connection state recovery: switch it off for the MVP (recommended; changed from the first draft of this ADR,
    and the same decision as ADR 0010 question 7).** Recovery gives a socket that dropped for
    under 2 minutes its missed events without a REST read. Three facts speak against it.
    Socket.IO sends the missed events before it checks who is asking (read in the library's

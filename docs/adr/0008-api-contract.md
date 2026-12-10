@@ -7,7 +7,7 @@
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
 - Longer than one page on purpose: section 9 is backend-dev's brief for every other resource,
-  and sections 12 to 15 (architect run 3) settle streams, the web form, the widget bootstrap and
+  and sections 12 to 15 settle streams, the web form, the widget bootstrap and
   the conventions the full resource set fixed for every later story (139 operations once the
   two from section 15 rule 18 are written).
 
@@ -16,6 +16,14 @@
 Three things changed in the PRD after this ADR merged: a conversation is its own resource
 (PRD section 15, CHT-11), the outbox events are `conversation.*`, and webhooks follow the
 Standard Webhooks specification (INT-01, Mohsin's decision 11). Everything else here stands.
+
+**How to read every section below that carries no banner.** The old names are history, not a second
+truth: read `chat_session` and `chat_session_id` as `conversation` and `conversation_id`,
+`/chat/sessions/**` as `/widget/conversations/**` (visitor) or `/conversations/**` (staff),
+`chat_offer` as `conversation_offer`, `queue:changed` as `inbox:changed`, outbox events `chat.*` as
+`conversation.*`, "ADR 0012" as ADR 0015 and "ADR 0013" as ADR 0016. Where a sentence says a chat
+is, has or creates a ticket, it is superseded by ADR 0014 section 1. If the two readings still
+differ, ADR 0014 to 0016 and this amendment win.
 
 **B1. Resources.** The ten operations of `chat.schema.ts` under `/chat/sessions/**` and the
 `/chat/offers` and `/chat/queue` reads that ADR 0012 added are replaced by the operations of
@@ -760,7 +768,7 @@ to that story's acceptance criteria.
    `GET /auth/callback/{provider}` to the list (protection: OAuth state and PKCE).
 5. The list says widget bootstrap is protected by the visitor token, but bootstrap is what issues
    that token. Recommendation: bootstrap is `rate_limit` plus the widget key and origin check;
-   only widget chat is `visitor_token`. **Written that way in run 3** (section 14): the entry's
+   only widget chat is `visitor_token`. **Written that way in section 14**: the entry's
    protection is the new `widget_key_and_rate_limit`. Confirm, with question 17.
 6. Side-loads are summaries (`id`, `name`, `role`), not full records. Accept?
 7. `Idempotency-Key` is accepted on every unsafe operation, but responses of public and Better

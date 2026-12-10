@@ -14,6 +14,14 @@ A conversation is its own record and never a ticket (ADR 0014). This ADR's desig
 `ticket_event` and `outbox_event` stands. Four statements in it assumed a chat was a ticket;
 they are replaced, and the outbox gains conversation events.
 
+**How to read every section below that carries no banner.** The old names are history, not a second
+truth: read `chat_session` and `chat_session_id` as `conversation` and `conversation_id`,
+`/chat/sessions/**` as `/widget/conversations/**` (visitor) or `/conversations/**` (staff),
+`chat_offer` as `conversation_offer`, `queue:changed` as `inbox:changed`, outbox events `chat.*` as
+`conversation.*`, "ADR 0012" as ADR 0015 and "ADR 0013" as ADR 0016. Where a sentence says a chat
+is, has or creates a ticket, it is superseded by ADR 0014 section 1. If the two readings still
+differ, ADR 0014 to 0016 and this amendment win.
+
 | This ADR said | Now |
 | --- | --- |
 | Section 1: a chat message is a ticket change with source `end_user` | A chat message writes a `conversation_message` row and **no `ticket_event`** (ADR 0014 R10) |

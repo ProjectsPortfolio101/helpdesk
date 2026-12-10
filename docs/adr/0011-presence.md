@@ -4,7 +4,7 @@
 - **Amended by ARCH-05 (#212, 10 Dec 2026):** presence for conversations, the silence rule in the
   tick, and the optional pre-chat form. See "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
-- Story: ARCH-02b (#114), run 3 of 4. Builds on ADR 0002 (tenancy), ADR 0006 (outbox), ADR 0009
+- Story: ARCH-02b (#114). Builds on ADR 0002 (tenancy), ADR 0006 (outbox), ADR 0009
   (namespaces, rooms, the 60-second re-validation timer) and ADR 0010 (the outbox split, the two
   publishers, the stream budget). ADR 0012 (chat routing) is its twin: it uses "available" as
   defined here. ADR 0013, the last of this story, covers the unverified requester.
@@ -14,6 +14,14 @@
 
 A chat is a conversation (ADR 0014). Status, the lease, activity, the tick's three guards, the
 agent rules, the stream budget and the Valkey choice of this ADR stand. Changes:
+
+**How to read every section below that carries no banner.** The old names are history, not a second
+truth: read `chat_session` and `chat_session_id` as `conversation` and `conversation_id`,
+`/chat/sessions/**` as `/widget/conversations/**` (visitor) or `/conversations/**` (staff),
+`chat_offer` as `conversation_offer`, `queue:changed` as `inbox:changed`, outbox events `chat.*` as
+`conversation.*`, "ADR 0012" as ADR 0015 and "ADR 0013" as ADR 0016. Where a sentence says a chat
+is, has or creates a ticket, it is superseded by ADR 0014 section 1. If the two readings still
+differ, ADR 0014 to 0016 and this amendment win.
 
 - **D1. Keys (section 2).** A visitor's lease member is `<conversation_id>:<socket_id>` or
   `<conversation_id>:rest`; the published hash field is `visitor:<conversation_id>`.

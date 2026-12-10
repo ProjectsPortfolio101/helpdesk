@@ -5,7 +5,7 @@
   the G0 questions are replaced and must not be built. Sections 4 to 9 stand, read with the
   substitutions in ADR 0014 section 12. Each section below says which it is. Nothing is deleted.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
-- Story: ARCH-02b (#114), run 2 of 4. Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter),
+- Story: ARCH-02b (#114). Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter),
   ADR 0006 (event log, outbox, lock order), ADR 0008 sections 10, 11 and 14 (event payloads,
   visitor credentials) and ADR 0009 (namespaces, rooms, the recovery gate). ADR 0011
   (presence), ADR 0012 (routing) and ADR 0013 (the unverified requester) follow it.
@@ -302,7 +302,7 @@ outbox. The re-queue event this section left open is `chat.requeued`.
 | `chat:seen` | direct, after its own one-row update | A value, not an event: the next one corrects a lost one, and the chat session read carries it. |
 | `auth:expired`, `room:left`, answers to `watch` (ADR 0009) | direct, to one socket | They come from that socket's own handler or timer. |
 | `realtime:degraded` | direct, `local` | It reports Valkey being down, so it cannot travel through Valkey. |
-| Presence, queue counts, chat offers | ~~run 3~~ **Superseded by ADR 0012 section 10 for chat offers and queue counts:** outbox (`chat.offered`, `chat.offer_closed`; `queue:changed` from the chat lifecycle events). Presence is ADR 0011 section 6: a status change rides the outbox (`user.presence_changed`); a connection is a lease in Valkey, and the tick publishes its changes | ~~State that lives in Valkey has no commit and no outbox~~. That is true only of connection leases (ADR 0011). Offers and the queue are Postgres rows (ADR 0012 sections 1 and 10). A worker that emits uses the publisher of section 8. |
+| Presence, queue counts, chat offers | **Now ADR 0015 section 12 for offers and the inbox signal:** outbox (`conversation.offered`, `conversation.offer_closed`; `inbox:changed` from the conversation lifecycle events). Presence is ADR 0011 section 6: a status change rides the outbox (`user.presence_changed`); a connection is a lease in Valkey, and the tick publishes its changes | ~~State that lives in Valkey has no commit and no outbox~~. That is true only of connection leases (ADR 0011). Offers and the queue are Postgres rows (ADR 0012 sections 1 and 10). A worker that emits uses the publisher of section 8. |
 
 - `chat:seen { chat_session_id, seq }`: the server runs
   `UPDATE chat_session SET <side>_seen_seq = greatest(<side>_seen_seq, least($1, last_seq))` in its
@@ -648,7 +648,7 @@ F1 and F5 with the tests above; CHT-10 proves F3.
 | Fold a chat's message steps in the history view | TKT-02 |
 | A second Valkey container for realtime with the settings of section 9: `REALTIME_VALKEY_URL`, a password placeholder in `.env.example`, no volume, not in the backup job, the memory budget in `docker-compose.yml` redone, and the infra test. On both Valkeys: `maxmemory` with `noeviction` and an alert on memory. Renovate pin for the emitter; the lint rule; the QA-04 restart | devops-engineer, the Valkey with the first socket story |
 | Lane line for `apps/worker/src/jobs/realtime/**`; CLAUDE.md says `packages/realtime` holds "message sequencing"; PRD PR for section 16 step 2 and the section 15 event list | orchestrator (meta and PRD PRs) |
-| ~~Run 3: the re-queue event; whether `chat.ended` needs a reason; how an agent learns of an open offer on a plain connect~~ **Closed: superseded by ADR 0012.** The re-queue event is `chat.requeued` and `chat.ended` gains `reason` (section 10); an agent learns of an open offer by reading `GET /chat/offers` after every connect (section 9) | answered in this story; nothing left open here |
+| ~~The re-queue event; whether the ended event needs a reason; how an agent learns of an open offer on a plain connect~~ **Closed by ADR 0015.** The re-queue event is `conversation.requeued` and `conversation.ended` carries `end_reason` (its section 12); an agent learns of an open offer by reading `GET /conversation_offers` after every connect (its section 13) | answered in this story; nothing left open here |
 
 ## Revisit when
 
@@ -700,7 +700,7 @@ F1 and F5 with the tests above; CHT-10 proves F3.
    and the security review (M1) found that with recovery on a visitor could replay the staff
    side of their own chat, because a stored session is not tied to staff or visitor. With
    recovery off, sections 1 to 8 here are unchanged and ADR 0009's gate is not built.
-   **Recommendation, mine since run 2 and the security review's: off for the MVP** (one line in
+   **Recommendation, mine and the security review's: off for the MVP** (one line in
    ADR 0001; CHT-10's "Replay" becomes "a database read by number"). If you keep it on, three
    conditions from the security review apply (ADR 0009 section 8): the restore check requires
    the stored `data.kind` to match the namespace that is restoring; restores are rate limited
