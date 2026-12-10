@@ -3433,6 +3433,87 @@ Scenario: Turning a chat into a ticket works with a keyboard and a screen reader
 
 **Out of scope:** automatic conversion by rule; turning a ticket back into a conversation; adding a later chat to an existing ticket (possible later stories, Mohsin, 10 Dec 2026).
 
+#### CHT-12 Rate a chat
+
+**As** Tom, a visitor, **I want** to say how a chat went when it ends, **so that** the team knows how well it helped me. Phase P2 · Size M · Depends on: CHT-07 · NFR: PRIV-01, A11Y-01 · Related: RPT-01, PRV-01, PRV-02, PRV-03
+
+```gherkin
+@CHT-12 @ui
+Scenario Outline: Tom is asked to rate a chat that has ended
+  Given chat rating is on and Tom still has the widget open
+  When the chat ends with reason "<reason>"
+  Then Tom sees "How was this chat?" with the choices Great, Okay and Not good
+  And an optional comment box
+  Examples:
+    | reason              |
+    | ended by agent      |
+    | ended by visitor    |
+    | ended after silence |
+
+@CHT-12 @api
+Scenario: Tom's rating is kept on the conversation
+  Given Aisha's chat with Tom has ended
+  When Tom chooses "Not good" and writes "Took too long"
+  Then the rating and the comment are stored on the conversation and credited to Aisha
+  And Aisha sees them on the conversation
+
+@CHT-12 @api
+Scenario Outline: No rating is asked for when nobody can give one
+  Given chat rating is on
+  When a chat ends with reason "<reason>"
+  Then no rating is asked for
+  Examples:
+    | reason       |
+    | visitor left |
+    | missed       |
+
+@CHT-12 @ui
+Scenario: An admin switches chat rating off
+  Given Marco turned chat rating off
+  When Tom's chat ends
+  Then Tom is not asked to rate it
+
+@CHT-12 @api
+Scenario: A chat is rated once
+  Given Tom rated his chat "Great"
+  When his widget sends another rating for the same chat
+  Then it is refused with 409 and the first rating is kept
+
+@CHT-12 @api @security
+Scenario Outline: Only the chat's own visitor can rate it, and only its workspace can read it
+  Given conversation 7 belongs to workspace A and has ended
+  When <who> <does>
+  Then it is refused with <code>
+  Examples:
+    | who                                   | does                | code |
+    | a widget client from another chat    | sends a rating      | 403  |
+    | an agent of workspace B               | reads the rating    | 404  |
+
+@CHT-12 @ui @a11y
+Scenario: Rating works with a keyboard and a screen reader
+  Given Tom uses only a keyboard and a screen reader
+  When his chat ends
+  Then he can reach and choose each face, each face has a text name, and his choice is announced
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Chat rating | Workspace setting, on by default; admins can switch it off (Mohsin, 10 Dec 2026) |
+| Choices | Great, Okay, Not good, shown as three faces with text names |
+| Comment | Optional, up to 500 characters (proposed) |
+| Credited agent | The agent who had the chat when it ended |
+| Rating score | Share of Great minus share of Not good, for the workspace and per agent; shown in chat reports (RPT, being revised with the chat redesign) |
+| Asking later | Tom is asked only while the widget is open at the end; he is not asked again |
+
+**Rules:**
+
+- [ ] The comment is personal data: it is never logged, and it follows the conversation's retention, export and erasure (PRV-01, PRV-02, PRV-03) (checked by: integration test).
+- [ ] A rating never creates, changes or reopens a ticket or a conversation (checked by: API test).
+
+**Out of scope:** ratings for tickets (a possible later story covering tickets and chats with one method); rating by email after the chat; changing a rating (Mohsin, 10 Dec 2026).
+
 ## 9. User stories: admin model and rule engine (ADM, RUL)
 
 Epic phase P3. Stories marked "pulled forward" are built in P1 because ticketing stories depend on them. Personas: Marco (admin), Aisha (agent), Priya (owner).
