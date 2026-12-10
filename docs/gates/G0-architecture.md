@@ -67,34 +67,52 @@ ADR 0006, ticket event log and outbox:
   view and from search until the real deletion. The deleted state is built in the ticket stories.
   Real deletion 30 days after deletion, or earlier by an admin (Mohsin, 10 Dec 2026: A); new P1
   story TKT-09 (PRD PR #173, merged).
-- [ ] Erasure removes typed text from history and keeps statuses, times and who acted.
-- [ ] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
-- [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
-- [ ] Keep handed-over outbox rows 14 days and dead ones 30 days. Note: deleting an outbox row also
+- [x] Erasure removes typed text from history and keeps statuses, times and who acted.
+- [x] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
+- [x] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
+- [x] Keep handed-over outbox rows 14 days and dead ones 30 days. Note: deleting an outbox row also
   deletes its `webhook_delivery` records (cascade), so this is also the webhook delivery log's lifetime.
 - [x] ADM-01 group deletion: tickets moved by deleting a group are recorded with source `agent` and
   the admin as actor, not a new `admin` source. **Mohsin, 9 Dec 2026: A** (PRD PR #169).
-- [ ] History shows a rule's current name, or "Deleted trigger" once it is gone.
-- [ ] Build the erasure role and function with PRV-02a in P6 (recommended), or earlier.
-- [ ] Differences from PRD section 14 (the audit trail is written in the same transaction, not
+- [x] History shows a rule's current name, or "Deleted trigger" once it is gone.
+- [x] Build the erasure role and function with PRV-02a in P6 (recommended), or earlier.
+- [x] Differences from PRD section 14 (the audit trail is written in the same transaction, not
   fed by the outbox).
 
 ADR 0007, audit log:
 - [ ] IP in clear for 30 days, then only a keyed hash until day 400.
 - [ ] User agent kept 400 days, or blanked at 30 days with the IP.
-- [ ] Areas `sign_in`, `team`, `rules`, `settings`, `data`: complete, and matching the design's
+- [x] Areas `sign_in`, `team`, `rules`, `settings`, `data`: complete, and matching the design's
   Area filter?
-- [ ] Erasing a person blanks IP, hash and user agent on their own audit entries, keeping who,
+- [x] Erasing a person blanks IP, hash and user agent on their own audit entries, keeping who,
   what and when.
-- [ ] Events with no workspace are logged, not audited, until a staff console exists.
-- [ ] A failed sign-in for an unknown email stores no address.
-- [ ] The log is safe from the application but not from a database administrator until G4.
-- [ ] The audit entry is written in the same transaction as the action, not through the outbox.
-- [ ] IP blanking at 30 days ships with PRV-04 in P6, but sign-in stories store IPs from P1. Make "the
+- [x] Events with no workspace are logged, not audited, until a staff console exists.
+- [x] A failed sign-in for an unknown email stores no address.
+- [x] The log is safe from the application but not from a database administrator until G4.
+- [x] The audit entry is written in the same transaction as the action, not through the outbox.
+- [x] IP blanking at 30 days ships with PRV-04 in P6, but sign-in stories store IPs from P1. Make "the
   purge runs before the first real tenant" a G4 gate item (recommended), or build it earlier?
 - [ ] Differences from PRD section 14.
 
+**Group A accepted (Mohsin, 10 Dec 2026),** after the security reviewer's advisory check of every open
+question (no recommendation disagreed with). Accepted with these conditions, which go to the stories named:
+- Erasure is complete only with ARCH-02a Q12 (all custom fields in `free_text`) and the rule-text finding
+  L8 settled by RUL-07 and PRV-02a; erasure (PRV-02a) merged and tested before G4; erasure also blanks
+  `sign_in` rows where the person is the target.
+- Delivery-time record (ADR 0006) and ARCH-02a Q13 answered together: deliveries skip soft-deleted
+  (TKT-09) and erased records; recipients and the public or internal flag are decided at delivery;
+  the webhook record leaves out internal-note bodies; HTTPS only; SSRF re-check at delivery.
+- Events with no workspace: logs hold no personal data and are kept 30 days or less.
+- One G4 gate line: PRV-04 IP purge, the user-agent decision, `AUDIT_IP_HASH_KEY` in a secrets
+  manager, PRV-02a erasure, tamper evidence for the audit log (with logging of DBA access), and the
+  owner-transfer and workspace-deletion runbooks.
+
+Still open (group B): IP in clear, user agent, and ADR 0007's differences from PRD section 14.
+
 ### ARCH-01c: migrations under forced RLS (ADR 0002 amendment, PR #164)
+
+**Questions 1 to 3 accepted (Mohsin, 10 Dec 2026, group A).** Question 3: the orchestrator creates the
+production-shape test story before the first P1 migration.
 
 From the ADR 0002 section "Migrations under forced RLS" (questions 6 to 8 in the ADR), after the
 Fable design review (commit 748df8a).
@@ -109,6 +127,25 @@ Fable design review (commit 748df8a).
    login that is not a superuser? Recommended: yes, before the first P1 migration.
 
 ### ARCH-02a: API contract (ADR 0008, PR #166)
+
+**Accepted (Mohsin, 10 Dec 2026, group A):** questions 1, 2, 3, 5 to 10, 12 to 20, 23, 25, 26, and the
+first two operations of 18. Still open (group B): 4 (with the OAuth callback from 18), 11, 22, 24, 27.
+Conditions from the security check, posted on the stories that meet them:
+- Q2: an IAM-05 test that `/api/auth/*` returns 404.
+- Q3: the TOTP step only after the password step, with a per-account attempt cap; workspace creation
+  has a bot check, reserved and look-alike subdomains refused, and a verified email before the help
+  centre is public.
+- Q6: side-load summaries never carry email or phone, and use the parent operation's audience filter.
+- Q7: idempotency keys scoped to tenant, user and operation; responses holding a show-once secret or a
+  download link are never stored.
+- Q14: CODEOWNERS covers `src/events/` and `src/public-operations/` (done by Mohsin, 10 Dec 2026).
+- Q15: later actions (L9, widget key and identity-secret rotation, allowed domains) added by their stories.
+- Q17: widget upload and download check the path's chat equals the JWT's chat and the file belongs to
+  it, scanned before it is served; suggestions return only articles an anonymous visitor may see.
+- Q18: the verify token is single-use, hashed, expiring and sent by POST; Closed mode returns no field list.
+- Q23: every new row states staff or `all` and public-list status; `DELETE /users/me/sessions` keeps
+  the current session; add an admin "end this agent's sessions".
+- Q25: L6 (re-check at download, 5-minute link, `no-store`), file expiry under retention, audited.
 
 From ADR 0008 "Questions Mohsin checks at G0" (Fable). PR #166 merged 10 Dec 2026 after three review rounds;
 security approved at `c08ef12`. Security advisory check of every open G0 question (10 Dec 2026): no
