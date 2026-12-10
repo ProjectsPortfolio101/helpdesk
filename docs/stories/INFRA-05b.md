@@ -23,3 +23,5 @@ As Mohsin, I want the loose ends from the INFRA-05 review tied up, so that the s
 ## Out of scope
 
 New dashboard panels; alerts (INFRA-07).
+
+**Test mapping:** `tests/infra/INFRA-05b.static.test.mjs` (run by `test:infra-static`): `.env.example` HOST_UID/HOST_GID, `.gitignore` temp-file rule (`git check-ignore`), atomic write (the real generator rewrites a stale file 5 times while the test polls it; no temp file left), `scripts/board.sh` default `BOARD_NUMBER` (script text only, no GitHub call). Criterion 4 (story file sync) is checked by review.
