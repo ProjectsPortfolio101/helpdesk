@@ -58,7 +58,11 @@ describe('@INFRA-05b The generator writes the dashboard atomically', () => {
       child.on('error', reject);
       child.on('exit', (code) => {
         exited = true;
-        code === 0 ? resolve() : reject(new Error(`generator exited with ${code}`));
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new Error(`generator exited with ${code}`));
+        }
       });
     });
     const bad = [];
