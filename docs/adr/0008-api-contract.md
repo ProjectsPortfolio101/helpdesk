@@ -1,0 +1,799 @@
+# ADR 0008: The API contract is a list of Zod operations; the OpenAPI document, the Fastify routes and the client are all built from it
+
+- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
+- Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
+  ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
+- Longer than one page on purpose: section 9 is backend-dev's brief for every other resource,
+  and sections 12 to 15 (architect run 3) settle streams, the web form, the widget bootstrap and
+  the conventions the full resource set fixed for every later story (139 operations once the
+  two from section 15 rule 18 are written).
+
+## Context
+
+Every feature story adds endpoints, and five agents write them. Without one enforced contract,
+each endpoint drifts: one paginates by offset, one returns camelCase, one forgets its error
+shape, one is public by accident. PRD section 15 sets the conventions and ADR 0001 says the Zod
+schemas are the source. This ADR decides the tools, how an operation is declared, and which
+checks fail the build when a convention is broken. It is expensive to change once P1 stories
+build on it, and the wire format (paths, field names, problem types) is a one-way door once
+integrators exist.
+
+## Options
+
+**Fastify Zod type provider** (turns the Zod schemas into Fastify validation)
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. `fastify-type-provider-zod` 7 (chosen) | The provider the Fastify ecosystem uses; supports Zod 4; gives the validator, the serializer and a typed validation error. Confined to two files, so cheap to replace. | Declares peer packages for its Swagger transform (`@fastify/swagger`, `openapi-types`) that we do not use and do not install. |
+| B. `fastify-zod-openapi` 5 | Validation and OpenAPI from one author. | Brings its own OpenAPI generator (`zod-openapi`) and `@fastify/swagger`, so it decides option 2 below for us; fewer users. |
+| C. Our own two compilers (about 40 lines) | No dependency. | We would own request validation glue, the most security-sensitive code in the package, for no gain. |
+
+**OpenAPI generator** (turns the Zod schemas into `openapi.json`)
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Zod 4's own `z.toJSONSchema` plus our document builder, about 400 lines (chosen) | The hard part, schema conversion, is done by Zod itself, in the JSON Schema dialect OpenAPI 3.1 uses, so it can never lag a Zod release. The builder is where our rules live: the standard error set, security from `access`, `x-capability`, sorted output. No timestamps and a fixed key order, so the drift check is stable. | We own the document assembly. Covered by validating against the official OpenAPI 3.1 schema in every test run. |
+| B. `zod-openapi` 6 | Maintained; also built on `z.toJSONSchema`. | Still needs our glue for errors, security and capabilities, so it saves about 80 lines. Names components through Zod's global registry, which other libraries also write to, and renames a component when its request and response forms differ. |
+| C. `@asteasolutions/zod-to-openapi` 9 | The most used. | Has its own schema converter, which has lagged Zod releases before; patches Zod's prototype. |
+| D. `@fastify/swagger` with the provider's transform | One path from routes to document. | The document would come from a booted Fastify app, so generating it needs the server, and its key order belongs to a plugin: an upgrade could change `openapi.json` with no contract change. |
+
+**Typed client**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Our generator: `openapi.json` to one TypeScript file with no imports (chosen) | Runs on TypeScript 7. No runtime dependency, no Zod, so web, e2e and (types only) the widget can use it. | We own a JSON Schema to TypeScript converter (about 100 lines). It stops the build on any keyword it cannot express; it never writes `unknown` silently. |
+| B. `openapi-typescript` 7 with `openapi-fetch` | The standard choice. | Needs the TypeScript 5 compiler API (`ts.factory`), which TypeScript 7 does not ship (checked 9 Dec 2026: `typescript@7.0.2` exports no `factory`). It would bring back the second compiler ADR 0001 removed. |
+| C. `@hey-api/openapi-ts` 0.99 | Generates a full SDK. | Same TypeScript 5 or 6 requirement; pre-1.0. |
+
+## Decision
+
+### 1. Tools and where they sit
+
+- Type provider: `fastify-type-provider-zod` 7. Generator: `z.toJSONSchema` plus
+  `src/generate/build-openapi-document.ts`. Client: `src/generate/build-client.ts`.
+- `pnpm --filter @helpdesk/api-spec generate` builds the document, runs the spec lint, and only
+  if it is clean writes `openapi.json` and `src/client/api-client.ts`, formatted with the repo's
+  Prettier config. Running it twice changes nothing. Both files are committed. With
+  `--out <dir>` it writes only into that directory; on a lint problem it writes nothing and
+  exits 1 (section 15 rule 20).
+- `registerContract(app, handlers)` from `@helpdesk/api-spec/fastify` is the only way a contract
+  route is created. `handlers` is keyed by `operationId`; method, path and schemas come from the
+  contract. It installs the Zod validator and serializer and, unless told not to, the RFC 9457
+  error handler. apps/api never writes a path or a schema by hand.
+- Responses pass through the response schema: a field that is not in the contract is removed, and
+  a body that does not fit is a 500. A handler cannot leak a column by returning a whole row.
+  Error bodies are filtered the same way (section 15 rule 19).
+- Each route carries its operation at `request.routeOptions.config.contractOperation`. The hooks
+  in apps/api (session, capability, CSRF, rate limit, `Idempotency-Key`, `If-Match`) read it there.
+
+### 2. How an operation is declared
+
+One `defineOperation({...})` per HTTP operation, in `src/schemas/<resource>.schema.ts`, added to
+the list in `src/schemas/operations.ts`. An operation not on that list does not exist.
+
+| Field | Rule |
+| --- | --- |
+| `operationId` | camelCase `<verb><Noun>`, unique. It is the handler key and the client method. |
+| `method`, `path` | Path relative to the base, `{snake_case}` placeholders, snake_case segments. |
+| `base` | `api` (default, `/api/v1` on the workspace host), `root` (health checks), `apex` (workspace signup, before a workspace exists). |
+| `access` | Exactly one of `{ kind: 'session', capability, audience? }`, `{ kind: 'visitor_token', capability }` or `{ kind: 'public', session? }` (section 5). `capability` is one name from the PRD section 17 matrix (`src/schemas/capabilities.ts`); a name that is not in the matrix does not compile. It is written to the document as `x-capability`. It is the capability needed to call the operation at all; a finer check that depends on the body or the record (an internal note, an agent's scope) is made by the use case and named in `description`. `audience` is `staff` (the default) or `all`, written as `x-audience`. |
+| `params`, `query`, `headers`, `body` | Zod schemas. Every object in a request body is `z.strictObject`: an unknown key is a 400 naming it. The generator refuses a request schema that accepts unknown keys. |
+| `responses` | Success statuses (200, 201, 202, 204) with a named schema. `etag: true` declares the `ETag` header. `mediaType: 'text/event-stream'` makes the 200 answer a stream (section 12). |
+| `errors`, `problemSchemas` | Error statuses beyond the standard set (401, 403, 404, 409, 410, 412, 413, 415, 422, 428, 503). The generator always adds 400, 429 and `default`; 401 and 403 unless the operation is public; 404 when the path has a parameter; 409 and 422 on unsafe operations that honour `Idempotency-Key` (not public, not Better Auth, not a stream). |
+| `servedBy` | `'better-auth'` for section 6; written as `x-served-by`. |
+
+Every request body and response body is registered with `named('<PascalCase>', schema)` and
+becomes `#/components/schemas/<Name>`. A schema used in both a request and a response must read
+the same in both; if defaults or strictness make them differ, the generator stops and asks for a
+separate request schema.
+
+### 3. Conventions (PRD section 15), all from `src/schemas/conventions.ts`
+
+- **Names and values.** snake_case JSON, UUID `id`, UTC ISO 8601 timestamps with `Z`. Enum values
+  are snake_case (`on_hold`). A ticket path accepts the UUID or the number (ADR 0003).
+- **Pagination.** `listQuery(...)` gives `page[size]` (1 to 100, default 50) and `page[after]`.
+  `listResponse('<plural>', Item, sideloads)` gives `{ <plural>: [...], meta: { has_more,
+  after_cursor }, links: { next } }`. Cursors are opaque. Every GET whose 200 body holds an
+  array at the top level is a list and must paginate; there is no offset pagination.
+- **Side-loading.** `include=users,groups,organizations` (only the names the operation allows)
+  adds each as a top-level array, each record once. A side-load is a summary (`id`, `name`, and
+  `role` for users), never contact details, so `include=users` cannot hand a customer another
+  person's email address. The full record comes from its own resource.
+- **`Idempotency-Key`.** Every POST, PUT, PATCH and DELETE declares `headers: unsafeHeaders`. The
+  header is optional. Same key and same body within 24 hours returns the first result; same key
+  with a different body is 422 `idempotency_key_reused`; same key while the first is running is
+  409 `idempotency_key_in_use`. Responses of operations on the public list or served by Better
+  Auth are **never stored or replayed** (they can carry a session cookie); the header is accepted
+  there and ignored.
+- **`If-Match` and 412.** `GET` and every write of a ticket return a strong `ETag`.
+  `PATCH /tickets/{id}` declares `headers: ifMatchHeaders`: the header is required. Missing is
+  428 `precondition_required`; `*` or a weak tag is 400; stale is 412 `precondition_failed` with
+  the problem plus the current `ticket` (`StaleTicketProblem`). The tag is opaque to clients.
+  Recommended source for TKT-01: the ticket's highest `ticket_event.seq` (ADR 0006), which
+  changes exactly when the ticket's history does and has no clock precision. Cheap to change.
+  Other resources are last-write-wins in the MVP.
+- **Rate limit headers** (`RateLimit-*`) are described once, in the document's `info`, not per
+  operation; 429 with `Retry-After` is on every operation.
+
+### 4. Problem schema (`src/problems/problem.ts`)
+
+Every error is `application/problem+json`:
+`{ type, title, status, detail, instance, errors: [{ field, code, message }] }`.
+
+- `type` is `urn:helpdesk:problem:<code>`, from the fixed list `PROBLEM_TYPES`. Clients branch on
+  `type`, never on text. A URN, not a URL, because the product domain is not chosen before G4.
+- `errors` is always present. `field` is the snake_case path (`comment.body_md`, `tags[2]`,
+  `page[size]`, `if-match`); it is `""` when the body as a whole is at fault.
+- `detail` and `message` never repeat request values; a 500 says nothing about its cause.
+- Use cases throw `ProblemError(code, detail, { errors, extensions })`. `problemErrorHandler` is
+  the only code that renders a problem.
+
+### 5. Security and the named public list
+
+- Security schemes: `session` (HTTP-only cookie), `csrf` (`X-CSRF-Token`, required with the
+  session on every unsafe method) and `visitor_token` (the widget's bearer JWT).
+- **One credential per operation.** An operation is `session`, `visitor_token` or `public`, never
+  two. The auth hook reads `access.kind` and checks one thing; it never chooses between a cookie
+  and a bearer token. Where the widget needs what a session operation does, it gets its own
+  operation under the chat (`POST /chat/sessions/{id}/uploads`), not a second way into the
+  session one. Failure prevented: a request that passes with the weaker of two credentials.
+- **Staff by default.** A `session` operation is for agents, admins and owners unless it says
+  `audience: 'all'`. Customers hold capabilities with the same names as agents (`ticket.read`
+  "Own", `user.read` "Self"), so the capability alone would let a customer call `/search`,
+  `/views` or `/groups`. The auth hook answers 403 to an end user on a `staff` operation before
+  it looks at the capability. `all` is allowed only with a capability the matrix gives end users
+  (`END_USER_CAPABILITIES`); the generator refuses any other. Nine operations are `all`:
+  who am I, sign out, `GET` and `PATCH /users/me`, identities and sessions. A customer operation
+  has its own strict body; a staff operation is never opened to `all` (section 15 rule 18).
+  Tickets, comments and uploads stay `staff` until question 11 is answered.
+- **Visitor operations live under `/chat/sessions`** (the generator refuses any other path). The
+  JWT is bound to one workspace and one chat; every visitor operation except start names the
+  chat in its path, and a JWT for another chat is a 404.
+- **A public operation never reads the session cookie**, unless it says `session: 'optional'`
+  (help centre reads, search, feedback, web form suggestions). Then a valid session widens what
+  is returned; an expired or unknown cookie counts as no session, never a 401; and on an unsafe
+  method a session cookie needs the CSRF header like anywhere else. The document writes this as
+  `security: [{}, { session: [] }]`.
+- An operation needs a session unless its `access` says otherwise **and** it is on the named
+  public list, `src/public-operations/public-operations.ts` (`publicOperations`, exported as
+  `@helpdesk/api-spec/public-operations`). The list is written by hand and is not derived from
+  the operations: making something public takes two edits in two files, and the second is under
+  security review. Each entry names its protection: `rate_limit`, `rate_limit_and_spam_check`,
+  `invite_token`, `visitor_token`, `widget_key_and_rate_limit`, `provider_signature` or
+  `returns_no_data`. The list has 26 entries.
+- The spec lint fails any operation that can be called without a session and is not on the list
+  (an operation needs a session only when every alternative in its `security` asks for one), and
+  any entry with no known protection. The generator fails a list entry with no operation.
+- IAM-05 (#23) tests against this list: every operation not on it answers 401 without a session.
+  It also tests `x-audience`: every `staff` operation answers 403 to an end user's session.
+
+### 6. Better Auth routes (ADR 0005)
+
+Sign-in, the TOTP step, signup, password reset, invitation acceptance, workspace creation,
+"who am I" and sign-out are ordinary contract operations in `src/schemas/auth.schema.ts`, marked
+`servedBy: 'better-auth'`. They follow every convention (snake_case, problems, rate limits).
+`apps/api/src/auth/` implements each handler by calling Better Auth's server API (`auth.api.*`)
+inside the tenant transaction and passing its cookies through. **Better Auth's own HTTP handler
+(`/api/auth/*`) is never mounted**: it would expose every endpoint Better Auth ships, in its own
+camelCase format, outside the contract and outside the public list. Not proven by the ADR 0005
+spike; if one flow cannot be wrapped, that one route is added to the contract by name, never the
+catch-all.
+
+### 7. The generated client
+
+`@helpdesk/api-spec/client`: one file, no imports. It exports a type per component, `OperationId`,
+`OperationInputs`, `OperationOutputs`, and `createApiClient({ baseUrl, fetch, csrfToken })` with one
+method per `operationId`. Errors are thrown as `ApiProblemError` carrying the problem. `apps/web`
+and `e2e` use the client; `apps/widget` imports its types only.
+
+### 8. The spec lint (`lintSpec` from `@helpdesk/api-spec/rules`)
+
+Reads plain OpenAPI, so it checks what clients see. Rules: an `operationId`; problem responses
+(a 4xx and `default`, all `application/problem+json` with the shared schema); cursor pagination
+on lists; `Idempotency-Key` on unsafe methods; `If-Match` and 412 on `PATCH /tickets/{id}`;
+snake_case properties and parameters (event schemas included); a `text/event-stream` response
+names its events in `x-event-schema`; the public list. Each problem names `<METHOD> <path>` and
+the `operationId`.
+
+**Folder name.** The story puts the spec lint in `src/rules`. `repo-structure.md` had that folder
+for the rule-builder's condition and action JSON. The lint keeps `src/rules`; the condition and
+action schemas are wire schemas and go in `src/schemas/` (`rule-conditions.schema.ts`,
+`rule-actions.schema.ts`) when RUL-01 writes them. `repo-structure.md` is updated in this PR.
+
+### 9. How to add a resource (backend-dev's brief)
+
+Copy `tickets.schema.ts` (full resource), `comments.schema.ts` (nested resource) or
+`ticket-events.schema.ts` (read-only list). Do not edit the exemplars, `conventions.ts`,
+`operation.ts`, `registry.ts`, or anything in `src/generate`, `src/rules`, `src/fastify`,
+`src/events`.
+
+1. Create `src/schemas/<resource>.schema.ts` (plural, kebab-case, for example
+   `organizations.schema.ts`). Start with the header comment: resource, PRD section 15, story.
+2. Write the record with `named('<Singular>', z.object({...}))`. Use `Uuid` and `Timestamp` from
+   `conventions.ts`. Fields are snake_case and match the column names in `packages/db`.
+3. Write each request body with `named('<Verb><Noun>Request', z.strictObject({...}))`. Every
+   nested object is `z.strictObject` too. Give every string a `max`, every array a `max`.
+4. Write each response with `named(...)`: one record as `{ <singular>: Record }`; a list as
+   `listResponse('<plural>', Record, { users: SideloadedUser })`.
+5. Declare each operation from the PRD section 15 table with `defineOperation` and export
+   `<resource>Operations = [...] as const`. Add `...<resource>Operations` to
+   `src/schemas/operations.ts`.
+6. For each operation set: `access` with the capability from PRD section 17 (if no row fits,
+   stop and ask; do not invent one); `query: listQuery(...)` on lists; `headers: unsafeHeaders`
+   on POST, PUT, PATCH, DELETE; `errors` for 409, 422 or others the story names. Leave
+   `audience` out (staff only) unless the story says a customer calls the operation; then set
+   `audience: 'all'` and say in `description` exactly what a customer may reach. One operation
+   names one capability, and its body holds only fields that capability may change. If some
+   fields need a stronger capability, or a customer may send only some of them, write a second
+   operation with its own strict body (section 15 rule 18). Never add `audience: 'all'` to an
+   operation staff also use to change more.
+7. A public operation: set `access: { kind: 'public' }` and add its entry to the public list
+   **only** if the story's Definitions name it. Otherwise stop and ask. Add
+   `session: 'optional'` only when the story says a signed-in caller sees more.
+8. Run `pnpm --filter @helpdesk/api-spec generate` and commit `openapi.json` and
+   `src/client/api-client.ts` with the schema change. If it prints `spec lint:` lines or throws,
+   fix the schema it names; never edit the generated files or the lint.
+9. Run `pnpm --filter @helpdesk/api-spec test` and `typecheck`.
+10. Two resources reuse lists from `src/events/event-payloads.ts` (import them, never retype
+    them): a webhook's `events` items are `WebhookEventType`; an audit event's `area` is
+    `z.enum(AUDIT_AREAS)` and its `action` filter is one of the keys of `auditActions`.
+
+### 10. Event catalogue and webhook envelope (PRD section 15, INT-01)
+
+The events live in `src/events/event-payloads.ts` (`@helpdesk/api-spec/events`):
+`OUTBOX_EVENT_TYPES` (the 20 names), `outboxEventSchemas` (one closed payload schema each) and
+`webhookEnvelopeSchema(type)`. A use case calls `enqueueOutboxEvent(tx, { type, payload })`
+(ADR 0006) once for **each** row below that applies to the step, so one PATCH that solves and
+reassigns a ticket raises `ticket.updated`, `ticket.status_changed`, `ticket.solved` and
+`ticket.assigned`. The relay dead-letters a type or payload that is not in this file.
+
+| Event | Raised when | Payload keys | Webhook |
+| --- | --- | --- | --- |
+| `ticket.created` | a ticket is created (history step 1) | `ticket_id`, `ticket_event_seq` | yes |
+| `ticket.updated` | a later step changed at least one field | those two, `changes` (the step's history payload; text fields appear without values) | yes |
+| `ticket.comment_added` | a step added a comment | those two, `comment_id`, `public` | yes |
+| `ticket.status_changed` | the status changed | those two, `from`, `to` | yes |
+| `ticket.assigned` | the assignee or the group changed, including to nobody | those two, `assignee_id`, `group_id`, `previous_assignee_id`, `previous_group_id` | yes |
+| `ticket.solved` | the status became `solved` | those two | yes |
+| `ticket.reopened` | the status went from `solved` back to `open` | those two | yes |
+| `sla.warning` | a clock reached 75% of its target (SLA-01) | `ticket_id`, `timer_id`, `metric`, `due_at` | yes |
+| `sla.breached` | a clock passed its target | those four, `breached_at` | yes |
+| `chat.started` | a visitor started a chat | `chat_session_id`, `ticket_id` | yes |
+| `chat.agent_joined` | an agent accepted or was transferred the chat | those two, `agent_id` | yes |
+| `chat.message_created` | a chat message was saved | those two, `comment_id`, `chat_seq` | **never** |
+| `chat.ended` | the chat closed | those two, `state` (`ended` or `visitor_left`) | yes |
+| `user.created` | a user row was created | `user_id`, `role` | yes |
+| `user.updated` | a profile field changed (not presence) | `user_id`, `changed_fields` (names only) | yes |
+| `user.erased` | the erasure job finished (PRV-02a) | `user_id` | yes |
+| `organization.created` | an organisation was created | `organization_id` | yes |
+| `organization.updated` | an organisation or its domains changed | `organization_id`, `changed_fields` (names only) | yes |
+| `kb.article_published` | a revision was published | `article_id`, `revision_id` | yes |
+| `webhook.disabled` | 50 deliveries in a row failed (INT-01b) | `webhook_id`, `reason`, `failure_count` | yes |
+
+- **Webhooks receive every event except `chat.message_created`** (too chatty; a V1 option).
+  `WebhookEventType` is that list: `webhook.events` and the `/webhooks` request schemas must use
+  it, so subscribing to `chat.message_created` is a 400. The delivery job also skips it.
+- **Envelope.** A delivery is a JSON POST of `{ id, type, created_at, tenant_id, data }`: `id` is
+  the `outbox_event.id` (also sent as `X-Helpdesk-Event-Id`, the same on redelivery), `type` is the
+  event name, `created_at` is `outbox_event.created_at`, `data` is the stored payload, unchanged.
+  Signature: `X-Helpdesk-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, 5-minute replay
+  window. Receivers must ignore keys they do not know: new keys are additive changes.
+- `data` is thin, so a receiver learns that ticket X was solved, not its subject. The MVP has no
+  API keys (V1), so a receiver cannot yet fetch the rest. Whether INT-01b adds the current record
+  next to `data` is G0 question 13; either answer leaves `data` and the stored payloads as they are.
+
+### 11. What is stored about an event (`src/events/`, ADR 0006 and 0007)
+
+- **Closed payloads.** `eventPayloadSchemas` holds the `ticket_event.payload` schema and the 20
+  outbox schemas. Every object is `z.strictObject`; every string is an enum, a literal, a UUID or a
+  timestamp. No name, address, subject, tag or message can be written, because no key accepts one.
+- **`ticket_event.payload`** is `{ changes: [...] }`, one entry per changed field, told apart by
+  `field`. Fields whose values are IDs, enum values or timestamps carry `from` and `to` (`status`,
+  `priority`, `type`, `due_at`, `requester_id`, `assignee_id`, `group_id`, `organization_id`,
+  `cc` as user IDs). Text fields carry no value: `{ field: 'subject' }`, `{ field: 'tags' }`,
+  `{ field: 'custom_field', field_id }`.
+- **`ticket_event.free_text`** (`freeTextSchema`) holds those values:
+  `{ subject: { from, to }, tags: { from, to }, custom_fields: { <field_id>: { from, to } } }`.
+  **Every custom field value goes here, whatever the field's type**: a workspace decides what a
+  field means, so an integer can be a customer number. Erasure sets the column to NULL (ADR 0006).
+- **`GET /tickets/{id}/events`** builds each `TicketChange` from both: `field` is the payload's
+  `field` (`custom_field:<field_id>` for a custom field); `from` and `to` come from the payload,
+  or from `free_text` for a text field, and are null once `redacted_at` is set.
+- **`TICKET_FIELD_HISTORY`** classifies every field of the `Ticket` record as `payload`,
+  `free_text` or `not_recorded`. A field added to `Ticket` and not classified is a type error.
+- **`auditActions`** is the ADR 0007 list: each action as `thing.verb` with its `area` and the keys
+  `recordAuditEvent` keeps in `before`, `after` and `details`. Any other key is dropped; an action
+  not on the list cannot be recorded. A webhook address is `url_origin` only. The list lives here,
+  next to the other stored-event shapes, not in `packages/domain` as ADR 0007 first said.
+- **To add** a history field, an event or an audit action: edit `event-payloads.ts` in a PR with
+  the `security` label, following the header comment of that file. When unsure whether a value is
+  text, it is `free_text`: text can move into the payload later; a payload row can never be cleaned.
+
+### 12. Streams: Server-Sent Events (AI-02b)
+
+One operation streams today, `POST /tickets/{id}/ai/draft`. Options: (a) `text/event-stream`
+described in the contract (chosen); (b) leave the stream out of the contract and document it in
+prose (then nothing checks the events and the client has no types); (c) send the draft over
+Socket.IO (the PRD says SSE, and a draft belongs to one request, not to a room).
+
+- **Declared** with `responses: { 200: { schema: <named event union>, mediaType:
+  'text/event-stream' } }`. The union is a `z.discriminatedUnion('type', [...])`. A stream is the
+  only success response of its operation.
+- **In the document** the 200 content is `text/event-stream` with `schema: { type: 'string' }`
+  and `x-event-schema: { $ref }` naming the union. OpenAPI 3.1 cannot describe the items of a
+  stream (3.2 can); the extension keeps the document valid 3.1 and the events in components.
+- **On the wire** each event is `event: <type>`, one `data:` line holding the event as one JSON
+  object (it repeats `type`), and a blank line. UTF-8, `\n` line ends. A line starting with `:`
+  is a keep-alive comment (every 15 seconds). The server closes the connection after the last
+  event. No `id:` and no `Last-Event-ID`: a draft is not resumable; the client asks again.
+- **The draft's events** (`AiDraftEvent`, `src/schemas/ai.schema.ts`), always in this order: one
+  `started { draft_id, sources[] }` (sent before the model writes; sources are the articles
+  used, at most 5); any number of `delta { text }` (append); then one `done { draft_id }` or one
+  `error { problem }`. Placeholders are restored before sending (AI-01b) and never split across
+  two events.
+- **Errors.** Before the first byte: an ordinary problem answer (403 AI off, 404, 429
+  `ai_limit_reached`, 503). After it: the `error` event, carrying the same `Problem` object; the
+  status stays 200. The client drops the partial text: the composer stays as it was.
+- **`Idempotency-Key`** is accepted (the lint rule holds) and ignored: a stream is never stored
+  or replayed, and the generator adds no 409 or 422 for it.
+- **Server.** `registerContract` registers no response serializer for a stream. The handler
+  sends `SERVER_SENT_EVENT_HEADERS`, writes each event with `formatServerSentEvent(AiDraftEvent,
+  event)` from `@helpdesk/api-spec/fastify/event-stream` (it parses the event with the contract
+  schema, so a field outside the contract never leaves) and returns `reply`.
+- **Client.** The method resolves to `ApiResult<ApiEventStream<AiDraftEvent>>`; `data` is an
+  async iterator (`for await`). A problem before the stream is thrown as `ApiProblemError`. The
+  caller's `fetch` must return a response with a readable `body`.
+- **Tracking (AI-02b "Human sends").** The agent sends the edited text as a normal comment with
+  `comment.ai_draft_id`; the server sets `ai_assisted` and measures the edit distance. Where the
+  draft text and the distance are stored is AI-02b's schema work (no column exists today).
+
+### 13. The web form (WEB-01, WEB-02)
+
+PRD section 15 has no path for the form; the story's public list names "web form submit and its
+suggested answers".
+
+- **`POST /web_form/submissions`** (`submitWebForm`), public, protection
+  `rate_limit_and_spam_check`: 10 per IP address per minute, then the Cloudflare Turnstile token
+  (`bot_check_token`, verified by the server; a failed check is a 422 naming it). It never reads
+  the session cookie.
+- **Files are declared, not uploaded, in the request** (`attachments: [{ filename, content_type,
+  size }]`). The answer carries one presigned upload slot per file (ADR 0004). So there is no
+  upload operation that works without a session, and a wrong type or size is refused before
+  anything is created. A file that never arrives or fails the scan is dropped.
+- **The answer is 202 and the same for everyone**: upload slots only, no ticket number. In
+  access mode Restricted an unknown sender's request is held, not created (TEN-05); an answer
+  that differed would tell a stranger whether an address is a known customer. The reference
+  reaches the person by email. Access mode Closed is a 403 for every anonymous caller.
+- **`POST /web_form/suggestions`** (`suggestWebFormArticles`), public with an optional session,
+  protection `rate_limit` only: a Turnstile token works once, so it cannot be sent on every
+  pause in typing. It is a POST although it reads: what a customer types about a problem must
+  not be in a URL. At most 3 results, the `HelpCenterSearchResult` shape.
+- A signed-in customer's form posts to the signed-in ticket operation (question 11), not here.
+- Not in the contract: the form's definition for anonymous visitors (question 18) and how an
+  opened suggestion is recorded for deflection (WEB-02, its own story).
+
+### 14. Widget bootstrap and visitor credentials (CHT-01, CHT-03)
+
+- **`POST /widget/sessions`** (`bootstrapWidget`), public, protection
+  `widget_key_and_rate_limit`. Body: `widget_key` (the public key in the install snippet),
+  `page_origin` (the embedding page, read by the widget iframe) and, to resume, the stored
+  `visitor_token`. Called by the iframe, never by the loader on the host page, so the token is
+  out of reach of the host page's scripts.
+- **Checks, in order:** rate limits per IP address and per workspace; the key is the current key
+  of the workspace on this host and chat is on; `page_origin` is on the allowed-domain list.
+  A failed key or domain check is a 403 that does not say which. None of the three is a secret:
+  a script can send any origin. The rate limit is what stops a script; the domain list stops
+  other websites embedding the widget, and is enforced in the browser by serving the iframe with
+  `Content-Security-Policy: frame-ancestors <allowed domains>` (CHT-01, SEC-02).
+- **The widget secret is never sent by a browser.** It is for IAM-08 (the tenant's server signs
+  a visitor's identity). It plays no part in bootstrap. See question 19: the schema has one
+  column for what must be two values.
+- **A bad token is not an error.** A `visitor_token` that is missing, expired, altered or from
+  another workspace gets 200 with fresh credentials and `chat_session: null`: a new chat starts
+  and no old transcript is shown (CHT-03). A valid one is rotated: the answer carries a new
+  token and the old one is refused from then on. `chat_session` is the chat the token was bound
+  to, in any state; the widget resumes only `queued` or `active`.
+- **Credentials** (`VisitorCredentials`): `visitor_token` (kept in localStorage only, sent only
+  to this operation) and `visitor_jwt` (the bearer for `/chat/sessions/**` and the socket
+  handshake), each with its `*_expires_at`. The widget obeys the two times and replaces both
+  values with every answer that carries credentials (bootstrap and start chat).
+- **The lifetime conflict (question 16)** is a server setting under this shape, not a contract
+  change. PRD section 15: JWT 15 minutes, refreshed with the visitor token. CHT-03: one JWT, 24
+  hours, rotated on resume; then the server returns that JWT in both fields with equal times.
+- **`POST /chat/sessions`** needs the bootstrap JWT (so the key, domain and rate checks have
+  passed), creates the chat and returns credentials bound to it. Five chats a minute per IP.
+- **Who the chat belongs to (security review M1 and S2; Mohsin, G0, 10 Dec 2026, option B).**
+  A chat is linked to an existing customer only on a verified identity: a portal session, or
+  the signed identity of IAM-08. An email typed in the pre-chat form is a claim, never proof:
+  it never links the chat to an existing customer, never shows that customer's history to the
+  agent as the visitor's own, and never sends that customer's data to the visitor. The
+  requester is a new, unverified person. Status, body and the checks that run are the same
+  whether or not the typed email belongs to a customer. An agent may merge the unverified
+  person into the existing customer after confirming who they are.
+  - Options: (A) match by the typed email: anyone who knows a customer's address takes over
+    that customer's chat history (account takeover by email match); (B) link only on a verified
+    identity (chosen); (C) match by email but hide history until verified: still tells a
+    stranger the address is a customer, and one forgotten check is option A.
+  - Forecast: prevents disclosure of one customer's data to a stranger. Cheap to change now
+    (no caller); a one-way door in practice once chats hold real people (G4), because wrongly
+    merged histories cannot be told apart afterwards. Revisit if agents merge so often that it
+    slows first reply: then add email verification inside the chat, never matching.
+  - Not decided here: the PRD wording of CHT-02 (#54, a PRD PR), and how an unverified
+    requester is stored (ARCH-02b, #114). `user` has `UNIQUE (tenant_id, email)` and
+    `ticket.requester_id` is NOT NULL, so the typed email cannot simply go into `user.email`
+    of a second row. Until ARCH-02b lands, no story writes the chat-start use case.
+- **Cost rule for CHT-01:** bootstrap runs on every page view of a customer's website. Without
+  a chat it writes nothing to the database; the pre-chat token is stateless.
+- **For ARCH-02b (#114):** the socket handshake takes `visitor_jwt`; on expiry the widget calls
+  bootstrap and reconnects; connection state recovery must re-check that the JWT's chat is
+  still the room's chat. Two tabs share one localStorage: the widget must serialise bootstrap
+  across tabs (Web Locks or a storage mutex) and read the token just before sending, or one tab
+  rotates the other out of its chat.
+
+### 15. Conventions settled by the full resource set
+
+backend-dev wrote 111 operations where the PRD was silent on detail. These rules are what the
+review kept or changed; every later story follows them.
+
+1. **Paths.** Plural snake_case nouns with Zendesk's names. The whole help centre is under
+   `/help_center/` (one prefix for its public rate limit and optional session).
+2. **Path parameters.** `{id}` is the resource the path starts with; a second one is
+   `{<noun>_id}` (`{macro_id}`, `{delivery_id}`, `{revision_id}`, `{attachment_id}`). Never a
+   short form (`{d}`, `{rev}`). A record with no ID of its own is addressed by its key:
+   `DELETE /group_memberships/{group_id}/{user_id}`.
+3. **Singletons** (`/tenant`, `/sla_policy`, `/schedule`) have no ID. `PUT` replaces the whole
+   record; `PATCH` changes part of it.
+4. **Reorder.** Rules that run in order (triggers, automations): `PUT /<resource>/reorder` with
+   every ID once, answering 204; no `position` in PATCH. Lists each person sees differently
+   (views, macros) and trees (categories, sections): `position` in PATCH.
+5. **Statuses.** 200 with the record after a change; 201 after a create; 204 when there is
+   nothing to return (delete, reorder, feedback, sign-out). 202 when a job carries on: with the
+   job record when the caller comes back for a result (`/exports`, the person export), with no
+   body when the result shows up elsewhere (a webhook test or redelivery in the delivery list,
+   a recovered email as a ticket, an erasure as `erased_at`). A replayed chat message
+   (`client_msg_id` seen before) is 200, a new one 201.
+6. **DELETE** never has a body; an argument is a query parameter (`target_group_id`). A DELETE
+   that archives or deactivates says so in its summary.
+7. **Secrets are returned once.** The create response has its own schema holding the secret
+   (`CreateWebhookResponse.signing_secret`); the record never does; lists return names only
+   (`header_names`). There is no read. Rotation is delete and create until a story adds it.
+8. **Derived fields** are read-only and change through what they derive from: article `status`
+   (through `archived` and `publish`), translation `status`, `User.active`, SLA timer `state`.
+9. **Rule JSON is checked for shape only.** `ConditionSet { all, any? }` and `Action` fix the
+   wire shape. Which fields, operators and actions exist, and whether a rule is complete ("Add
+   at least one condition"), is the rule engine's answer: a 422 naming the field (RUL-01,
+   RUL-03). Macros have actions and no conditions.
+10. **Finer permissions** that depend on the body or the record are checked by the use case and
+    named in `description` (a shared view or macro, `publish: true`, an audit export,
+    `retention_months`, an internal note). Not for a field that gives power: rule 18.
+11. **Limits.** A limit written in the schema is a 400 naming the field; the screen owns the
+    sentence. A rule that needs data is a 422 with its own `code`. A declared file size or type
+    is such a rule (`file_too_large`, `file_type_not_allowed`): 413 and 415 keep their HTTP
+    meaning, the JSON body itself.
+12. **Nothing personal in a URL.** Text a customer types and IP addresses go in a body or are
+    named by ID (`POST /web_form/suggestions`, `same_ip_as=<audit event id>`). The PRD's two
+    `?query=` searches are the exception.
+13. **Hidden content.** 404 when the caller may never see it; 401 on a public read when signing
+    in would show it (KB-01); 410 for an archived article (KB-02).
+14. **Capabilities.** Reading admin configuration needs the capability that changes it when the
+    matrix has no read-only row (`rules.manage`, `tenant.settings`, `integrations.manage`).
+    Lists agents need in pickers use the agent's capability (`user.read` for groups,
+    `ticket.read` for ticket fields and views, `macro.use`). All of them are staff only.
+15. **Names.** Fields follow column names, except a reserved word (`from` is `from_address`).
+    Boolean query parameters are the strings `true` and `false`. Value lists (`ticket_scope`,
+    presence, field types, visibility, access mode, reasons) are the wire values; a story may
+    move a list to `packages/domain` but not rename a value.
+16. **AI results are not stored**, so they answer 200. The monthly limit is 429 with type
+    `ai_limit_reached`, not `rate_limited`, so the app can tell them apart.
+17. **Inbound webhooks** take an opaque body, are verified on the raw bytes before parsing, and
+    answer 202. An unknown provider is a 404.
+18. **A field that gives power has its own operation (security review H1).** A role, a scope, a
+    capacity or membership of an organisation is never guarded by a use-case `if` inside an
+    operation a weaker caller may also call. It goes in an operation with its own capability
+    and a strict body, so a request naming the field is a 400 (`unrecognized_key`) before any
+    handler runs. Rule 10 still covers checks on the _record_ (whose ticket, a shared view),
+    never on which _fields_ a caller may send. Editing a user is three operations:
+
+    | Operation                                                | Audience | Capability             | Body (strict, all optional, at least one)               |
+    | -------------------------------------------------------- | -------- | ---------------------- | ------------------------------------------------------- |
+    | `PATCH /users/me` `updateCurrentUser`                    | `all`    | `user.update_self`     | `name`, `locale`, `timezone`                            |
+    | `PATCH /users/{id}` `updateUser`                         | staff    | `user.create_end_user` | `name`, `locale`, `timezone`, `organization_id`, `tags` |
+    | `PATCH /users/{id}/agent_settings` `updateAgentSettings` | staff    | `user.manage_agents`   | `role` (`agent` or `admin`), `ticket_scope`, `chat_capacity` |
+
+    - `user.update_self` is new. The matrix row "`user.create_end_user` / edit end user" gave
+      customers "Self (profile only)" under a staff name. Customers no longer hold
+      `user.create_end_user`; every signed-in person holds `user.update_self`.
+    - Options for `PATCH /users/{id}`: (a) keep one body and name `user.manage_agents`: agents
+      could no longer edit a customer, which the matrix allows; (b) keep one body under
+      `user.create_end_user` and check `role` in the use case: H1 again, one level up (an agent
+      sends `role: "admin"`); (c) split (chosen, and what the review asked for).
+    - **`role` accepts `agent` and `admin` only (security review S1).** The schema is
+      `z.enum(['agent', 'admin'])`, not `UserRole`, so `owner` and `end_user` are a 400 before
+      any handler runs. The same rule one level up: which _values_ give power is the
+      contract's answer, like which fields. Section 17 gives admins `user.manage_agents`
+      "except owner".
+      - `owner` is set only by the ownership-transfer flow (`tenant.transfer_ownership`, owner
+        only). That flow has no story yet (PRD open question "Owner transfer and workspace
+        delete"; question 27). Until it exists nothing in the API sets `role = owner` except
+        workspace creation (TEN-01).
+      - `end_user` is never set here. An agent leaves by deactivation (IAM-07); a customer
+        becomes an agent only by invitation (IAM-07), which enrols the second factor.
+    - Record checks left to the use case (rule 10), each tested by IAM-06 and IAM-07:
+      - `updateUser` on a target who is an agent, admin or owner also needs
+        `user.manage_agents` (403);
+      - `updateAgentSettings`: the target must already be staff (agent, admin or owner). A
+        customer's ID is a 404, the same answer as an unknown ID;
+      - `updateAgentSettings`: nobody changes their own `role` or `ticket_scope` (403), whatever
+        their role. `chat_capacity` is not covered by this check;
+      - `updateAgentSettings` never changes the owner's role (403);
+      - another workspace's ID is a 404.
+    - Forecast: prevents a customer or an agent raising their own role when one `if` is
+      forgotten. Cheap to change now (no caller exists); expensive once the portal (WEB-04) and
+      the admin screens (IAM-06, IAM-07) call it. Revisit if a third story needs per-field
+      rights on one record: then mark fields with a capability in the schema instead.
+    - PRD: section 15 needs the two new paths and section 17 the `user.update_self` row
+      (question 26).
+    - Fitness check for S1: `src/schemas/user-field-hardening.test.ts` (`owner` and `end_user`
+      are a 400 and the handler does not run; the generated enum is exactly `agent`, `admin`).
+
+19. **Error bodies are filtered like success bodies (security review M3).** The error handler
+    sends only the output of a schema parse, never the object the error carried: (a) the
+    operation declares `problemSchemas[status]` (412 is `StaleTicketProblem`): the body is
+    parsed with it and the parsed data is sent; (b) that parse fails: the generic 500 is sent
+    and the log names the field paths, never values; (c) no schema is declared: only `type`,
+    `title`, `status`, `detail`, `instance` and `errors` leave, and every extension is dropped.
+    An extension therefore reaches a client only when its operation declares a schema for that
+    status, built from `z.object` (which drops unknown keys), never `z.looseObject`. Failure
+    prevented: a 412 built from a database row sending every column.
+    - **The generator enforces it (security review N5).** An operation whose
+      `problemSchemas[status]` holds an object that accepts unknown keys fails the build, with
+      a message naming the route, the `operationId`, the status and where the object sits
+      (`looseObjectPaths` in `src/generate/loose-problem-schema.ts`).
+    - **Refused at any depth, an intersection included.** Zod merges the output of both sides
+      of an intersection, so `z.intersection(Problem, z.looseObject({...}))` sends unknown keys
+      exactly like a loose root. Refused: `z.looseObject`, `.passthrough()` and `.catchall()`
+      at the root, on either side of an intersection, in a union option, an object field or an
+      array element, and behind optional, nullable or lazy.
+    - **Still builds:** `z.object`, `z.strictObject`, and `StaleTicketProblem` (`Problem`
+      intersected with a plain `z.object`). Not judged: `z.record`, `z.unknown` and `z.any`,
+      which are written on purpose and visible in review.
+    - Options: (a) keep the comment: nothing fails when someone forgets; (b) refuse only a
+      loose root: the intersection form, which is how every extension is declared, slips
+      through; (c) refuse at any depth (chosen). Cheap to change: one function.
+20. **The drift check renders in memory and compares; only the CLI writes.**
+    `renderContract()` in `src/generate/render-contract.ts` returns the final text of
+    `openapi.json` and the client: built, linted, and formatted with the Prettier config of the
+    committed paths. It writes nothing. `generate` writes the committed files;
+    `generate --out <dir>` writes only there. The drift check is one unit test that compares
+    `renderContract()` with the committed bytes of both files; it runs in the unit step of
+    `pnpm verify` and in CI. There is no `--check` mode and no extra `verify` step: two checks
+    of one thing can disagree, and the story fixes the check as the unit test. No test writes
+    the committed files (`src/__fixtures__/committed-files-guard.fixture.ts` fails one that
+    does). Failure prevented: the first version wrote the committed files and then compared
+    them with themselves, so drift could never fail. Cheap to change: if a hook needs the check
+    outside Vitest, add `--check` on top of `renderContract()`.
+
+## Consequences
+
+- **Forecast.** Prevents endpoints that disagree on pagination, errors, naming or auth, and a
+  public endpoint nobody decided to make public. Cost to change: tools are cheap (two files
+  each); the operation model is expensive after P1; the wire format is a one-way door at launch.
+- apps/api has no hand-written route schemas; `docs/architecture/templates/api-route.md` is
+  updated to the `registerContract` shape.
+- `fastify`, `fastify-type-provider-zod` and `zod` are dependencies of `@helpdesk/api-spec`.
+  apps/api must use the same `fastify` range (a pnpm catalog entry when devops adds one).
+- The capability list lives in `api-spec` until IAM-05 moves it to
+  `packages/domain/src/permissions` and re-exports it here; the names must not change.
+- **Stored payloads are erasure-safe by construction.** `ticket_event.payload` and
+  `outbox_event.payload` cannot be edited (ADR 0006), and their schemas have no key that accepts
+  free text, so erasure (PRV-02) never has to reach them: blanking `free_text` is enough. The cost:
+  history of an erased person's tickets shows that a subject, tag or custom field changed, not to
+  what; and a webhook says what happened, not the record's content.
+- **G4 cloud move:** nothing here blocks it. The contract has no host, disk or process state;
+  server URLs are variables.
+
+## How it is tested (fitness checks)
+
+| Check | Where | Fails when |
+| --- | --- | --- |
+| Valid OpenAPI 3.1 | `src/generate/openapi-document.test.ts` (`@apidevtools/swagger-parser`) | the document breaks the official schema |
+| Drift | same file, against `renderContract()` | `openapi.json` or `src/client/api-client.ts` differs from the contract; the message names the file and the command |
+| Tests never write the committed files | `src/__fixtures__/committed-files-guard.test.ts` | a test changes `openapi.json` or the client |
+| Error bodies are filtered | `src/fastify/register-contract.integration.test.ts` | a 412 sends a key `StaleTicketProblem` does not name; an undeclared extension is sent; a body that breaks its schema is not the generic 500 |
+| Customers change only their own profile | `src/schemas/user-self-service.test.ts` | `PATCH /users/me` accepts a staff field, `PATCH /users/{id}` is open to `all`, or customers hold `user.create_end_user` |
+| Only `agent` and `admin` can be given as a role | `src/schemas/user-field-hardening.test.ts` | `updateAgentSettings` accepts `role` `owner` or `end_user`, or the generated enum is not exactly `agent`, `admin` |
+| A declared problem schema never accepts unknown keys | `src/generate/problem-schema-refusal.test.ts` (the generator throws on a loose root) and `src/generate/loose-problem-schema.test.ts` (every depth, an intersection included) | `problemSchemas[status]` is, or holds at any depth, a `z.looseObject`, `.passthrough()` or `.catchall()` object |
+| The requester email has a maximum | `src/schemas/ticket-requester-email.test.ts` | `CreateTicketRequest.requester.email` accepts 255 characters (N2). Section 9's "every string a `max`" has no general check yet: each field is tested where it was found |
+| Same schemas validate | `src/fastify/contract-validation.integration.test.ts` | a bad body is not a 400 problem naming the field |
+| Conventions and public list | `src/rules/lint-spec.test.ts` over fixtures and the committed document | any rule in section 8 is broken |
+| Client compiles | `src/generate/client.test.ts` (`tsc`, TypeScript 7, strict) | the client has a type error |
+| Capability named | `tsc` | `access` names a capability outside the section 17 list |
+| Strict requests, snake_case paths, unique IDs, stale public entries, unsupported client keywords | the generator throws, so the drift test and `generate` fail | any of them is broken |
+| One credential per operation | `tsc` (`Access` is a union of three kinds) | an operation names two |
+| Visitor operations under `/chat/sessions`; `audience: 'all'` only with an end-user capability; a stream is the only success response | the generator throws | any of them is broken |
+| A stream names its events | spec lint rule `event-stream` | a `text/event-stream` response has no `x-event-schema` |
+| Optional session is still public | spec lint rule `public-operation` | an operation with `[{}, { session }]` is not on the list |
+| No free text in a stored payload | `src/events/event-payloads.test.ts` walks every schema in `eventPayloadSchemas` | a payload has a free string or an object that accepts unknown keys |
+| Every ticket field classified; every event name has a schema | `tsc` (`TICKET_FIELD_HISTORY`, `outboxEventSchemas`) | a `Ticket` field or an event name is added without one |
+| Audit actions are an allowlist | same test file | an action is not `thing.verb`, a key is not snake_case, or a key names a secret, token, password or reset link |
+
+Follow-up checks owned by later stories: TEN-01 adds an apps/api test that every contract
+operation has a route and no route exists outside the contract; IAM-05 tests the public list,
+that every `x-audience: staff` operation answers 403 to an end user, that a public operation
+without `session: 'optional'` ignores a session cookie, and that no operation accepts a second
+credential; AI-02b tests the event order of the draft stream; CHT-01 tests the bootstrap checks;
+the outbox helper story tests that `enqueueOutboxEvent` and `appendTicketEvent` refuse a payload
+that fails its schema; the first IAM story with `recordAuditEvent` tests that it keeps only the
+listed keys and throws on an unlisted action (ADR 0007).
+
+### Follow-ups from the security review of PR #166
+
+Deferred by the review, each to the story that must close it. The orchestrator adds each line
+to that story's acceptance criteria.
+
+| Finding | Story | What the story must do |
+| --- | --- | --- |
+| H1 | IAM-05 | test that an end user's session gets 403 on `updateUser` and `updateAgentSettings`, and that `updateCurrentUser` changes only the caller |
+| H1 | IAM-06, IAM-07 | implement `updateAgentSettings` and the record checks in section 15 rule 18 |
+| S1 | IAM-06, IAM-07 | in the `updateAgentSettings` use case, each with a test: the target must already be staff (a customer's ID is a 404); nobody changes their own `role` or `ticket_scope` (403); the owner's role never changes (403). The contract already refuses `role` `owner` and `end_user` (400) |
+| S1 | the ownership-transfer story (none yet; PRD open question, question 27) | the only operation that sets `role = owner`: its own path and a strict body under `tenant.transfer_ownership` (rule 18), with its audit action (L9) |
+| M1 | CHT-02 (#54), TEN-05, ARCH-02b (#114) | **Decided: option B (Mohsin, G0, 10 Dec 2026), section 14.** A chat links to an existing customer only on a verified identity (a portal session, or the signed identity of IAM-08). CHT-02's wording changes in a PRD PR. ARCH-02b designs how an unverified requester is stored (the review's `requester_verified` flag is one option). TEN-05: the refusal never depends on whether the email exists; Closed mode needs the signed identity |
+| S2 | CHT-02 (#54) | option B wording in the PRD (a PRD PR); a test that a typed email of an existing customer creates a new, unverified requester and links nothing, and that status and body are identical to the answer for an unknown email |
+| M2 | EML-01 | the architect adds a raw-body flag to the adapter before the inbound route is registered: verify in `preValidation`, a route body limit, no replay of a provider message ID |
+| L1 | CHT-03 | a visitor token used again after it was replaced ends the chat's credentials |
+| L2, L3 | IAM-05 | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
+| L4 | TKT-04 (ADR 0004) | the presigned upload signs `Content-Length` and `Content-Type`; the scan job drops a size mismatch |
+| L5 | CHT-02 | a per-workspace cap on chat starts and an optional bot check |
+| L6 | RPT-02, PRV-01, PRV-04 | re-check the capability each export kind needs at read and download time (404); 5-minute links; `Cache-Control: no-store` |
+| L7 | INT-01a, INT-01b | check the address again at delivery, connect to the checked address, follow no redirect; the test send too |
+| L8 | RUL-07, PRV-02a | decide in ADR 0007 how erasure reaches trigger audit rows that hold rule text |
+| L9 | IAM-01, IAM-07, TEN-05, AI-01, PRV-03, RPT-02, RUL-07, the ownership-transfer story | add the missing audit actions (password change and reset, invite, deactivation, ownership transfer, settings, exports, automations, macros) |
+| N1 | this PR (backend-dev) | `PATCH /users/me`: `name` refuses control characters, `timezone` is an IANA zone, `locale` is a BCP 47 tag (`src/schemas/user-field-hardening.test.ts`) |
+| N1 | IAM-07, CHT-02, TKT-01b | the same name rule (no control characters) on the other name fields: `CreateUserRequest.name` and `UpdateUserRequest.name` (IAM-07); `StartChatRequest.name` (CHT-02); `CreateTicketRequest.requester.name` (TKT-01b). Reuse the one schema `PATCH /users/me` uses, never a second regex |
+| N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
+| N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
+| N5 | test-engineer, this PR or ARCH-02b | Proved at the function level by `src/generate/loose-problem-schema.test.ts`: a loose object on either side of an intersection, in a field inside one, in an array and in a union, `.passthrough()` and `.catchall()` are found; `Problem` and `StaleTicketProblem` are clean. Still to add: one case in `src/generate/problem-schema-refusal.test.ts` that the generator itself throws for a loose object inside an intersection (today it proves the loose root only) |
+| no-store | IAM-05 | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
+
+## Revisit when
+
+- `openapi-typescript` or an equal runs on TypeScript 7 without a second compiler: replace our
+  client type converter.
+- The document builder needs a third fix for OpenAPI validity, or we need callbacks, `oneOf`
+  discriminators or multipart bodies it cannot express: move to `zod-openapi`.
+- `fastify-type-provider-zod` lags a Zod or Fastify major by more than a month.
+
+## Questions Mohsin checks at G0
+
+1. Do you accept our own document builder (on Zod's schema conversion) and our own client
+   generator, over an OpenAPI library? The maintained client generators cannot run on TypeScript 7.
+2. Do you accept that Better Auth's own HTTP handler is never mounted, and every auth route is a
+   contract operation that calls Better Auth's server API? The spike did not prove this.
+3. The public list names "sign-in, signup and password reset". I read that as also covering the
+   TOTP step of sign-in (`POST /auth/sign_in/two_factor`) and workspace creation
+   (`POST /workspaces`, on the apex domain). Both are on the list. Confirm or remove.
+4. Signing in with an already linked Google or Apple identity needs a callback with no session,
+   and the list does not name one. Is linked-identity sign-in in the MVP? If yes, add
+   `GET /auth/callback/{provider}` to the list (protection: OAuth state and PKCE).
+5. The list says widget bootstrap is protected by the visitor token, but bootstrap is what issues
+   that token. Recommendation: bootstrap is `rate_limit` plus the widget key and origin check;
+   only widget chat is `visitor_token`. **Written that way in run 3** (section 14): the entry's
+   protection is the new `widget_key_and_rate_limit`. Confirm, with question 17.
+6. Side-loads are summaries (`id`, `name`, `role`), not full records. Accept?
+7. `Idempotency-Key` is accepted on every unsafe operation, but responses of public and Better
+   Auth operations are never stored or replayed. Accept?
+8. `If-Match` is required only on `PATCH /tickets/{id}` (428 when missing); users, organisations
+   and settings are last-write-wins in the MVP. Accept? And the ETag source: the ticket's highest
+   event `seq` (recommended) or `updated_at` as PRD section 15 words it?
+9. `src/rules` holds the spec lint, and the rule-builder's condition and action schemas move to
+   `src/schemas/`. Accept the change to `repo-structure.md`?
+10. Problem `type` values are URNs (`urn:helpdesk:problem:validation_failed`) until a domain
+    exists. Accept, knowing integrators will branch on them?
+11. PRD section 17 gives end users `ticket.read` on their own tickets, but the `Ticket` record
+    holds staff fields (tags, assignee, group, every custom field). Recommendation: add a
+    `/requests` resource to PRD section 15 (Zendesk's name) with a customer-safe record, built
+    with the portal stories, and keep `/tickets` for staff. Until you decide, the exemplars
+    describe the staff view only.
+12. Every custom field value is kept in `free_text`, so erasing a person also removes the old
+    and new values of drop-downs, checkboxes and numbers from that ticket's history (the history
+    still shows which field changed and when). Recommended, because a payload row can never be
+    cleaned and a workspace can put anything in a field. Accept, or keep non-text types in the
+    payload?
+13. A webhook body carries IDs and enum values only, and the MVP has no API keys for a receiver to
+    fetch the rest (V1). Options: (a) thin only in the MVP; (b) INT-01b adds the current record
+    (`ticket`, `user` or `organization`, as the API returns it at delivery time) next to `data`,
+    never stored in the outbox. Recommendation: (b), decided before INT-01b; it matches ADR 0006
+    question 4 and is an additive change to the envelope.
+14. The audit action list lives in `packages/api-spec/src/events/` (this story's rule), not in
+    `packages/domain/src/audit/` as ADR 0007 first said. ADR 0007 is updated. Accept?
+15. The audit list holds the nine ADR 0007 actions plus ten the PRD names (two-factor disabled and
+    reset, recovery codes, identity unlinked, trigger created and deleted, webhook created,
+    updated and deleted, the retention run). Automations, macros, views, SLA policy and settings
+    changes are added by their own stories. Is that the right starting list?
+16. **Visitor token lifetime.** PRD section 15 says the widget uses a 15-minute JWT, refreshed
+    with the visitor token. CHT-02 and CHT-03 say one JWT, 24 hours, bound to the chat, rotated
+    on resume. The contract holds either (section 14). Recommendation: both together. The stored
+    visitor token lasts 24 hours and is replaced on every resume (every CHT-03 scenario passes);
+    the JWT sent with each request lasts 15 minutes. A copied JWT is then useless after 15
+    minutes instead of a day, and ending a chat cuts access within 15 minutes with no lookup per
+    message. Cost: one more call every 15 minutes while the widget is open. If you agree, CHT-03's
+    definition changes from "Signed JWT, 24 hours" to "visitor token, 24 hours, rotated on
+    resume; the JWT made from it lasts 15 minutes". ARCH-02b (#114) must use the same answer.
+17. **New public list entries.** Five were added, each inside the sentence you approved. Confirm:
+    (a) `POST /widget/sessions` with `widget_key_and_rate_limit` (question 5); (b) the widget's
+    upload and download under `/chat/sessions/{id}` as "widget chat", because CHT-06 cannot pass
+    without them; (c) `POST /web_form/submissions` with the bot check; (d)
+    `POST /web_form/suggestions` with a rate limit only, although the list says "and spam
+    checks" for both: a bot-check token works once and cannot be sent while typing.
+18. **Two public operations the stories need and the list does not name** (not written):
+    (a) the web form's definition for an anonymous visitor: which customer fields to show and
+    require (WEB-01), and "asked to sign in before the form shows" in Closed mode (TEN-05).
+    Recommendation: `GET /web_form`, rate limited, returning only fields marked visible to
+    customers. (b) confirming an email address from the link in the verification email (WEB-05).
+    Recommendation: `POST /auth/verify_email`, protected by its one-time token like the invite.
+    Add both to the list, with question 4's OAuth callback.
+19. **Widget key and widget secret.** The data model has one column, `widget_secret_hash`,
+    "shown once, never stored". CHT-01 needs a public key the admin can copy again at any time;
+    IAM-08 needs a secret the server can check an HMAC signature with, which a hash cannot do.
+    Recommendation: two values. `widget_key`: public, stored readable, replaceable (CHT-01
+    "install key"). `widget_identity_secret`: stored encrypted like a webhook secret, shown
+    once, replaceable (IAM-08). Drop `widget_secret_hash`. A schema change with CHT-01 (expand
+    migration, security review). The contract already takes only `widget_key`.
+20. **Staff only by default.** Section 17 gives customers `ticket.read`, `user.read` and others
+    for their own records, under the same names agents hold. Checked by name alone, a customer
+    could call search, views, groups, ticket fields or SLA timers. Decision in the contract:
+    every session operation is staff only unless it says `audience: 'all'`; nine do. Accept? It
+    also means the portal's ticket screens have no operation until question 11 is answered
+    (recommended there: `/requests`).
+21. **Answered (Mohsin, 9 Dec 2026): source `agent`, with the admin as actor.** ADM-01 said
+    moved tickets get an event "whose source is admin"; ADR 0006 has no such source and gets
+    none (PRD PR #169 changes the story). The source says what kind of thing acted; the person's
+    role is already on the actor. `DELETE /groups/{id}` names no source, so the contract did not
+    change. The one new source is `end_user`, for changes made by a customer (ADR 0006
+    question 1, same date): it is in `EventSource`, and in the database once the migration ADR
+    0006 section 1 describes has merged (TKT-01a).
+22. **Inbound email is "provider-signed" in the PRD, but Postmark does not sign inbound
+    webhooks.** Its documentation offers HTTP Basic credentials in the webhook URL and a list of
+    source IP addresses. Recommendation: "provider signature" means "whatever the provider's
+    adapter verifies" (`verifyWebhook`): for Postmark a long random Basic password compared in
+    constant time, plus the IP list at G4; Amazon SES signs for real. Accept, or choose a
+    provider that signs before EML-01?
+23. **Operations the stories need that PRD section 15 does not list.** None was invented. Each
+    needs a row in section 15 (a PRD PR) and is then written by its story:
+    - IAM-04: sign out of all other devices. It works today by ending sessions one by one.
+      Recommended: `DELETE /users/me/sessions`. The matrix also lets an admin end another
+      agent's sessions; no operation does that except deactivating the agent.
+    - IAM-01, IAM-02, WEB-04: change password, set up and turn off two-factor, recovery codes.
+    - The agent app's basics: an agent cannot read `/tenant`, so it cannot know the workspace
+      timezone, languages or whether AI is on (AI-01c hides AI controls). Recommended: a small
+      `workspace` object and the caller's capabilities on `GET /auth/session`. No new operation.
+    - CHT-01, IAM-08: widget settings for admins (snippet, allowed domains, branding, replacing
+      the key, the identity secret), and the public widget settings in the bootstrap answer.
+    - CHT-03, CHT-07: a visitor asking for the transcript by email.
+    - AI-04, AI-01c: the intent list and accepting a suggestion (`ai.configure`).
+    - KB-07: editors seeing votes and comments.
+    - INT (Slack, email domain) and RPT (`reports.view`): no rows at all.
+    - PRV-01: "export data for an email with no records" has no user ID to call with.
+24. **Search: one mixed list or groups (#110 question 2).** The contract serves both: with
+    `result_type` one kind with its own paging; without it, results grouped as tickets, then
+    users, then organisations. Recommendation unchanged: groups on the screen.
+25. **The person export joins `/exports`.** `POST /users/{id}/export` answered 202 with nothing
+    to poll or download, so PRV-01's protected link had no operation. It now returns an export
+    record of kind `person_json`. Accept?
+26. **Editing a user is three operations (security review H1, section 15 rule 18).** A customer
+    could send `role: "admin"` to `PATCH /users/{id}` and only an unwritten check stopped it.
+    Now: `PATCH /users/me` for anyone's own name, language and timezone; `PATCH /users/{id}`
+    for staff editing a customer; `PATCH /users/{id}/agent_settings` for admins changing role,
+    scope and chat capacity. It needs a PRD PR: two paths in the section 15 Users row, and a
+    `user.update_self` row in section 17 (End user: Self; Agent, Admin, Owner: Self), with the
+    `user.create_end_user` row changed to "No" for end users. Accept?
+27. **Nothing in the API can make someone the owner (security review S1).** `updateAgentSettings`
+    takes `role` `agent` or `admin` only, so an admin cannot promote themselves or anyone to
+    owner. Ownership transfer is in the section 17 matrix but has no story (PRD open question
+    "Owner transfer and workspace delete", recommended there for V1 with a manual runbook).
+    Until then an owner who leaves needs that runbook. Recommendation: keep it V1, and write
+    the runbook step before G4. Accept?
+28. **Answered (Mohsin, G0, 10 Dec 2026): option B.** A chat links to an existing customer only
+    on a verified identity; a typed email never does (section 14). CHT-02 (#54) changes in a
+    PRD PR; ARCH-02b (#114) designs how the unverified requester is stored.
