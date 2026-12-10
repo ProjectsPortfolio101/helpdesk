@@ -17,3 +17,13 @@ SeaweedFS rely on their volumes until a backup story is scheduled.
 
 Grafana is `http://localhost:3001`. Anonymous visitors are Viewers, so the "Build spend" dashboard opens
 without signing in; to change anything sign in as user `admin` with `GRAFANA_ADMIN_PASSWORD`.
+
+## Build spend dashboard: known limits
+
+- The open phase's "Spend" (Phases table, phase matrices) counts the dashboard time range, so keep the range on that phase. The links at the top do this, and the default range is the current phase. Closed phases are fixed and equal the budget gate to the cent.
+- Forecast, "Budget runs out on" and the open row's Forecast read n/a until the phase has two days of data.
+- Claude Code records pull requests, commits and active time without an agent name, so "Dollars per pull request" and "Dollars per commit" are for all agents together, and the Agents table shows n/a in "Active hours" and "Dollars per pull request" for agents with no named series. In the project-level ratios the agent, model and effort filters change the spend side only.
+- The Fable cap panels ignore the agent, model and effort filters on purpose: the cap is for the whole project.
+- The agent filter lists the 13 agents known today (names and colours are fixed in `scripts/spend-dashboard/generate.mjs`); a new agent file appears under "All" but is not separately selectable until it is added there.
+- "Top 20 sessions" start time is the first sample inside the selected range, so a session begun before the range shows a later start.
+- `BUILD-PLAN.md` (planned weeks) is mounted into the `spend-dashboard` service as one file. If an edit replaces the file, run `docker compose restart spend-dashboard`. `docs/phase.json` and `.claude/budget.json` are read through folders and need nothing.

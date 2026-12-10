@@ -224,12 +224,12 @@ function panel(type, title, description, [x, y, w, h], rest) {
     ...rest,
   };
 }
-const row = (title, y) => ({
+const row = (title) => ({
   id: nextId++,
   type: 'row',
   title,
   collapsed: false,
-  gridPos: { x: 0, y, w: 24, h: 1 },
+  gridPos: { x: 0, y: 0, w: 24, h: 1 },
   panels: [],
 });
 
@@ -321,6 +321,21 @@ function matrix(title, description, pos, expr, rowField, columnField, o = {}) {
 const PHASE_LINK_DESC =
   'Pick the phase here and open the same phase from the links at the top of the page, which set the time range.';
 
+/**
+ * Assigns every panel its `y` from the order and heights it was added in, so no row number is kept by
+ * hand. A panel at x = 0 starts a new line below the tallest panel of the previous line; the others sit
+ * beside it. Mutates `panels`; the invariant is that every line begins with a panel at x = 0.
+ */
+function layout(panels) {
+  let lineTop = 0;
+  let lineBottom = 0;
+  for (const p of panels) {
+    if (p.gridPos.x === 0) lineTop = lineBottom;
+    p.gridPos.y = lineTop;
+    lineBottom = Math.max(lineBottom, lineTop + p.gridPos.h);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------------------------
@@ -348,19 +363,19 @@ export function buildDashboard({ phases, fableCap, current }) {
   const add = (...p) => panels.push(...p);
 
   // ---- Headline strip: ten numbers, two rows of five --------------------------------------
-  add(row('Headline', 0));
+  add(row('Headline'));
   add(
     stat(
       'Phase spend vs budget',
       `Spend in the selected time range next to the phase budget. Good is spend well under the budget for how far through the phase you are. ${PHASE_LINK_DESC}`,
-      [0, 1, 6, 4],
+      [0, 0, 6, 4],
       [target('A', spent, { legendFormat: 'Spent' }), target('B', B, { legendFormat: 'Budget' })],
       { options: { textMode: 'value_and_name' } },
     ),
     stat(
       'Budget used (%)',
       'Share of the phase budget already spent. Good is under 80% (blue); 80% to 100% is amber, and 100% or more is red, the same colours as the verdict everywhere on the page.',
-      [6, 1, 4, 4],
+      [6, 0, 4, 4],
       [
         target('A', `100 * ${spent} / ${B}`, { legendFormat: 'Used' }),
         target('B', spent, { legendFormat: 'Spent' }),
@@ -391,7 +406,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Budget left (USD)',
       'Dollars left before the phase budget runs out. Good is a positive number that lasts to the end of the phase; red means the budget is already spent.',
-      [10, 1, 4, 4],
+      [10, 0, 4, 4],
       [target('A', `${B} - ${spent}`, { legendFormat: 'Left' })],
       {
         defaults: {
@@ -408,7 +423,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Spend today',
       'Spend since midnight, with the same period earlier for comparison when "compare" is on. Good is a day at or below your recent daily average.',
-      [14, 1, 5, 4],
+      [14, 0, 5, 4],
       [
         target('A', spent, { legendFormat: 'Today' }),
         target('B', `sum(increase(${COST}[$__range] offset $compare))`, {
@@ -420,7 +435,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Spend last 7 days',
       'Spend over the last seven days, with the seven days before for comparison when "compare" is on. Good is a steady or falling line, not a sudden jump.',
-      [19, 1, 5, 4],
+      [19, 0, 5, 4],
       [
         target('A', spent, { legendFormat: 'Last 7 days' }),
         target('B', `sum(increase(${COST}[$__range] offset $compare))`, {
@@ -432,7 +447,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Dollars per active hour',
       'Dollars spent for every hour a person had Claude Code open and working. Good is a steady figure; a rising one means the agents spend more for the same hands-on time. Active time is only recorded for the whole build, so this panel does not follow the agent, model or effort filters on the time side.',
-      [0, 5, 4, 4],
+      [0, 0, 4, 4],
       [
         target('A', `${spent} / (sum(increase(claude_code_active_time_total[$__range])) / 3600)`, {
           legendFormat: 'Per active hour',
@@ -442,7 +457,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Forecast landing spend',
       'Where the phase spend lands if the last seven days of daily spend carry on to the planned end of the phase. Good is a figure under the phase budget; amber from 80% of budget, red from 100%. It reads n/a until the phase has two days of data, because a daily average over a few hours is noise.',
-      [4, 5, 5, 4],
+      [4, 0, 5, 4],
       [
         target('A', forecast, { legendFormat: 'Forecast' }),
         target('B', B, { legendFormat: 'Budget' }),
@@ -473,7 +488,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'Budget runs out on',
       'The date the phase budget is used up if spend continues at the last seven days daily rate. Good is a date after the planned end of the phase; today means it is already spent. It reads n/a until the phase has two days of data.' +
         UK_NOTE,
-      [9, 5, 5, 4],
+      [9, 0, 5, 4],
       [
         target(
           'A',
@@ -494,13 +509,13 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Total project spend',
       'Everything the build has cost so far across all phases. Good is a total that stays inside the sum of the phase budgets.',
-      [14, 5, 5, 4],
+      [14, 0, 5, 4],
       [target('A', allProject, { legendFormat: 'Project' })],
     ),
     stat(
       'Fable spend vs cap',
       `Spend on the Fable model for the whole project against its cap of ${fableCap} dollars. The architect stops when it is reached. Good is well under the cap; amber from 80%, red at the cap. This panel ignores the agent, model and effort filters, because the cap is for the whole project.`,
-      [19, 5, 5, 4],
+      [19, 0, 5, 4],
       [
         target('A', `(sum(${inc(fableSel, ALL)}) or vector(0))`, { legendFormat: 'Fable' }),
         target('B', `vector(${fableCap})`, { legendFormat: 'Cap' }),
@@ -533,7 +548,7 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Phases ----------------------------------------------------------------------------
-  add(row('Phases and budget', 9));
+  add(row('Phases and budget'));
   const phaseRows = (valueOf) => perPhase(phases, valueOf);
   const rate7For = (p) =>
     `(sum(${inc(COST, '7d')}) / clamp_max(vector((time() - ${p.start}) / 86400), 7))`;
@@ -542,7 +557,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     'Phases',
     'One row per phase with its dates, budget, spend, share used, dollars left, forecast at completion and a verdict. Good is "on track" (under 80% of budget); "watch" is 80% and over, "over" is 100% and over. Start and end dates come from docs/phase.json; the end of the open phase is its planned end. Closed phases are fixed; the open phase counts the dashboard time range, so keep the range on that phase (the links at the top do this). The open phase forecast reads n/a until it has two days of data.' +
       UK_NOTE,
-    [0, 10, 24, 9],
+    [0, 0, 24, 9],
     [
       tableTarget(
         'A',
@@ -649,7 +664,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'barchart',
       'Spend per phase by model',
       'Dollars spent in each phase, split by model, so the shape of the whole build reads at a glance. Good is spend that matches the plan: design-heavy phases lean on Fable and Opus, build phases on Sonnet.',
-      [0, 19, 24, 8],
+      [0, 0, 24, 8],
       {
         targets: [
           tableTarget(
@@ -677,13 +692,13 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Agents ----------------------------------------------------------------------------
-  add(row('By agent', 19));
+  add(row('By agent'));
   const NAMED_HOURS = `sum by (agent_name) (${inc(NAMED_ACTIVE)}) / 3600`;
   const perRun = `sum by (agent_name, session_id) (${inc(COST)}) > 0`;
   const agentTable = table(
     'Agents',
     'Every agent ranked by dollars, with its share, runs (distinct sessions), average and median per run, its most expensive run, tokens in and out in millions, cache-read share, active hours and dollars per pull request. Good is a cheap median run and a high cache-read share. Claude Code records active time and pull requests without naming the agent in most cases, so those two columns show n/a for any agent with no named series; the figures for the whole build are in the headline and efficiency panels.',
-    [0, 20, 24, 11],
+    [0, 0, 24, 15],
     [
       tableTarget('A', orch(`sum by (agent_name) (${inc(COST)})`)),
       tableTarget('B', orch(`sum by (agent_name) (${inc(COST)}) / scalar(sum(${inc(COST)}))`)),
@@ -745,7 +760,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'bargauge',
       'Spend by agent',
       'The same ranking as the table as bars, one colour per agent that matches every other panel. Good is spend that follows the work: a few agents leading is normal, one agent far ahead of its role is not.',
-      [0, 31, 10, 9],
+      [0, 0, 10, 11],
       {
         targets: [
           target('A', orch(`sum by (agent_name) (${inc(COST)})`), {
@@ -769,7 +784,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'timeseries',
       'Daily spend by agent',
       'Dollars per day stacked by agent, so a sudden climb has a name on it. Good is a flat or gently moving stack; a tall new colour means one agent suddenly spent far more.',
-      [10, 31, 14, 9],
+      [10, 0, 14, 11],
       {
         targets: [
           rangeTarget('A', orch(`sum by (agent_name) (${inc(COST, '1d')})`), {
@@ -796,13 +811,13 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Models ----------------------------------------------------------------------------
-  add(row('By model', 40));
+  add(row('By model'));
   add(
     panel(
       'bargauge',
       'Spend by model',
       'Dollars by model in the selected range. Good is most of the money on the models chosen for each role; a dear model taking a large share of cheap work is a bad sign.',
-      [0, 41, 7, 8],
+      [0, 0, 7, 8],
       {
         targets: [target('A', `sum by (model) (${inc(COST)})`, { legendFormat: '{{model}}' })],
         fieldConfig: {
@@ -820,7 +835,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'bargauge',
       'Tokens by model',
       'Tokens by model in millions (input, output and cache together). Good is volume that lines up with the dollars; a model with many tokens and few dollars is cheap to run.',
-      [7, 41, 7, 8],
+      [7, 0, 7, 8],
       {
         targets: [
           target('A', `sum by (model) (${inc(TOK_ALL)}) / 1e6`, { legendFormat: '{{model}}' }),
@@ -839,7 +854,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     table(
       'Share of spend vs share of tokens',
       'Each model share of dollars next to its share of tokens, with its spend. The gap is the price of judgement: good is a dear model with a small token share doing only the work that needs it.',
-      [14, 41, 10, 8],
+      [14, 0, 10, 8],
       [
         tableTarget('A', `sum by (model) (${inc(COST)}) / scalar(sum(${inc(COST)}))`),
         tableTarget('B', `sum by (model) (${inc(TOK_ALL)}) / scalar(sum(${inc(TOK_ALL)}))`),
@@ -864,7 +879,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'timeseries',
       'Fable spend vs cap over time',
       `Running total of Fable spend for the whole project against its cap of ${fableCap} dollars. Good is a line that stays well below the dashed cap line until the end of the build. This panel ignores the agent, model and effort filters.`,
-      [0, 49, 24, 8],
+      [0, 0, 24, 8],
       {
         targets: [
           rangeTarget(
@@ -893,12 +908,12 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Cross-cuts ------------------------------------------------------------------------
-  add(row('Cross-cuts', 57));
+  add(row('Cross-cuts'));
   add(
     matrix(
       'Agent by model',
       'Dollars for every agent on every model. Good is each agent on the model its agent file names; a cell on a dearer model than expected means an agent is running off-plan.',
-      [0, 58, 12, 9],
+      [0, 0, 24, 15],
       orch(`sum by (agent_name, model) (${inc(COST)})`),
       'agent_name',
       'model',
@@ -906,7 +921,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     matrix(
       'Agent by effort',
       'Dollars for every agent at every effort level. Good is high effort only where judgement matters; a heavy high-effort cell on a routine role is money to save.',
-      [12, 58, 12, 9],
+      [0, 0, 24, 15],
       orch(`sum by (agent_name, effort) (${inc(COST)})`),
       'agent_name',
       'effort',
@@ -914,7 +929,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     matrix(
       'Phase by agent',
       'Dollars by agent in each phase, so you can see who dominated which phase. Good is the lead agents named in the build plan carrying each phase.',
-      [0, 67, 12, 9],
+      [0, 0, 24, 15],
       orch(perPhase(started, (p) => phaseSpend(p, COST, ' by (agent_name)'))),
       'agent_name',
       'phase',
@@ -922,7 +937,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     matrix(
       'Model by phase',
       'Dollars by model in each phase. Good is design-heavy phases leaning on Fable and Opus and build phases on Sonnet; the reverse is worth a look.',
-      [12, 67, 12, 9],
+      [0, 0, 24, 8],
       perPhase(started, (p) => phaseSpend(p, COST, ' by (model)')),
       'model',
       'phase',
@@ -931,7 +946,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'table',
       'Agent by day',
       'A calendar of where the money went: dollars per agent for each day in the range. Good is an even spread; a dark cell is a day one agent spent far more than usual.',
-      [0, 76, 24, 9],
+      [0, 0, 24, 15],
       {
         targets: [
           rangeTarget('A', orch(`sum by (agent_name) (${inc(COST, '1d')})`), {
@@ -970,7 +985,7 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Session explorer ------------------------------------------------------------------
-  add(row('Session explorer', 85));
+  add(row('Session explorer'));
   const sessionKeys = 'session_id, agent_name, model, effort';
   const top20 = `topk(20, sum by (${sessionKeys}) (${inc(COST)}))`;
   const inTop = (e) => `${e} and on(${sessionKeys}) ${top20}`;
@@ -979,7 +994,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       'Top 20 sessions',
       'The twenty most expensive sessions in the range with agent, model, effort, start time, duration, dollars and tokens in millions, so any spike traces to the exact run. Good is a short list where no single session dominates.' +
         UK_NOTE,
-      [0, 86, 24, 11],
+      [0, 0, 24, 22],
       [
         tableTarget('A', orch(top20)),
         tableTarget(
@@ -1035,13 +1050,13 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Efficiency ------------------------------------------------------------------------
-  add(row('Efficiency', 97));
+  add(row('Efficiency'));
   add(
     panel(
       'bargauge',
       'Cache-read share by agent',
       'Share of each agent input tokens served from the prompt cache. Good is high (above about 80%). A falling share is a bad sign: it means prompts are being rebuilt instead of reused, which costs money.',
-      [0, 98, 8, 8],
+      [0, 0, 8, 10],
       {
         targets: [
           target(
@@ -1066,7 +1081,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     table(
       'Output tokens per dollar by model',
       'How many output tokens each dollar buys on each model, next to what the model cost. Good is a high number for the work done. A low number means the model is expensive for what it produces, a poor trade on routine work.',
-      [8, 98, 8, 8],
+      [8, 0, 8, 10],
       [
         tableTarget('A', `sum by (model) (${inc(TOK('output'))}) / sum by (model) (${inc(COST)})`),
         tableTarget('B', `sum by (model) (${inc(COST)})`),
@@ -1080,7 +1095,7 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Orchestrator share of spend',
       'Share of all spend that came from the main session (the orchestrator and its helper calls) rather than named agents. Good is a low share, because the work is done by the agents. A rising share means the main session is doing work itself.',
-      [16, 98, 8, 8],
+      [16, 0, 8, 10],
       [
         target('A', `sum(increase(${ORCH_COST}[$__range])) / ${spent}`, { legendFormat: 'Share' }),
         target('B', `sum(increase(${ORCH_COST}[$__range]))`, {
@@ -1108,20 +1123,20 @@ export function buildDashboard({ phases, fableCap, current }) {
   );
 
   // ---- Trust: reconciliation and exporter health ------------------------------------------
-  add(row('Trust: reconciliation and telemetry health', 114));
+  add(row('Trust: reconciliation and telemetry health'));
   const reconNote =
     'These three totals must match to the cent. Good is all three equal, and equal to the budget gate own query for the same window.';
   add(
     stat(
       'Reconciliation: phase total',
       `Total spend in the range straight from the cost counter, the number the budget gate trusts. ${reconNote}`,
-      [0, 115, 6, 4],
+      [0, 0, 6, 4],
       [target('A', spent, { legendFormat: 'Phase total' })],
     ),
     stat(
       'Reconciliation: agent breakdown total',
       `Sum of the per-agent breakdown. ${reconNote} A difference means an agent row is missing.`,
-      [6, 115, 6, 4],
+      [6, 0, 6, 4],
       [
         target('A', orch(`sum(${orch(`sum by (agent_name) (${inc(COST)})`)})`), {
           legendFormat: 'Agents total',
@@ -1131,14 +1146,14 @@ export function buildDashboard({ phases, fableCap, current }) {
     stat(
       'Reconciliation: model breakdown total',
       `Sum of the per-model breakdown. ${reconNote} A difference means a model row is missing.`,
-      [12, 115, 6, 4],
+      [12, 0, 6, 4],
       [target('A', `sum(sum by (model) (${inc(COST)}))`, { legendFormat: 'Models total' })],
     ),
     stat(
       'Telemetry health',
       'Whether the Claude Code exporter is being scraped, and when it last reported. Good is "Reporting" with a recent time. "Not reporting" means every number on this page may be stale, so check that a Claude Code session is open.' +
         UK_NOTE,
-      [18, 115, 6, 4],
+      [18, 0, 6, 4],
       [
         target('A', 'max(up{job="claude-code"}) or vector(0)', { legendFormat: 'Exporter' }),
         target(
@@ -1270,9 +1285,7 @@ export function buildDashboard({ phases, fableCap, current }) {
       tooltip: `Show ${p.id} from its start to its end (or now)`,
     }));
 
-  // The Phases table is full width, so everything from the agent layer down moves 8 rows lower.
-  for (const p of panels)
-    if (p.gridPos.y >= 19 && p.title !== 'Spend per phase by model') p.gridPos.y += 8;
+  layout(panels);
 
   return {
     uid: 'helpdesk-build-spend',
