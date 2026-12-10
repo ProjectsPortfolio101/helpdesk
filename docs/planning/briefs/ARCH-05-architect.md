@@ -1,74 +1,104 @@
-# Brief for the architect: ARCH-05 (draft for Mohsin's approval, 10 Dec 2026)
+# Brief for the architect: ARCH-05 (approved by Mohsin, 10 Dec 2026)
 
-Issue: to be created after approval (labels `security`, `epic:ARCH`, `agent:architect`) · Branch: `adr/ARCH-05-conversations`, created from `origin/main` · Model: Fable (agent file) · Budget: about $45
+Issue #212 (labels security, epic:ARCH, agent:architect) · Branch `adr/ARCH-05-conversations` from `origin/main` · Model: Fable · Budget: about $45
 
 ---
 
-The foundation you laid in P0 was shaped around a belief that no longer holds: that a chat is a ticket. On 10 December 2026 Mohsin broke that mould. A conversation is now its own object. It:
-- is born when a visitor writes;
-- is routed to the least busy agent, then the one idle longest;
-- shows in the shared inbox as "Waiting" or with the name of the agent who has it;
-- ends when the agent ends it, when the visitor ends it, after five minutes of the visitor's silence, or when the visitor leaves;
-- is rated once, with three faces;
-- is kept for a retention period the owner sets between 1 and 120 months, and deleted after 90 days if it was never linked to a customer;
-- becomes one or more tickets only when an agent chooses, each ticket carrying the whole transcript as one read-only internal note.
+ARCH-05, issue #212, branch `adr/ARCH-05-conversations` from `origin/main`.
 
-Your job is to rework the design so that the architecture tells the same story as the PRD before G0 is signed.
+When you finish, a backend or real-time developer can open `docs/adr/` and `docs/architecture/` on `origin/main` and build every P2 chat story without meeting "a chat is a ticket" anywhere:
+- every table, column, event, room and timer is named;
+- every rule is stated as a numbered statement a test can check;
+- every replaced decision is marked superseded, never left as a second truth.
 
-The material is already on the table:
-- **The contract:** the PRD on `origin/main`, specifically:
-  - section 8 (CHT-01 to CHT-13), WS-09 and IAM-08;
-  - INT-01, now in the Standard Webhooks format, whose conversation events carry facts but never message text;
-  - RPT-01, with the conversation figures in section 19;
-  - PRV-01, PRV-02 and PRV-06.
-- **The decisions behind it,** with the options not taken: `docs/planning/chat-redesign-decisions.md` on `origin/plan/P0`.
-- **The screens that will use your design:** the ARCH-03 package on `origin/design/ARCH-03-shared-inbox`. Its section 13, "What the design needs from the architect", is your requirements list: what data appears together, what updates live and how fast, how lists sort and page, and the 50-room watch limit.
+**The target model.** From the approved PRD on `origin/main` and `origin/plan/P0:docs/planning/chat-redesign-decisions.md`:
+- **Conversation.** Its own record, with `tenant_id` and RLS. It starts with the visitor's first message, and no ticket is created.
+- **Inbox labels.** "Waiting" (with the queue and when the wait began) or the agent who has the chat.
+- **End reasons:**
+  - ended by agent;
+  - ended by visitor;
+  - ended after silence: 5 minutes of visitor silence after an agent message, an admin setting from 1 to 60;
+  - visitor left: 10 minutes disconnected;
+  - missed: nobody accepted.
 
-Read it the way a structural engineer reads a floor plan: every row is a load you must carry, or refuse in writing.
+  The agent gets a reminder after 2 minutes of an unanswered visitor message.
+- **Messages.** They belong to the conversation. They are numbered in order, never duplicated (`client_msg_id`), saved before they are broadcast, and delivered within 500 ms at p95.
+- **Tickets from a conversation (CHT-11):**
+  - only by hand, and several are allowed;
+  - each gets the whole transcript as one read-only internal note;
+  - files are shared, not copied, and kept while any side needs them;
+  - the link works both ways, the ticket event has source `agent`, and a ticket never turns back into a conversation.
+- **Visitor identity:**
+  - an anonymous browser ID, and an optional pre-chat form;
+  - a typed email produces a suggested match that the agent confirms;
+  - only the current conversation is linked; earlier chats from the same browser are counted and linked by hand;
+  - a verified identity (portal or IAM-08) links at once;
+  - no history in the widget.
+- **Rating.** Once per conversation, with three choices and an optional comment of up to 500 characters, credited to the agent who had the chat when it ended.
+- **Transcript email.** An admin setting, off by default. At most 3 per address per 24 hours, no internal notes, and none for missed chats.
+- **Retention:**
+  - an owner setting of 1 to 120 months, default 12, counted from the end;
+  - never-linked conversations are deleted after 90 days;
+  - ticket copies follow ticket retention;
+  - an admin can delete one ended conversation;
+  - export and erasure cover conversations, transcript notes and shared files.
+- **Events.** `conversation.started`, `agent_joined`, `message_created`, `ended`, `ticket_created` and `rated` go through the outbox. Webhooks send `started`, `ended`, `ticket_created` and `rated` in the Standard Webhooks format, with no message text, rating comment, visitor name or email.
+- **API.** A read-only, staff-only `GET /conversations`, `/{id}` and `/{id}/messages`.
+- **Inbox (WS-09):**
+  - one list of conversations and tickets;
+  - the "My groups" scope applies to chats;
+  - a colleague can read a chat and add notes but not reply.
 
-Work through the ADRs one by one:
-- **Revise or supersede:** 0010 (message sequencing and the outbox split), 0012 (routing) and 0013 (the unverified requester, which the suggested match of CHT-02b replaces). Supersede with a new ADR wherever a revision would bury the change.
-- **Amend wherever they assume a chat is a ticket:** 0009 (rooms) and 0011 (presence).
-- **Amend for the new events and API:** 0006 (event log and outbox) for conversation events, and 0008 (API contract) for the read-only conversation API and the Standard Webhooks format.
+  Two questions are still open with Mohsin. Your design must support both answers to the first, and must not rule out the second:
+  - whether chats are grouped above tickets or mixed by latest activity;
+  - whether an agent may take a waiting chat by hand.
 
-The diagrams carry the same old belief, so revise them in the same pass, as a drift audit of 10 December found:
-- `docs/architecture/data-model.md`, where the ER diagram has a ticket "is a live chat";
-- `chat-message-sequence.md`, where messages are ticket comments and the ticket row is locked;
-- `chat-routing-states.md`, where a ticket is created at chat start, the old `chat.*` event names are used, and the timers are not the 5-minute visitor silence or the 2-minute reminder;
-- `design-questions.md`, which has no rating and a merge in place of the suggested match;
-- `repo-structure.md`, which has a separate "chats" area in the agent app instead of the shared inbox, and is missing CHT-11 to CHT-13, WS-09 and PRV-06. Mohsin approved this map on 9 December, so say plainly in the PR what changes in it;
-- the examples in `templates/fixture.md` and `templates/playwright-spec.md`.
+**Deliverables, file by file:**
+- **New ADRs superseding 0010, 0012 and 0013** (revise in place only where the change is small). Each has context, the decision, rules as numbered testable statements, failure modes and how each is handled, rejected alternatives, and a "Supersedes" header. The old ADR gets a "Superseded by" line, and nothing is deleted.
+- **Amendments:**
+  - 0006: conversation events written to the outbox in the same transaction;
+  - 0008: conversation resources, Standard Webhooks and event names;
+  - 0009: rooms and join rights on the conversation, the read-only colleague, and a cap on open tabs within the 50-room watch limit;
+  - 0011: presence, with the pre-chat form optional.
+- **`docs/architecture/`:**
+  - `data-model.md` (the ER diagram);
+  - `chat-message-sequence.md`;
+  - `chat-routing-states.md`, as a state diagram including the timers;
+  - `design-questions.md`;
+  - `repo-structure.md`: the shared inbox instead of a "chats" area, plus CHT-11 to CHT-13, WS-09 and PRV-06. Mohsin approved this map on 9 December, so list every change in the PR;
+  - the examples in `templates/fixture.md` and `templates/playwright-spec.md`.
+- **Every new table:** `tenant_id`, an RLS policy sketch, and a named cross-tenant leak test. Every column holding a visitor's personal data states its retention and erasure path.
+- **The designer's needs.** Answer section 13 of `docs/design/specs/WS/WS-09-shared-inbox/README.md` (on `origin/design/ARCH-03-shared-inbox`) line by line: supported, changed, or refused with a reason.
+- **Old groundwork.** The merged groundwork built for chat-as-ticket (migration `0005_chat`, `schema/chat.ts`, `chat.schema.ts`, `widget.schema.ts`) changes only through a new migration in a later story, never by editing a merged migration. List that follow-up work.
 
-The ARCH-02b group A and B questions in `docs/gates/G0-architecture.md` on `origin/plan/P0` are superseded. Write the new questions this gate needs in your PR description, grouped as those were.
+**The PR description:**
+- It starts with `Closes #212`.
+- It has a table whose header contains `| Scenario`, mapping each section-13 need and each affected PRD story to the ADR section that answers it.
+- It gives proposed replacement text for PRD sections 14, 15 and 16.
+- It has the new G0 questions, grouped "accept together" and "real choices", replacing the superseded ARCH-02b groups.
+- It lists open questions for Mohsin, each with options and a recommendation.
+- It stays a draft.
 
-Every new table carries `tenant_id` and an RLS policy, and every story that touches one gets a cross-tenant leak test in its test approach. Anything that stores a visitor's personal data must state its retention and its erasure path explicitly. That includes the browser identifier behind "earlier chats from this browser", the typed email, rating comments and transcript copies.
+**Constraints:**
+- Write only under `docs/adr/` and `docs/architecture/`, and never edit the PRD.
+- Stay within the stack in ADR 0001.
+- Where the PRD and the screens disagree, or a rule cannot be met, write the conflict down; do not choose.
+- Commit and push after each ADR or diagram, so an interruption loses at most one. Your worktree is cleaned up automatically, and notes go to `/private/tmp/claude-501/s/998267836340/scratchpad/architect/`.
+- Budget about $45. If you're running short, stop, push, and list what remains.
+- A security review follows.
 
-Hold the light on the open edges:
-- Mohsin has not yet decided how chats and tickets share the inbox list: grouped, with chats above tickets, or one list by latest activity. Your query design must support both without rework.
-- He has not decided whether an agent may take a waiting chat by hand, so routing must not close that door.
-
-Where the PRD and the screens disagree, or where a requirement cannot be met within the stack in ADR 0001, stop and write the conflict down rather than choose for him.
-
-Finish to this standard:
-- **Your lane:** ADRs under `docs/adr/` and diagrams under `docs/architecture/`, nothing else.
-- **The PRD:** you never edit it. Write proposed replacement text for PRD sections 14 (data model), 15 (resources) and 16 (real-time) into the PR description, for the orchestrator to raise as a PRD change.
-- **Commit and push after each item:** commit and push after each ADR, so that an interruption loses at most one.
-- **Drafts and notes:** they go to `/private/tmp/claude-501/s/998267836340/scratchpad/architect/`.
-- **The PR:** open a draft PR titled `ARCH-05: Redesign the chat architecture around conversations`. Its body starts with `Closes #<issue>` and carries a table whose header row contains `| Scenario`, mapping each section-13 need and each affected PRD story to the ADR section that answers it. The orchestrator adds the `security` label; the security reviewer will read it.
-- **Budget:** spend about $45.
-
-Return, in this order:
+**Return:**
 1. your forecast of what the security reviewer will challenge;
 2. the branch and PR;
 3. the ADRs changed or superseded;
-4. each section-13 need, marked supported, changed or refused;
+4. each section-13 need, marked;
 5. the proposed PRD text;
-6. open questions for Mohsin, each with options and a recommendation;
+6. open questions;
 7. risks to P2.
 
 ---
 
-## Story file (the issue body, pasted verbatim into the brief)
+## Story file (issue #212 body, pasted verbatim into the brief)
 
 Epic: ARCH Architecture and design · Phase: P0 · Priority: MVP · Size: L
 Persona: the build team (enabler for Aisha, Tom, Marco and Priya)

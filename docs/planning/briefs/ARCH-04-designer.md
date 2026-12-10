@@ -1,3 +1,5 @@
+> **Superseded on 10 Dec 2026.** Mohsin split this work into stages: (1) the design consultation (`consultation-researcher.md`), (2) DESIGN.md version one, (3) the six key screens. Stages 2 and 3 get new briefs after he approves the consultation. The text below is kept for the record.
+
 # Brief for the product designer: ARCH-04 (draft for Mohsin's approval, 10 Dec 2026)
 
 Issue: to be created after approval · Branch: `design/ARCH-04-key-screens`, created from `origin/main` · Model: Fable (agent file) · Budget: about $35
