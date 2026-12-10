@@ -66,7 +66,7 @@ ADR 0006, ticket event log and outbox:
   tickets sit in a recoverable "Deleted tickets" view as in Zendesk and are hidden from every other
   view and from search until the real deletion. The deleted state is built in the ticket stories.
   Real deletion 30 days after deletion, or earlier by an admin (Mohsin, 10 Dec 2026: A); new P1
-  story TKT-09 (PRD PR #173).
+  story TKT-09 (PRD PR #173, merged).
 - [ ] Erasure removes typed text from history and keeps statuses, times and who acted.
 - [ ] Webhooks and emails carry the record as it is at delivery time, including on redelivery.
 - [ ] Role name `helpdesk_maintenance` (owns the erasure and purge functions, cannot sign in).
@@ -171,6 +171,8 @@ Added by architect run 3 (ADR 0008 at `fa9f4af`), each with a recommendation in 
     in the pre-chat form never links the chat to an existing customer; an agent can merge after
     confirming. CHT-02 "Returning customer is matched" changes (PRD PR to follow); ARCH-02b designs
     how an unverified chat requester is stored.
+    Follow-up answered 10 Dec 2026: email on the pre-chat form is optional, with a workspace setting
+    "Require email", off by default (B). Both are in PRD PR #174.
 26. (Fix round 1, security H1) `PATCH /users/{id}` splits three ways: `PATCH /users/me` for
     everyone's own name, locale and timezone (`user.update_self`); `PATCH /users/{id}` staff only for
     customer profiles; `PATCH /users/{id}/agent_settings` for role, scope and chat capacity
