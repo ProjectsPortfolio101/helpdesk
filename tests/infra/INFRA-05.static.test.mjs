@@ -4,7 +4,14 @@
 // Runs inside `pnpm verify` (script test:infra-static). Needs node only; no Docker.
 // Run: node --test tests/infra/INFRA-05.static.test.mjs
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -31,6 +38,7 @@ import {
   rawDashboard,
   variableByName,
 } from './lib/spend-dashboard.mjs';
+import { eventually, makeSandbox } from './lib/rebuild-sandbox.mjs';
 
 const ids = {
   headline: '@INFRA-05 Headline figures for the selected phase',
@@ -670,5 +678,419 @@ describe(`${ids.rules} (@unit)`, () => {
       encoding: 'utf8',
     });
     assert.notEqual(bad.status, 0, '--check --file <tampered copy> must exit non-zero');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// "Kept current": the dashboard is a build artefact that rebuilds itself when docs/phase.json,
+// .claude/budget.json or the BUILD-PLAN.md weeks table change (story Definitions, orchestrator decision
+// of 10 Dec 2026). Every test works on a throwaway copy of the generator and its inputs, never the repo.
+// ---------------------------------------------------------------------------------------------
+
+const REBUILD = '@INFRA-05 Kept current: the dashboard rebuilds itself';
+const WEEK_MS = 7 * 86400 * 1000;
+
+/** Runs `body(sandbox)` and always removes the sandbox, even when an assertion throws. */
+async function inSandbox(body) {
+  const sb = makeSandbox();
+  try {
+    await body(sb);
+  } finally {
+    sb.cleanup();
+  }
+}
+
+/** Replaces the "<from> to <to>" weeks cell of one phase row in the sandbox copy of BUILD-PLAN.md. */
+function setWeeks(sb, id, from, to) {
+  const row = new RegExp(`^(\\|\\s*${id}\\b[^|]*\\|)\\s*\\d+\\s+to\\s+\\d+\\s*\\|`, 'm');
+  const text = sb.readText('BUILD-PLAN.md');
+  assert.match(text, row, `BUILD-PLAN.md has no weeks row for ${id}`);
+  sb.writeText('BUILD-PLAN.md', text.replace(row, `$1 ${from} to ${to} |`));
+}
+
+/** One Phases-table query by ref id (A start, B planned or actual end, C budget), as PromQL text. */
+const phaseTableExpr = (d, refId) =>
+  (panelByTitle(d, T.phases).targets.find((t) => t.refId === refId) ?? {}).expr ?? '';
+/** The text the generator emits for one per-phase constant. */
+const phaseConst = (n, id) => `label_replace(vector(${n}), "phase", "${id}", "", "")`;
+/** The Fable cap the dashboard currently uses, read from the cap panel's `vector(<cap>)` target. */
+const fableExprs = (d, title = T.fable) => exprsOf(panelByTitle(d, title));
+
+describe(`${REBUILD} (@unit)`, () => {
+  test('@INFRA-05 an edit to the Fable cap, a phase budget, a phase start or the planned weeks shows in the dashboard after one generation', async () => {
+    await inSandbox((sb) => {
+      assert.equal(sb.run().status, 0, 'first generation');
+      const p0Start = Date.parse(JSON.parse(sb.readText('docs/phase.json')).started_at.P0);
+      assert.ok(
+        fableExprs(sb.dashboard()).includes('vector(150)'),
+        'baseline: the real cap is 150',
+      );
+
+      sb.editJson('.claude/budget.json', (b) => {
+        b.fable_cap_usd = 321;
+        b.phases.P1.budget_usd = 275;
+      });
+      sb.editJson('docs/phase.json', (p) => {
+        p.current_phase = 'P1';
+        p.started_at.P1 = '2026-12-20T00:00:00Z';
+      });
+      setWeeks(sb, 'P1', 3, 8); // six planned weeks
+      assert.equal(
+        sb.run(['--check']).status,
+        1,
+        'before regenerating, --check must see the edits',
+      );
+
+      assert.equal(sb.run().status, 0, 'regeneration after the edits');
+      const d = sb.dashboard();
+      const p1Start = Date.parse('2026-12-20T00:00:00Z');
+
+      // Fable cap: both cap panels, and the amber (0.8 x cap) and red (cap) steps.
+      for (const title of [T.fable, T.fableOverTime]) {
+        const exprs = fableExprs(d, title);
+        assert.ok(
+          exprs.includes('vector(321)'),
+          `"${title}" must use the new cap: ${exprs.join(' | ')}`,
+        );
+        assert.ok(!exprs.includes('vector(150)'), `"${title}" still shows the old cap`);
+      }
+      const steps = panelByTitle(d, T.fable).fieldConfig.defaults.thresholds.steps.map(
+        (s) => s.value,
+      );
+      assert.ok(steps.includes(321), `red step must be the new cap, got ${steps}`);
+      assert.ok(
+        steps.some((v) => v !== null && Math.abs(v - 256.8) < 1e-6),
+        `amber step must be 80% of 321, got ${steps}`,
+      );
+
+      // Phase budget: P1 changed, P0 did not.
+      const budgets = phaseTableExpr(d, 'C');
+      assert.ok(
+        budgets.includes(phaseConst(275, 'P1')),
+        'P1 budget 275 missing from the Phases table',
+      );
+      assert.ok(!budgets.includes('vector(200)'), 'the old P1 budget 200 is still there');
+      assert.ok(budgets.includes(phaseConst(600, 'P0')), 'P0 budget must be unchanged');
+
+      // Phase start: P1 starts when edited, P0 now ends then, P1 is planned for six weeks.
+      assert.ok(phaseTableExpr(d, 'A').includes(phaseConst(p1Start, 'P1')), 'P1 start missing');
+      assert.ok(
+        phaseTableExpr(d, 'A').includes(phaseConst(p0Start, 'P0')),
+        'P0 start must be unchanged',
+      );
+      assert.ok(
+        phaseTableExpr(d, 'B').includes(phaseConst(p1Start, 'P0')),
+        'P0 must end where P1 starts',
+      );
+      assert.ok(
+        phaseTableExpr(d, 'B').includes(phaseConst(p1Start + 6 * WEEK_MS, 'P1')),
+        'P1 planned end must be its start plus six weeks',
+      );
+      assert.equal(
+        variableByName(d, 'phase').current.value,
+        'P1',
+        'the phase variable follows current_phase',
+      );
+
+      assert.equal(sb.run(['--check']).status, 0, '--check passes once regenerated');
+    });
+  });
+
+  test('@INFRA-05 --check passes on an identical file and on one that differs only in whitespace', async () => {
+    await inSandbox((sb) => {
+      sb.run();
+      assert.equal(sb.run(['--check']).status, 0, 'identical file');
+      const data = sb.dashboard();
+      for (const [name, text] of [
+        ['compact', JSON.stringify(data)],
+        ['tab indented with trailing blank lines', `${JSON.stringify(data, null, '\t')}\n\n\n`],
+      ]) {
+        writeFileSync(sb.out, text);
+        const r = sb.run(['--check']);
+        assert.equal(r.status, 0, `${name} copy must still pass: ${r.stderr}`);
+      }
+    });
+  });
+
+  test('@INFRA-05 --check fails on a changed, a missing and an unreadable file, and never repairs it', async () => {
+    await inSandbox((sb) => {
+      sb.run();
+      const good = sb.dashboard();
+      const cases = [
+        ['a changed title', JSON.stringify({ ...good, title: `${good.title} (edited)` }, null, 2)],
+        ['one panel dropped', JSON.stringify({ ...good, panels: good.panels.slice(1) }, null, 2)],
+        ['text that is not JSON', '{"title": "half sav'],
+        ['an empty file', ''],
+      ];
+      for (const [name, text] of cases) {
+        writeFileSync(sb.out, text);
+        const r = sb.run(['--check']);
+        assert.equal(r.status, 1, `${name}: --check must exit 1, got ${r.status}`);
+        assert.match(r.stderr, /differs from the generated dashboard/, `${name}: message`);
+        assert.equal(
+          readFileSync(sb.out, 'utf8'),
+          text,
+          `${name}: --check must not rewrite the file`,
+        );
+      }
+      rmSync(sb.out);
+      assert.equal(sb.run(['--check']).status, 1, 'a missing file counts as drift');
+      assert.equal(existsSync(sb.out), false, '--check must not create the missing file');
+    });
+  });
+
+  test('@INFRA-05 --watch picks up an edit to each input without a restart', async () => {
+    await inSandbox(async (sb) => {
+      const w = sb.startWatch();
+      try {
+        await eventually(() => existsSync(sb.out), 'the first tick writes the dashboard');
+        assert.ok(fableExprs(sb.dashboard()).includes('vector(150)'), 'baseline cap');
+
+        sb.editJson('.claude/budget.json', (b) => {
+          b.fable_cap_usd = 321;
+        });
+        await eventually(
+          () => fableExprs(sb.dashboard()).includes('vector(321)'),
+          'the new Fable cap reaches the file',
+        );
+
+        const start = Date.parse('2026-12-20T00:00:00Z');
+        sb.editJson('docs/phase.json', (p) => {
+          p.started_at.P1 = '2026-12-20T00:00:00Z';
+        });
+        await eventually(
+          () => phaseTableExpr(sb.dashboard(), 'A').includes(phaseConst(start, 'P1')),
+          'the new phase start reaches the file',
+        );
+
+        setWeeks(sb, 'P1', 2, 9); // eight planned weeks
+        await eventually(
+          () => phaseTableExpr(sb.dashboard(), 'B').includes(phaseConst(start + 8 * WEEK_MS, 'P1')),
+          'the new planned weeks reach the file',
+        );
+
+        assert.equal(
+          w.child.exitCode,
+          null,
+          'the one watcher process is still running: no restart',
+        );
+        assert.equal(sb.run(['--check']).status, 0, 'the watched file passes --check');
+      } finally {
+        w.stop();
+      }
+    });
+  });
+
+  test('@INFRA-05 --watch writes only when the data changes and keeps the last good file when an input is half saved', async () => {
+    await inSandbox(async (sb) => {
+      const w = sb.startWatch();
+      try {
+        await eventually(
+          () => existsSync(sb.out) && w.ticks() >= 1,
+          'first write and one interval tick',
+        );
+        const data = sb.dashboard();
+
+        // Same data, different bytes: the watcher must leave the file exactly as it is.
+        const reformatted = `${JSON.stringify(data, null, '\t')}\n`;
+        writeFileSync(sb.out, reformatted);
+        const seen = w.ticks();
+        await eventually(() => w.ticks() >= seen + 3, 'three more ticks');
+        assert.equal(
+          readFileSync(sb.out, 'utf8'),
+          reformatted,
+          'a whitespace-only difference must not be rewritten',
+        );
+
+        // A half-saved budget file: logged, the last good dashboard stays, the process lives on.
+        const good = sb.readText('.claude/budget.json');
+        sb.writeText('.claude/budget.json', '{"fable_cap_usd": 3');
+        await eventually(
+          () => /kept the previous dashboard/.test(w.logs.err),
+          'the failed read is logged',
+        );
+        assert.equal(w.child.exitCode, null, 'the watcher must survive a bad input');
+        assert.equal(
+          readFileSync(sb.out, 'utf8'),
+          reformatted,
+          'the last good file stays untouched',
+        );
+
+        // Saved properly: it recovers on its own.
+        sb.writeText(
+          '.claude/budget.json',
+          good.replace('"fable_cap_usd": 150', '"fable_cap_usd": 222'),
+        );
+        await eventually(
+          () => fableExprs(sb.dashboard()).includes('vector(222)'),
+          'the fixed input reaches the file',
+        );
+      } finally {
+        w.stop();
+      }
+    });
+  });
+
+  test('@INFRA-05 a phase with no Weeks row in BUILD-PLAN.md stops the generator with a message that names the phase', async () => {
+    const cases = [
+      [
+        'the P3 row is removed from the plan',
+        'P3',
+        (sb) =>
+          sb.writeText(
+            'BUILD-PLAN.md',
+            sb
+              .readText('BUILD-PLAN.md')
+              .split('\n')
+              .filter((line) => !/^\|\s*P3\b/.test(line))
+              .join('\n'),
+          ),
+      ],
+      [
+        'a phase P7 is added to the budget but not to the plan',
+        'P7',
+        (sb) =>
+          sb.editJson('.claude/budget.json', (b) => {
+            b.phases.P7 = { name: 'Extra', budget_usd: 10 };
+          }),
+      ],
+    ];
+    for (const [what, id, breakIt] of cases) {
+      await inSandbox((sb) => {
+        sb.run();
+        const good = readFileSync(sb.out, 'utf8');
+        breakIt(sb);
+        for (const mode of [[], ['--check']]) {
+          const r = sb.run(mode);
+          assert.notEqual(
+            r.status,
+            0,
+            `${what}: generator ${mode.join(' ')} must fail, not default`,
+          );
+          assert.match(
+            r.stderr,
+            new RegExp(`BUILD-PLAN\\.md has no "Weeks" row for ${id}\\b`),
+            `${what}: the message must name ${id}. stderr: ${r.stderr.slice(0, 300)}`,
+          );
+        }
+        assert.equal(
+          readFileSync(sb.out, 'utf8'),
+          good,
+          `${what}: the last good dashboard must stay`,
+        );
+      });
+    }
+  });
+
+  test('@INFRA-05 the spend-dashboard compose service runs the generator in watch mode, health-checks it with --check and mounts the inputs read-only', () => {
+    const r = spawnSync(
+      'docker',
+      [
+        'compose',
+        '--env-file',
+        join(ROOT, '.env.example'),
+        '-f',
+        join(ROOT, 'docker-compose.yml'),
+        'config',
+        '--format',
+        'json',
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
+    assert.equal(r.status, 0, `docker compose config failed: ${r.stderr}`);
+    const services = JSON.parse(r.stdout).services;
+    const svc = services['spend-dashboard'];
+    assert.ok(svc, 'docker-compose.yml has no spend-dashboard service');
+
+    assert.deepEqual(svc.command, ['node', 'scripts/spend-dashboard/generate.mjs', '--watch']);
+    assert.equal(svc.working_dir, '/repo');
+    assert.deepEqual(svc.healthcheck?.test, [
+      'CMD',
+      'node',
+      'scripts/spend-dashboard/generate.mjs',
+      '--check',
+    ]);
+    assert.equal(svc.restart, 'unless-stopped', 'a crashed watcher must come back');
+    assert.equal(svc.network_mode, 'none');
+    assert.equal(svc.read_only, true);
+
+    // Each file the generator reads must be visible inside the container at the same relative path, read-only.
+    const binds = svc.volumes.map((v) => ({ ...v, rel: v.source.replace(`${ROOT}/`, '') }));
+    const inputs = [
+      'docs/phase.json',
+      '.claude/budget.json',
+      'BUILD-PLAN.md',
+      'scripts/spend-dashboard/generate.mjs',
+    ];
+    for (const input of inputs) {
+      const mount = binds.find((m) => input === m.rel || input.startsWith(`${m.rel}/`));
+      assert.ok(mount, `no mount carries ${input}`);
+      assert.equal(mount.target, `/repo/${mount.rel}`, `${input}: mounted at the wrong path`);
+      assert.equal(mount.read_only, true, `${input}: must be mounted read-only (${mount.rel})`);
+    }
+
+    // The one writable mount is the dashboards folder, and it is the folder Grafana reads from.
+    const writable = binds.filter((m) => !m.read_only);
+    assert.deepEqual(
+      writable.map((m) => m.rel),
+      ['infra/grafana/dashboards'],
+      'only the dashboards folder may be writable',
+    );
+    assert.equal(writable[0].target, '/repo/infra/grafana/dashboards');
+    const grafana = (services['otel-lgtm'].volumes ?? []).find(
+      (v) => v.target === '/otel-lgtm/helpdesk-dashboards',
+    );
+    assert.ok(grafana, 'otel-lgtm must mount the dashboards folder');
+    assert.equal(grafana.source, writable[0].source, 'the generator writes where Grafana reads');
+  });
+
+  test('@INFRA-05 pnpm verify regenerates the dashboard before the static tests, locally and in CI, and the file is git-ignored', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+
+    // `verify` runs the step that holds the static tests.
+    const verifySh = readFileSync(join(ROOT, 'scripts', 'verify.sh'), 'utf8');
+    assert.equal(pkg.scripts.verify, 'bash scripts/verify.sh');
+    const steps =
+      verifySh
+        .match(/^STEPS=\(([^)]*)\)/m)?.[1]
+        .trim()
+        .split(/\s+/) ?? [];
+    assert.ok(steps.includes('test:infra-static'), `verify.sh steps are: ${steps.join(' ')}`);
+
+    // That step generates first (a plain run, which writes), then runs the INFRA-05 static tests.
+    const parts = pkg.scripts['test:infra-static'].split('&&').map((c) => c.trim());
+    const gen = parts.findIndex((c) => c === 'node scripts/spend-dashboard/generate.mjs');
+    const tests = parts.findIndex(
+      (c) => c.startsWith('node --test ') && c.includes('tests/infra/INFRA-05.static.test.mjs'),
+    );
+    assert.ok(
+      gen >= 0,
+      `test:infra-static must run the generator without --check: ${parts.join(' && ')}`,
+    );
+    assert.ok(tests >= 0, 'test:infra-static must run the INFRA-05 static tests');
+    assert.ok(gen < tests, 'the generator must run before the static tests');
+    assert.ok(
+      pkg.scripts['test:infra-prometheus'].startsWith(
+        'node scripts/spend-dashboard/generate.mjs && ',
+      ),
+      'the Prometheus suite also regenerates first',
+    );
+
+    // CI runs exactly that command.
+    const workflow = readFileSync(join(ROOT, '.github', 'workflows', 'verify.yml'), 'utf8');
+    assert.match(workflow, /^\s*run:\s*pnpm verify\s*$/m, 'verify.yml must run `pnpm verify`');
+
+    // A clean checkout has no dashboard file: it is ignored by git and nothing tracks it.
+    const rel = 'infra/grafana/dashboards/build-spend.json';
+    assert.equal(
+      spawnSync('git', ['check-ignore', '-q', rel], { cwd: ROOT }).status,
+      0,
+      `${rel} must be git-ignored`,
+    );
+    const tracked = spawnSync('git', ['ls-files', rel], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).stdout.trim();
+    assert.equal(tracked, '', `${rel} must not be tracked`);
   });
 });
