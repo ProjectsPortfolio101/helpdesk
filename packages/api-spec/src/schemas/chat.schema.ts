@@ -221,7 +221,8 @@ export const startChatSession = defineOperation({
     'message and returns new credentials bound to the chat, which replace the ones used ' +
     '(CHT-02). Five chats a minute per IP address (429). A JWT already bound to a chat that is ' +
     'queued or active is a 409. When the access mode refuses the visitor the answer is 403 ' +
-    '(TEN-05).',
+    '(TEN-05). Refusing a chat never depends on whether the email already belongs to a ' +
+    'customer. In Closed mode a chat start without the signed identity (IAM-08) is always 403.',
   access: { kind: 'visitor_token', capability: 'ticket.create' },
   headers: unsafeHeaders,
   body: StartChatRequest,

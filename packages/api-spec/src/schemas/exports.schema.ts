@@ -122,8 +122,11 @@ export const downloadExport = defineOperation({
   summary: 'Get a download link for a finished export',
   description:
     'Only the person who requested it, within 24 hours of it being ready; otherwise 404 ' +
-    '(RPT-02). A person_json export also needs privacy.manage at the time of the call, so an ' +
-    'admin who lost it is refused (PRV-01). An export that is not ready is a 409.',
+    '(RPT-02). The download re-checks, at download time, the capability the export kind needed ' +
+    '(person_json: privacy.manage; audit_events_csv: audit.view), so a person who lost it is ' +
+    'refused with a 404 (PRV-01, PRV-04). An export that is not ready is a 409. The link lasts ' +
+    '5 minutes. The response carries a link, so it is sent with Cache-Control: no-store; the ' +
+    'contract cannot declare response headers, so this sentence is the declaration.',
   access: { kind: 'session', capability: 'ticket.export_csv' },
   params: exportParams,
   responses: { 200: { description: 'The download link', schema: ExportDownloadResponse } },

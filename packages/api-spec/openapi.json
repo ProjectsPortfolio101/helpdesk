@@ -1553,7 +1553,7 @@
       "post": {
         "operationId": "startChatSession",
         "summary": "Start a chat (widget)",
-        "description": "Needs the visitor JWT from POST /widget/sessions. Creates the chat ticket with channel chat, matches or creates the requester inside this workspace only, stores the first message and returns new credentials bound to the chat, which replace the ones used (CHT-02). Five chats a minute per IP address (429). A JWT already bound to a chat that is queued or active is a 409. When the access mode refuses the visitor the answer is 403 (TEN-05).",
+        "description": "Needs the visitor JWT from POST /widget/sessions. Creates the chat ticket with channel chat, matches or creates the requester inside this workspace only, stores the first message and returns new credentials bound to the chat, which replace the ones used (CHT-02). Five chats a minute per IP address (429). A JWT already bound to a chat that is queued or active is a 409. When the access mode refuses the visitor the answer is 403 (TEN-05). Refusing a chat never depends on whether the email already belongs to a customer. In Closed mode a chat start without the signed identity (IAM-08) is always 403.",
         "tags": ["Chat"],
         "security": [{ "visitor_token": [] }],
         "parameters": [
@@ -2383,7 +2383,7 @@
       "get": {
         "operationId": "downloadExport",
         "summary": "Get a download link for a finished export",
-        "description": "Only the person who requested it, within 24 hours of it being ready; otherwise 404 (RPT-02). A person_json export also needs privacy.manage at the time of the call, so an admin who lost it is refused (PRV-01). An export that is not ready is a 409.",
+        "description": "Only the person who requested it, within 24 hours of it being ready; otherwise 404 (RPT-02). The download re-checks, at download time, the capability the export kind needed (person_json: privacy.manage; audit_events_csv: audit.view), so a person who lost it is refused with a 404 (PRV-01, PRV-04). An export that is not ready is a 409. The link lasts 5 minutes. The response carries a link, so it is sent with Cache-Control: no-store; the contract cannot declare response headers, so this sentence is the declaration.",
         "tags": ["Exports"],
         "security": [{ "session": [] }],
         "parameters": [
