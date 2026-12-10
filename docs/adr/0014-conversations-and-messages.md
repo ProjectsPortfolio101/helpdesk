@@ -557,6 +557,32 @@ Nothing merged is edited. Each line is follow-up work for the named story:
   `apps/worker/src/jobs/{chat-routing,retention}/**` and the copy job (T1). Each rule has a
   unit test with a violating fixture, so a rule that matches nothing fails its own test.
 
+### 19. Latency bounds
+
+No code exists, so every figure here is a budget the design is built to meet, **not a
+measurement: I could not verify any of them.** A p95 is measured by the k6 script of QA-04 at
+the PERF-03 profile (50 messages a second, on the Mac mini) and is never asserted by a
+functional test. A functional test asserts **the path** that makes the bound possible.
+
+| | What | Path | Bound | Measured by | Functional check of the path |
+| --- | --- | --- | --- | --- | --- |
+| L1 | A public message: from `chat:send` leaving the sender to `chat:message` arriving at the other side, a watching colleague included | the commit, then the direct emit through the adapter (ADR 0010 section 5) | **500 ms p95** (PRD CHT-05a; design need S11) | QA-04: k6 stamps the send and the arrival on one host clock, for 10 minutes | with the outbox relay paused, the other side still receives `chat:message` (CHT-05a) |
+| L2 | An internal note: from its commit to the note drawn for staff in the room | the outbox doorbell, the relay, the `realtime` job, `chat:sync`, one read | **2 s p95.** Not 500 ms: a note never rides a socket (R31) | QA-04, with one note in every 20 messages: commit to the end of the read | with the direct emit switched off, the note arrives through `chat:sync` and a read (CHT-09) |
+| L3 | A lifecycle change (start, accept, transfer, end, an offer opening or closing, a link, details, a ticket made) to the inbox, the offer bar or the panel redrawn | the same outbox path, then `inbox:changed`, `chat:offer` or `chat:changed`, then one scoped read | **2 s p95** with 20 agents online (WS-09; design needs S9, S17, S18), which includes up to 1 s of the client's read throttle (ADR 0015 R25) | the WS-09 performance check: commit to the end of the read | each event reaches only the rooms of ADR 0015 section 12, and the read returns the change (WS-09, CHT-04a) |
+| L4 | L2 and L3 when the doorbell is lost | the relay's sweep (ADR 0006 section 4) | 30 s, plus the read | not load-tested | the sweep, called as a function with the `NOTIFY` dropped, delivers the event (the enabler story) |
+| L5 | Any of them with the realtime Valkey down | `realtime:degraded`, then a read every 5 seconds (ADR 0010 section 5) | 5 s, plus the read | not load-tested | ADR 0010's row, kept (CHT-05a) |
+| L6 | A deadline: offer time-out, missed, silence, visitor gone, agent gone | the 10-second tick | at most 10 s late | none needed | the fake clock (T2) |
+
+- Design need S12 (unread on one of my chats that is not open) is L1 for a public message,
+  because my sockets are in my chats' rooms, and L2 for a colleague's note.
+- **The one target not met as asked.** Design need S11 asks for notes inside 500 ms, together
+  with public messages. This design gives L2: 2 s. 500 ms is possible without putting a note on
+  a socket: the note route would also emit `chat:sync` (IDs and numbers only) directly after
+  its commit, as the gateway does for a message. That is one more emit site under security
+  review and about half a day in CHT-09. It is question 12; this ADR does not decide it.
+- If QA-04 shows L2 or L3 missed: shorten `INBOX_READ_MIN_INTERVAL_MS` first, then add the
+  direct `chat:sync`, before changing the outbox.
+
 ### Differences from the PRD
 
 - PRD section 14 lists `chat_session` and chat columns on `comment`; sections 15 and 16 list
@@ -619,9 +645,15 @@ tenant's prefix in a bucket listing.
 | **Typing and seen.** The visitor types: the agent who has the chat and a watching colleague both receive `chat:typing`. The colleague types or sends `chat:seen`: no socket in either room receives anything and `staff_seen_seq` is unchanged. The agent types: the visitor receives it. A payload with a key outside section 13 is refused by the validator (R33) | CHT-05b | a reading colleague is shown to someone, or typing does not reach a reader |
 | **`chat:changed`.** Each source once: a `PATCH` of the name, a link, a new page on a resuming bootstrap, a ticket made, a rating. The staff room receives one `chat:changed` with `what` `details`, `link`, `page`, `ticket`, `rating` in turn and no other key but `conversation_id`; a recording `/visitor` socket receives none of them. A resuming bootstrap with the same page raises nothing; a `page_url` on another origin, with userinfo or with a `javascript:` scheme is stored as NULL | CHT-09 (CHT-01 for the page) | a panel goes stale, a poke carries data, or a hostile URL is stored |
 | **`connected` and `caught_up`** (unit, the client library with a fake transport). After a connect `connected` is true at once and `caught_up` is false until the reads of section 12 have all returned; a failed read keeps it false and retries; a disconnect sets both false; a message that arrives before `caught_up` is kept and shown in number order after it | CHT-05a (visitor client), WS-09 (agent client) | the screen says "up to date" before the reads finish |
+| **The fast path and the guarantee path** (L1, L2). With the outbox relay paused, a visitor's message still reaches the agent and a watching colleague as `chat:message`. With the direct emit switched off and the relay running, the same message, and a note, arrive through `chat:sync` and a read. Neither asserts a time | CHT-05a (message), CHT-09 (note) | L1 rests on the outbox, or the guarantee path is missing |
+| The sweep, called as a function with the `NOTIFY` dropped, delivers a note's `chat:sync` and an `inbox:changed` (L4) | the enabler story of section 17 | a lost doorbell loses an event |
+| **Latency, measured** (L1 to L3). k6 at the PERF-03 profile for 10 minutes, with one note in every 20 messages and 20 agents on the inbox: p95 of L1 under 500 ms; p95 of L2 and of L3 under 2 s, each from the commit (L1: from the send) to the event or the end of the read, on one host clock | QA-04 (P6); WS-09 adds the inbox profile | a bound of section 19 is missed |
 | ADR 0010's rows for the stream, the emitter, `maxHttpBufferSize`, the realtime Valkey, the send limit, sockets per chat, reconnects and k6 stand with the names of section 1 | as named there | as stated there |
 
-**Verified and inferred.** Read in the repository: F1 to F3 and the `attachment` constraints.
+**Verified and inferred.** Read in the repository: F1 to F3 and the `attachment` constraints
+(`uploader_id` exists in migration `0004`; `ticket_counter.last_number` is `integer`). Inferred,
+not measured: every bound of section 19. Not verified: the test harness of T2
+(`packages/testing` does not exist on this branch).
 Read in ADR 0010 and its security review: F4. Not run: every rule above; the first test of each
 row proves it. `ON DELETE SET NULL (column)` on a composite foreign key is used by merged
 migration `0004` (read there, not re-tested).
@@ -637,12 +669,17 @@ migration `0004` (read there, not re-tested).
 | Notes, read position, `chat:changed`, the `permissions` object | CHT-09, WS-09 |
 | Conversion, `transcript_note`, `attachment_share`, `created_from` | CHT-11 |
 | Rating and its setting | CHT-12 |
+| The ESLint rules `single-writer` and `no-database-clock` (`packages/eslint-config`); `Clock` in the use-case context; `FakeClock` and the in-process realtime harness (`packages/testing`) (section 18) | the enabler story, with devops-engineer and test-engineer for their lanes (orchestrator records the lane agreement) |
+| Column grants on `conversation_message` and `transcript_note` plus an erase-only trigger, so that "never editable" (R20) is a control and not a convention (security review of PR #219, low 6) | the enabler story (a new scenario) |
+| A workspace setting for path patterns to cut from `current_page_url`, for sites that put tokens in paths (security review of PR #219, low 8, second half) | CHT-01 (a new scenario) |
+| The note mix in the k6 script and the L1 to L3 measurements (section 19) | QA-04 |
 | PRD: sections 14 to 16 (text in the PR), a line on conversation tags, CHT-11 "public messages", CHT-09 "panel" | orchestrator (PRD PR) |
 | CLAUDE.md still says ticket changes only; `packages/db` schema list says `chat` | orchestrator (meta PR) |
 
 ## Revisit when
 
 - p95 of a send shows waits on the conversation row lock.
+- QA-04 measures L1, L2 or L3 of section 19 above its bound.
 - A conversation regularly passes a few thousand messages (the transcript copy grows with it).
 - Agents ask to search transcript notes, or to choose which part of a chat a ticket copies.
 - A second product (email threads, social) wants the same message table.
@@ -691,6 +728,16 @@ the security reviewer's positions of 10 Dec 2026 stand):
 11. **The widget's short pass lasts 15 minutes** and is renewed with the 24-hour visitor token
     (ADR 0009 section 4). (A) 15 minutes: a copied pass is useful for 15 minutes at most.
     (B) One 24-hour pass: simpler, but a copied pass works all day. **Recommended: A.**
+
+12. **How fast must an internal note appear on the other agents' screens?** The designer asked
+    for half a second, the same as a message to the visitor. (A) Within 2 seconds: what this
+    design does, at no extra cost. A note is a remark between agents, not part of the live talk
+    with the visitor. (B) Within half a second: the server also sends agents a small "you are
+    behind" signal the moment a note is saved; the note's text still never travels on the live
+    connection. Cost: about half a day more in CHT-09 and one more piece of code for the
+    security reviewer. Neither figure is proven until the load test in P6 (section 19).
+    **Recommended: A.** What would change it: agents who hand chats over by note and find the
+    wait awkward.
 
 The other real choices are in ADR 0015 (how a chat gets its group, taking a chat by hand,
 "assigned to me", the inbox order) and ADR 0016 (linking during a chat, how long a browser is

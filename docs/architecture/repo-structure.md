@@ -457,8 +457,7 @@ Mohsin approved this map on 9 December 2026. The chat redesign (conversations ar
 object; one shared inbox; decisions 3a and 3b) changes the lines below and nothing else. No
 folder is added at the top level and the dependency table is unchanged. No lane's paths change:
 row 6 names backend-dev in the CHT row because it already owns `apps/api/src/routes/**` and
-`packages/api-spec` (CLAUDE.md), not because a path moved. The list was completed in fix round 1
-(the second halves of rows 4 and 6, and row 10).
+`packages/api-spec` (CLAUDE.md), not because a path moved.
 
 | # | Where | Was | Now | Why |
 | --- | --- | --- | --- | --- |

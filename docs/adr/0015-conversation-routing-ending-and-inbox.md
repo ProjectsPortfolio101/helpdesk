@@ -552,7 +552,7 @@ of `user.ticket_scope`: the migration has the column as free text; IAM-06 names 
 | End, transfer, the silence rule, the reminder | CHT-07 |
 | Agent gone | CHT-10 |
 | `GET /inbox/chats`, `conversationInScope`, the tab counts | WS-09 |
-| Re-validate at once when an agent's groups, role or `ticket_scope` change, so a watched room is left without waiting 60 seconds (security finding low 7 of fix round 1; ADR 0009 C6 stands until then) | WS-09 (a new scenario; orchestrator files it) |
+| Re-validate at once when an agent's groups, role or `ticket_scope` change, so a watched room is left without waiting 60 seconds (security review of PR #219, low 7; ADR 0009 C6 stands until then) | WS-09 (a new scenario; orchestrator files it) |
 | PRD lines: "visitor left before answer", what "missed" counts, "Assigned to me" for chats, CHT-04b's ending | orchestrator (PRD PR) |
 | Whether reports show declines and missed offers per agent (ARCH-02b's B9, security finding L7) | RPT-01; Mohsin decides there |
 
