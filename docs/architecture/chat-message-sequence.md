@@ -123,4 +123,9 @@ sequenceDiagram
   section 5).
 - **The visitor's reconnect** is the same with the `visitor_jwt` in place of the cookie, the
   visitor handshake (ADR 0009 section 4) and `GET /chat/sessions/{id}/messages?after_seq=`.
-- **Presence and routing:** the next ADR of this story.
+- **Presence and routing:** ADR 0011 (presence) and ADR 0012 (chat routing), with their own
+  diagrams in `chat-routing-states.md`.
+- **Recovery off.** The RECONNECT part is drawn with connection state recovery on. Off is the
+  recommendation for the MVP (ADR 0009 section 8, ADR 0010 question 7). Then no session is
+  stored, the gate and the first branch of the `alt` never run, and every reconnect takes the
+  second branch: a plain connection, then the read by number.
