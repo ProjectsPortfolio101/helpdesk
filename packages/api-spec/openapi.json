@@ -11000,7 +11000,7 @@
       "post": {
         "operationId": "createWebhook",
         "summary": "Create a webhook",
-        "description": "Returns the signing secret once. An address that is not HTTPS or resolves to a private address is a 422 \"This address isn't allowed\" (INT-01a). Writes an audit event (webhook).",
+        "description": "Returns the signing secret once, with Cache-Control: no-store. An address that is not HTTPS or resolves to a private address is a 422 \"This address isn't allowed\" (INT-01a). Writes an audit event (webhook). Delivery re-resolves the address, connects only to the address it checked, refuses private addresses and never follows redirects (INT-01b enforces it).",
         "tags": ["Webhooks"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -11086,7 +11086,7 @@
       "patch": {
         "operationId": "updateWebhook",
         "summary": "Update a webhook",
-        "description": "The same address check as create. Writes an audit event (webhook).",
+        "description": "The same address check as create, and the same delivery rules: the address is re-resolved at delivery, only the checked address is used, private addresses are refused and redirects are never followed (INT-01b). Writes an audit event (webhook).",
         "tags": ["Webhooks"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -16281,7 +16281,12 @@
             "maxLength": 100,
             "pattern": "^[A-Za-z0-9-]+$"
           },
-          "value": { "type": "string", "minLength": 1, "maxLength": 1000 }
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "pattern": "^[\\x20-\\x7E\\t]+$"
+          }
         },
         "required": ["name", "value"],
         "additionalProperties": false

@@ -32,7 +32,7 @@ const WebhookEvents = z.array(WebhookEventType).min(1).max(30);
  * tenant cannot replace the signature or the event ID, or smuggle a second request (SEC-07).
  */
 const RESERVED_WEBHOOK_HEADER =
-  /^(host|content-length|content-type|transfer-encoding|connection|keep-alive|upgrade|te|trailer|expect|user-agent|proxy-.*|x-helpdesk-.*)$/i;
+  /^(host|content-length|content-type|transfer-encoding|connection|keep-alive|upgrade|te|trailer|expect|user-agent|proxy-.*|x-helpdesk-.*|forwarded|x-forwarded-.*|x-real-ip|content-encoding|traceparent|tracestate|baggage)$/i;
 
 /** One extra header sent with every delivery, for example an API key of the receiver. */
 export const WebhookHeader = named(
@@ -46,7 +46,12 @@ export const WebhookHeader = named(
       .refine((name) => !RESERVED_WEBHOOK_HEADER.test(name), {
         message: 'This header is set by the sender and cannot be replaced',
       }),
-    value: z.string().min(1).max(1000),
+    // Printable ASCII, space and tab only: a CR, LF, NUL or DEL would inject a header or crash delivery.
+    value: z
+      .string()
+      .min(1)
+      .max(1000)
+      .regex(/^[\x20-\x7E\t]+$/),
   }),
   'An extra HTTP header sent with each delivery.',
 );
@@ -73,15 +78,23 @@ export const Webhook = named(
   'A webhook subscription.',
 );
 
+/** Refuses two headers with the same name, compared case-insensitively (HTTP names are). */
+const uniqueHeaderNames = (headers: ReadonlyArray<{ name: string }> | undefined): boolean =>
+  headers === undefined ||
+  new Set(headers.map((header) => header.name.toLowerCase())).size === headers.length;
+const UNIQUE_HEADER_NAMES = { message: 'Header names must be unique', path: ['headers'] };
+
 /** `POST /webhooks`. */
 export const CreateWebhookRequest = named(
   'CreateWebhookRequest',
-  z.strictObject({
-    url: WebhookUrl,
-    events: WebhookEvents,
-    active: z.boolean().optional(),
-    headers: z.array(WebhookHeader).max(10).optional(),
-  }),
+  z
+    .strictObject({
+      url: WebhookUrl,
+      events: WebhookEvents,
+      active: z.boolean().optional(),
+      headers: z.array(WebhookHeader).max(10).optional(),
+    })
+    .refine((body) => uniqueHeaderNames(body.headers), UNIQUE_HEADER_NAMES),
   'Creates a webhook.',
 );
 
@@ -95,7 +108,8 @@ export const UpdateWebhookRequest = named(
       active: z.boolean().optional().describe('True also resets failure_count'),
       headers: z.array(WebhookHeader).max(10).optional(),
     })
-    .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' }),
+    .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' })
+    .refine((body) => uniqueHeaderNames(body.headers), UNIQUE_HEADER_NAMES),
   'Changes a webhook.',
 );
 
@@ -168,8 +182,10 @@ export const createWebhook = defineOperation({
   tag: 'Webhooks',
   summary: 'Create a webhook',
   description:
-    'Returns the signing secret once. An address that is not HTTPS or resolves to a private ' +
-    'address is a 422 "This address isn\'t allowed" (INT-01a). Writes an audit event (webhook).',
+    'Returns the signing secret once, with Cache-Control: no-store. An address that is not HTTPS or resolves to a private ' +
+    'address is a 422 "This address isn\'t allowed" (INT-01a). Writes an audit event (webhook). ' +
+    'Delivery re-resolves the address, connects only to the address it checked, refuses ' +
+    'private addresses and never follows redirects (INT-01b enforces it).',
   access: { kind: 'session', capability: 'integrations.manage' },
   headers: unsafeHeaders,
   body: CreateWebhookRequest,
@@ -183,7 +199,10 @@ export const updateWebhook = defineOperation({
   path: '/webhooks/{id}',
   tag: 'Webhooks',
   summary: 'Update a webhook',
-  description: 'The same address check as create. Writes an audit event (webhook).',
+  description:
+    'The same address check as create, and the same delivery rules: the address is ' +
+    're-resolved at delivery, only the checked address is used, private addresses are ' +
+    'refused and redirects are never followed (INT-01b). Writes an audit event (webhook).',
   access: { kind: 'session', capability: 'integrations.manage' },
   params: webhookParams,
   headers: unsafeHeaders,
