@@ -74,8 +74,10 @@ export const ChatMessage = named(
 );
 
 /**
- * `POST /chat/sessions` (CHT-02): the pre-chat form. The person is matched to an existing user of
- * this workspace by email, or created (CHT-02). Five chats a minute per IP address (429).
+ * `POST /chat/sessions` (CHT-02): the pre-chat form. `email` is a claim, never proof: it never
+ * links the chat to an existing customer. A chat links to a customer only on a verified identity
+ * (a portal session, or the signed identity of IAM-08); otherwise the requester is a new,
+ * unverified person (ADR 0008 section 14, option B). Five chats a minute per IP address (429).
  */
 export const StartChatRequest = named(
   'StartChatRequest',
@@ -217,9 +219,13 @@ export const startChatSession = defineOperation({
   summary: 'Start a chat (widget)',
   description:
     'Needs the visitor JWT from POST /widget/sessions. Creates the chat ticket with channel ' +
-    'chat, matches or creates the requester inside this workspace only, stores the first ' +
-    'message and returns new credentials bound to the chat, which replace the ones used ' +
-    '(CHT-02). Five chats a minute per IP address (429). A JWT already bound to a chat that is ' +
+    'chat, stores the first message and returns new credentials bound to the chat, which ' +
+    'replace the ones used (CHT-02). The requester is linked to an existing customer only on ' +
+    'a verified identity (a portal session, or the signed identity of IAM-08). The typed ' +
+    'email is a claim: it never links the chat to an existing customer, and the status and ' +
+    'body are the same whether or not it belongs to one; the requester is then a new, ' +
+    'unverified person (ADR 0008 section 14). ' +
+    'Five chats a minute per IP address (429). A JWT already bound to a chat that is ' +
     'queued or active is a 409. When the access mode refuses the visitor the answer is 403 ' +
     '(TEN-05). Refusing a chat never depends on whether the email already belongs to a ' +
     'customer. In Closed mode a chat start without the signed identity (IAM-08) is always 403.',
