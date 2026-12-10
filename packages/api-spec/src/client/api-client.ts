@@ -3995,7 +3995,10 @@ export interface ApiResult<T> {
   etag: string | null;
 }
 
-/** Thrown for every 4xx and 5xx answer; `problem` is the RFC 9457 body when there is one. */
+/**
+ * Thrown for every 4xx and 5xx answer. `status` is always set; `problem` is the RFC 9457 body,
+ * or undefined when the body is empty or not a JSON object (an HTML 502 from a proxy).
+ */
 export class ApiProblemError extends Error {
   readonly status: number;
   readonly problem: Problem | undefined;
@@ -4080,6 +4083,22 @@ async function* readEvents(response: FetchResponseLike): AsyncGenerator<unknown,
   }
 }
 
+/**
+ * The RFC 9457 body of an error answer. Undefined when the body is empty, is not JSON, or is JSON
+ * but not an object: the caller then has only the status to branch on.
+ */
+function parseProblem(text: string): Problem | undefined {
+  if (text === '') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Problem)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function send(
   options: ApiClientOptions,
   id: OperationId,
@@ -4117,9 +4136,10 @@ async function send(
     return { status: response.status, data: readEvents(response), etag: null };
   }
   const text = await response.text();
+  // The status decides first: an error answer is never parsed as a success body, and a body that
+  // is not a problem (an HTML 502 from a proxy, an empty 503) still becomes an ApiProblemError.
+  if (response.status >= 400) throw new ApiProblemError(response.status, parseProblem(text));
   const data: unknown = text === '' ? undefined : JSON.parse(text);
-  if (response.status >= 400)
-    throw new ApiProblemError(response.status, data as Problem | undefined);
   return { status: response.status, data, etag: response.headers.get('etag') };
 }
 
