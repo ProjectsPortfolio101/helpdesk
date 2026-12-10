@@ -112,7 +112,8 @@ question (no recommendation disagreed with). Accepted with these conditions, whi
 
 Group B answered 10 Dec 2026: IP kept 30 days then deleted (C); user agent blanked at 30 days (B);
 ADR 0007's differences from PRD section 14 accepted, and the orchestrator updates PRD section 14 to
-match in a PRD PR (A).
+match in PRD PR #183 (merged) (A). `audit_event.ip_hash` exists from migration 0014; IAM-01 (#19)
+drops it.
 
 ### ARCH-01c: migrations under forced RLS (ADR 0002 amendment, PR #164)
 
