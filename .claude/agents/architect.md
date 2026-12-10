@@ -3,7 +3,7 @@ name: architect
 description: Solution architect for high-stakes design only. Use for P0 architecture (tenancy and RLS model, schema, event log and outbox, rule engine, real-time design), writing ADRs, and when a dev agent has failed the same story twice. Not for routine implementation.
 model: fable
 effort: high
-maxTurns: 60
+maxTurns: 100
 color: blue
 tools: Read, Grep, Glob, Write, Edit, Bash, WebSearch, WebFetch
 disallowedTools: Agent
