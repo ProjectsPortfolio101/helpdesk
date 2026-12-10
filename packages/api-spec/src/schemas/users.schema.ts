@@ -65,10 +65,30 @@ export const CreateUserRequest = named(
   'Creates an end user (a customer).',
 );
 
+const atLeastOneField = (body: object): boolean => Object.keys(body).length > 0;
+const AT_LEAST_ONE = { message: 'Change at least one field' };
+
 /**
- * `PATCH /users/{id}`. Profile fields need `user.create_end_user`; `role`, `ticket_scope` and
- * `chat_capacity` also need `user.manage_agents`, checked by the use case (IAM-06, IAM-07). The
- * email cannot be changed in the MVP (WS-08).
+ * `PATCH /users/me`: the only fields a person may change about themselves. Strict, so a customer
+ * who sends `role`, `organization_id` or `tags` gets a 400 (unrecognized_key) before any handler
+ * runs (security review H1, ADR 0008 section 15 rule 18). The email cannot be changed (WS-08).
+ */
+export const UpdateCurrentUserRequest = named(
+  'UpdateCurrentUserRequest',
+  z
+    .strictObject({
+      name: z.string().trim().min(1).max(200).optional(),
+      locale: z.string().max(35).nullable().optional(),
+      timezone: z.string().max(64).nullable().optional(),
+    })
+    .refine(atLeastOneField, AT_LEAST_ONE),
+  'Changes the name, locale and timezone of the signed-in user.',
+);
+
+/**
+ * `PATCH /users/{id}`: staff changing a customer's profile (`user.create_end_user`). Role, ticket
+ * scope and chat capacity are not here: they live in `UpdateAgentSettingsRequest`, which needs
+ * `user.manage_agents` (H1). The email cannot be changed in the MVP (WS-08).
  */
 export const UpdateUserRequest = named(
   'UpdateUserRequest',
@@ -79,12 +99,22 @@ export const UpdateUserRequest = named(
       timezone: z.string().max(64).nullable().optional(),
       organization_id: Uuid.nullable().optional(),
       tags: z.array(Tag).max(50).optional(),
+    })
+    .refine(atLeastOneField, AT_LEAST_ONE),
+  "Changes a customer's profile.",
+);
+
+/** `PATCH /users/{id}/agent_settings`: role, ticket scope and chat capacity (IAM-06, IAM-07, CHT-04). */
+export const UpdateAgentSettingsRequest = named(
+  'UpdateAgentSettingsRequest',
+  z
+    .strictObject({
       role: UserRole.optional(),
       ticket_scope: TicketScope.optional(),
       chat_capacity: z.number().int().min(0).max(100).optional(),
     })
-    .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' }),
-  'Changes a user.',
+    .refine(atLeastOneField, AT_LEAST_ONE),
+  'Changes the role, ticket scope and chat capacity of a user.',
 );
 
 /** `POST /users/{id}/erase` (PRV-02a): the admin types the person's email to confirm. */
@@ -164,6 +194,22 @@ export const getUser = defineOperation({
   responses: { 200: { description: 'The user', schema: UserResponse } },
 });
 
+export const updateCurrentUser = defineOperation({
+  operationId: 'updateCurrentUser',
+  method: 'PATCH',
+  path: '/users/me',
+  tag: 'Users',
+  summary: 'Update the signed-in user',
+  description:
+    'Every signed-in person, customers included, changes their own name, locale and timezone ' +
+    'here and nothing else. Any other field is a 400 (unrecognized_key). The email cannot be ' +
+    'changed in the MVP (WS-08).',
+  access: { kind: 'session', capability: 'user.update_self', audience: 'all' },
+  headers: unsafeHeaders,
+  body: UpdateCurrentUserRequest,
+  responses: { 200: { description: 'The updated user', schema: UserResponse } },
+});
+
 export const updateUser = defineOperation({
   operationId: 'updateUser',
   method: 'PATCH',
@@ -171,14 +217,31 @@ export const updateUser = defineOperation({
   tag: 'Users',
   summary: 'Update a user',
   description:
-    'Changing `role`, `ticket_scope` or `chat_capacity` needs user.manage_agents. A demotion ends ' +
-    "the user's sessions (IAM-07). The owner's role cannot be changed here. A customer may call " +
-    'it for their own ID only, and only with name, locale and timezone: another ID is a 404 ' +
-    'and any other field a 403 (WEB-04).',
+    "Staff only. Changes a customer's profile. A target who is an agent, admin or owner also " +
+    'needs user.manage_agents (403). Role, ticket scope and chat capacity change through PATCH ' +
+    '/users/{id}/agent_settings; a person changes their own profile through PATCH /users/me. ' +
+    'A user of another workspace is 404.',
   access: { kind: 'session', capability: 'user.create_end_user' },
   params: userParams,
   headers: unsafeHeaders,
   body: UpdateUserRequest,
+  responses: { 200: { description: 'The updated user', schema: UserResponse } },
+  errors: [409, 422],
+});
+
+export const updateAgentSettings = defineOperation({
+  operationId: 'updateAgentSettings',
+  method: 'PATCH',
+  path: '/users/{id}/agent_settings',
+  tag: 'Users',
+  summary: 'Change the role, ticket scope and chat capacity of a user',
+  description:
+    "A demotion ends the user's sessions (IAM-07). The owner's role cannot be changed here " +
+    '(403).',
+  access: { kind: 'session', capability: 'user.manage_agents' },
+  params: userParams,
+  headers: unsafeHeaders,
+  body: UpdateAgentSettingsRequest,
   responses: { 200: { description: 'The updated user', schema: UserResponse } },
   errors: [409, 422],
 });
@@ -236,7 +299,9 @@ export const userOperations = [
   createUser,
   getCurrentUser,
   getUser,
+  updateCurrentUser,
   updateUser,
+  updateAgentSettings,
   deactivateUser,
   exportUser,
   eraseUser,

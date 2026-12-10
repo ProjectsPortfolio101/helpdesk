@@ -1283,6 +1283,12 @@ export type TriggerResponse = {
   trigger: Trigger;
 };
 
+export type UpdateAgentSettingsRequest = {
+  role?: 'end_user' | 'agent' | 'admin' | 'owner';
+  ticket_scope?: 'all' | 'my_groups' | 'assigned_to_me';
+  chat_capacity?: number;
+};
+
 export type UpdateArticleRequest = {
   /** Moves the article to another section */
   section_id?: string;
@@ -1304,6 +1310,12 @@ export type UpdateCategoryRequest = {
   slug?: string;
   visibility?: 'public' | 'signed_in' | 'agents';
   position?: number;
+};
+
+export type UpdateCurrentUserRequest = {
+  name?: string;
+  locale?: string | null;
+  timezone?: string | null;
 };
 
 export type UpdateGroupRequest = {
@@ -1384,9 +1396,6 @@ export type UpdateUserRequest = {
   timezone?: string | null;
   organization_id?: string | null;
   tags?: Array<string>;
-  role?: 'end_user' | 'agent' | 'admin' | 'owner';
-  ticket_scope?: 'all' | 'my_groups' | 'assigned_to_me';
-  chat_capacity?: number;
 };
 
 export type UpdateViewRequest = {
@@ -1792,7 +1801,9 @@ export type OperationId =
   | 'testWebhook'
   | 'transferChatSession'
   | 'unlinkIdentity'
+  | 'updateAgentSettings'
   | 'updateAutomation'
+  | 'updateCurrentUser'
   | 'updateGroup'
   | 'updateHelpCenterArticle'
   | 'updateHelpCenterCategory'
@@ -2951,6 +2962,17 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
   };
+  /** Change the role, ticket scope and chat capacity of a user */
+  updateAgentSettings: {
+    params: {
+      id: string | number;
+    };
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateAgentSettingsRequest;
+  };
   /** Update an automation */
   updateAutomation: {
     params: {
@@ -2961,6 +2983,14 @@ export interface OperationInputs {
       'Idempotency-Key'?: string;
     };
     body: UpdateAutomationRequest;
+  };
+  /** Update the signed-in user */
+  updateCurrentUser: {
+    headers?: {
+      /** Client-chosen key; a retry with the same key and body returns the first result */
+      'Idempotency-Key'?: string;
+    };
+    body: UpdateCurrentUserRequest;
   };
   /** Rename a group */
   updateGroup: {
@@ -3239,7 +3269,9 @@ export interface OperationOutputs {
   testWebhook: undefined;
   transferChatSession: ChatSessionResponse;
   unlinkIdentity: undefined;
+  updateAgentSettings: UserResponse;
   updateAutomation: AutomationResponse;
+  updateCurrentUser: UserResponse;
   updateGroup: GroupResponse;
   updateHelpCenterArticle: ArticleResponse;
   updateHelpCenterCategory: CategoryResponse;
@@ -3866,6 +3898,13 @@ export const OPERATIONS = {
     csrf: true,
     stream: false,
   },
+  updateAgentSettings: {
+    method: 'PATCH',
+    path: '/users/{id}/agent_settings',
+    base: 'api',
+    csrf: true,
+    stream: false,
+  },
   updateAutomation: {
     method: 'PATCH',
     path: '/automations/{id}',
@@ -3873,6 +3912,7 @@ export const OPERATIONS = {
     csrf: true,
     stream: false,
   },
+  updateCurrentUser: { method: 'PATCH', path: '/users/me', base: 'api', csrf: true, stream: false },
   updateGroup: { method: 'PATCH', path: '/groups/{id}', base: 'api', csrf: true, stream: false },
   updateHelpCenterArticle: {
     method: 'PATCH',

@@ -9087,6 +9087,88 @@
         },
         "x-capability": "user.read",
         "x-audience": "all"
+      },
+      "patch": {
+        "operationId": "updateCurrentUser",
+        "summary": "Update the signed-in user",
+        "description": "Every signed-in person, customers included, changes their own name, locale and timezone here and nothing else. Any other field is a 400 (unrecognized_key). The email cannot be changed in the MVP (WS-08).",
+        "tags": ["Users"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateCurrentUserRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated user",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "user.update_self",
+        "x-audience": "all"
       }
     },
     "/users/me/identities": {
@@ -9586,7 +9668,7 @@
       "patch": {
         "operationId": "updateUser",
         "summary": "Update a user",
-        "description": "Changing `role`, `ticket_scope` or `chat_capacity` needs user.manage_agents. A demotion ends the user's sessions (IAM-07). The owner's role cannot be changed here. A customer may call it for their own ID only, and only with name, locale and timezone: another ID is a 404 and any other field a 403 (WEB-04).",
+        "description": "Staff only. Changes a customer's profile. A target who is an agent, admin or owner also needs user.manage_agents (403). Role, ticket scope and chat capacity change through PATCH /users/{id}/agent_settings; a person changes their own profile through PATCH /users/me. A user of another workspace is 404.",
         "tags": ["Users"],
         "security": [{ "session": [], "csrf": [] }],
         "parameters": [
@@ -9706,6 +9788,106 @@
         ],
         "responses": {
           "204": { "description": "The user is deactivated" },
+          "400": {
+            "description": "The request breaks the contract; errors[] names each invalid field",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "401": {
+            "description": "No valid session or token",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the capability",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the caller's workspace or scope",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "The record is in a state that does not allow this change, or this Idempotency-Key is still running",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "The request breaks a business rule, or this Idempotency-Key was used with another body",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after Retry-After seconds",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "default": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "x-capability": "user.manage_agents",
+        "x-audience": "staff"
+      }
+    },
+    "/users/{id}/agent_settings": {
+      "patch": {
+        "operationId": "updateAgentSettings",
+        "summary": "Change the role, ticket scope and chat capacity of a user",
+        "description": "A demotion ends the user's sessions (IAM-07). The owner's role cannot be changed here (403).",
+        "tags": ["Users"],
+        "security": [{ "session": [], "csrf": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Client-chosen key; a retry with the same key and body returns the first result",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateAgentSettingsRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated user",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } }
+            }
+          },
           "400": {
             "description": "The request breaks the contract; errors[] names each invalid field",
             "content": {
@@ -15134,6 +15316,15 @@
         "required": ["trigger"],
         "additionalProperties": false
       },
+      "UpdateAgentSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "role": { "type": "string", "enum": ["end_user", "agent", "admin", "owner"] },
+          "ticket_scope": { "type": "string", "enum": ["all", "my_groups", "assigned_to_me"] },
+          "chat_capacity": { "type": "integer", "minimum": 0, "maximum": 100 }
+        },
+        "additionalProperties": false
+      },
       "UpdateArticleRequest": {
         "type": "object",
         "properties": {
@@ -15185,6 +15376,15 @@
           },
           "visibility": { "type": "string", "enum": ["public", "signed_in", "agents"] },
           "position": { "type": "integer", "minimum": 0, "maximum": 10000 }
+        },
+        "additionalProperties": false
+      },
+      "UpdateCurrentUserRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "locale": { "anyOf": [{ "type": "string", "maxLength": 35 }, { "type": "null" }] },
+          "timezone": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }] }
         },
         "additionalProperties": false
       },
@@ -15438,10 +15638,7 @@
               "maxLength": 80,
               "pattern": "^[a-z0-9][a-z0-9_.:-]*$"
             }
-          },
-          "role": { "type": "string", "enum": ["end_user", "agent", "admin", "owner"] },
-          "ticket_scope": { "type": "string", "enum": ["all", "my_groups", "assigned_to_me"] },
-          "chat_capacity": { "type": "integer", "minimum": 0, "maximum": 100 }
+          }
         },
         "additionalProperties": false
       },
