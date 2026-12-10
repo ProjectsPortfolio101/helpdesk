@@ -33,6 +33,11 @@ Now render the six key screens against that proposal. Each is a static HTML mock
 5. The customer portal's request list and one request, in the tenant's logo and colour (WEB-03).
 6. The admin's chat settings: pre-chat form, silence limit, rating, transcripts and conversation retention (CHT-02a, CHT-07, CHT-12, CHT-13, PRV-06).
 
+Three things are known to be stale, so trust the PRD and the decisions log over them:
+- your own standing instructions, until Mohsin merges their correction: they still describe a separate chat tab and a home page, and the decisions replaced both;
+- the routes in `docs/architecture/repo-structure.md`, which the architect is revising in parallel, so do not tie a screen to a route;
+- the ARCH-03 glossary, which has no words yet for the rating (CHT-12) or the transcript copy (CHT-13), so add them.
+
 The approved Gherkin in `docs/prd/PRD.md` on `origin/main` is the contract for what each screen does; you decide only how it looks, reads and moves. Reuse the ARCH-03 package where it still holds, and say where you departed from it and why.
 
 Light it like a review, not a gallery. Look at every PNG with the Read tool as the harshest designer in the room. Check density, alignment, hierarchy, truncation, contrast, focus and every state, then fix and render again before you hand over. Put at most five decisions in front of Mohsin, each with options, a recommendation and the default your mockups assume. Open the package with half a page in plain English and the key screenshots inline. Anything that changes what the product does you escalate and never settle in a mockup. That includes routing, taking a waiting chat by hand, notification sounds, visitor identity and retention.

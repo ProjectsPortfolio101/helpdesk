@@ -31,6 +31,16 @@ Work through the ADRs one by one:
 - **Amend wherever they assume a chat is a ticket:** 0009 (rooms) and 0011 (presence).
 - **Amend for the new events and API:** 0006 (event log and outbox) for conversation events, and 0008 (API contract) for the read-only conversation API and the Standard Webhooks format.
 
+The diagrams carry the same old belief, so revise them in the same pass, as a drift audit of 10 December found:
+- `docs/architecture/data-model.md`, where the ER diagram has a ticket "is a live chat";
+- `chat-message-sequence.md`, where messages are ticket comments and the ticket row is locked;
+- `chat-routing-states.md`, where a ticket is created at chat start, the old `chat.*` event names are used, and the timers are not the 5-minute visitor silence or the 2-minute reminder;
+- `design-questions.md`, which has no rating and a merge in place of the suggested match;
+- `repo-structure.md`, which has a separate "chats" area in the agent app instead of the shared inbox, and is missing CHT-11 to CHT-13, WS-09 and PRV-06. Mohsin approved this map on 9 December, so say plainly in the PR what changes in it;
+- the examples in `templates/fixture.md` and `templates/playwright-spec.md`.
+
+The ARCH-02b group A and B questions in `docs/gates/G0-architecture.md` on `origin/plan/P0` are superseded. Write the new questions this gate needs in your PR description, grouped as those were.
+
 Every new table carries `tenant_id` and an RLS policy, and every story that touches one gets a cross-tenant leak test in its test approach. Anything that stores a visitor's personal data must state its retention and its erasure path explicitly. That includes the browser identifier behind "earlier chats from this browser", the typed email, rating comments and transcript copies.
 
 Hold the light on the open edges:
@@ -76,6 +86,8 @@ As the build team, we want the architecture records to describe conversations as
 
 - [ ] ADR 0010, 0012 and 0013 revised or superseded for conversations: storage separate from tickets, links to tickets and the transcript note, end reasons, the silence and reminder timers, ratings, transcript email, retention with the 90-day rule, and the suggested match (checked by: security review).
 - [ ] ADR 0006, 0008, 0009 and 0011 amended wherever they assume a chat is a ticket, including conversation events in the outbox, the read-only conversation API and the Standard Webhooks format (checked by: code review).
+- [ ] The diagrams and the repository map in `docs/architecture/` (data model, message sequence, routing states, design questions, repo structure, the two templates) match the conversation model (checked by: code review).
+- [ ] The new G0 questions are written in the PR description, replacing the superseded ARCH-02b groups (checked by: orchestrator review).
 - [ ] Every need in section 13 of the ARCH-03 package is marked supported, changed or refused with a reason; the inbox list supports both the grouped and the mixed order (checked by: orchestrator review).
 - [ ] Every new table has `tenant_id`, an RLS policy and a cross-tenant leak test in its test approach (checked by: security review).
 - [ ] Proposed replacement text for PRD sections 14, 15 and 16 is in the PR description (checked by: orchestrator review).
