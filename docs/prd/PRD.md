@@ -381,7 +381,7 @@ Scenario: Removing demo data stays inside my workspace
 
 #### TEN-05 Control who can raise tickets
 
-**As** Priya, **I want** to choose whether anyone, only approved addresses, or only people I add can contact support on any channel, **so that** my B2B helpdesk only takes requests from real customers.
+**As** Priya, **I want** to choose whether anyone, only approved addresses, or only people I add can contact support on any channel except live chat, which stays open to anyone and the admin screen says so, **so that** my B2B helpdesk only takes requests from real customers.
 
 Phase P1 · Size M · Depends on: EML-04, EML-05
 
@@ -3041,7 +3041,7 @@ Scenario: Visitor leaves while queued
   Given Tom is waiting in the queue and his chat is offered to Aisha
   When he ends the chat before any agent accepts
   Then the offer is withdrawn from Aisha
-  And the conversation records "visitor left before answer"
+  And the conversation ends with reason "ended by visitor", marked unanswered ("visitor left before answer")
 
 @CHT-04a @ui @a11y
 Scenario: Offer alerts are accessible
@@ -3390,7 +3390,7 @@ Scenario: Chat tabs work with a keyboard and a screen reader
 Scenario: Colleagues' chats are not in my panel
   Given Lee is handling chat 9
   When Aisha opens the chat panel
-  Then chat 9 is not shown
+  Then chat 9 is not among her own pinned chat tabs
 ```
 
 **Definitions and values:**
@@ -3535,10 +3535,11 @@ Scenario: Turning a chat into a ticket works with a keyboard and a screen reader
 
 | Term or number | Value |
 | --- | --- |
-| Transcript note | One internal note holding every message of the conversation up to the moment of conversion, with sender and time; read-only and never public (Mohsin, 10 Dec 2026) |
+| Transcript note | One internal note holding every public message of the conversation (not agents' internal notes) up to the moment of conversion, with sender and time; read-only and never public (Mohsin, 10 Dec 2026) |
 | Shared attachment | A file from the conversation is linked to the ticket, not copied; it is kept while the conversation or any ticket still needs it |
 | Requester | The customer found or created from the email, as in CHT-02; an existing customer is linked only after the agent confirms the match |
 | Link | Shown on both sides: the ticket names its conversation, the conversation lists its tickets |
+| Conversation tags | Added and removed by agents in the chat's side panel; copied to the ticket on conversion |
 
 **Rules:**
 
@@ -3663,7 +3664,7 @@ Scenario: Nothing is sent for a chat no agent accepted
 Scenario: Copies are limited per address
   Given 3 transcripts were sent to "tom@example.com" in the last 24 hours
   When another chat asks for a copy to that address
-  Then no transcript is sent and the widget says "We couldn't send a copy this time"
+  Then no transcript is sent, the widget shows the same confirmation as for any accepted request, and the agent sees that the copy was held back
 
 @CHT-13 @api @security
 Scenario: Only the chat's own visitor can ask for its copy
@@ -6528,6 +6529,7 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `conversation.read` (open and ended chats, transcripts; a colleague's chat read-only, WS-09) | Own current chat only | Scoped | All | All |
 | `conversation.note` (internal note on a chat) | No | Scoped | All | All |
 | `conversation.ticket_create` (turn a chat into a ticket, CHT-11) | No | Scoped | All | All |
+| `conversation.link` (link a chat to a customer and edit the visitor's details, CHT-02b) | No | Scoped | All | All |
 | `conversation.delete` (permanently delete one ended chat, PRV-06) | No | No | Yes | Yes |
 | `user.read` (end users) | Self | Yes | Yes | Yes |
 | `user.update_self` (own name, language, time zone) | Self | Self | Self | Self |
@@ -6638,6 +6640,7 @@ Ticket metrics are computed from `ticket_event`, `ticket_metrics` and `ticket_sl
 | Reopen rate | Solved tickets with `reopens` above zero / all solved | n/a |
 | Conversations started | Conversations with a start time in range | n/a |
 | Missed conversations | Conversations that ended with reason "missed" (nobody accepted) / conversations started | n/a |
+| Unanswered conversations | Conversations that ended before any agent accepted them, for any reason (missed, or the visitor left) / conversations started | n/a |
 | Chat wait time | Median and p90 of the time from the visitor's first message to an agent accepting, for accepted conversations | Calendar |
 | Chat first reply time | Median and p90 of the time from accepting to the agent's first message | Calendar |
 | Chat duration | Median of the time from accepting to the end | Calendar |
