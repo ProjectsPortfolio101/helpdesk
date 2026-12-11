@@ -19,8 +19,10 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Merged (PR #166, 10 Dec 2026; 3 fix rounds) |
 | ARCH-02b | #114 | Real-time chat design | | Merged (PR #186, `f1672f5`, 10 Dec 2026): ADRs 0009 to 0013, two diagrams; one fix round; code review, QA, security approve; Mohsin approved (G2) |
 | ARCH-03 | #207 | Shared inbox and agent chat screens (designer) | #209 | Draft; its visual decisions move into ARCH-04; its section 13 (what the architect needs) feeds ARCH-05 |
-| ARCH-04 | to create | Design consultation, DESIGN.md version one, six key screens (designer) | | Brief drafted, waiting for Mohsin's go (`docs/planning/briefs/ARCH-04-designer.md`) |
-| ARCH-05 | to create | Chat architecture around conversations: ADR 0006, 0008 to 0013, `docs/architecture/` (architect) | | Brief drafted, waiting for Mohsin's go (`docs/planning/briefs/ARCH-05-architect.md`) |
+| ARCH-04a | #214 | Mood board for the visual direction (designer) | #222 | Draft; Mohsin chose direction A and Inter (decisions 14, 15); widget brand colour open |
+| ARCH-04b | #215 | DESIGN.md version one (designer) | #221 | Draft; decisions D1, D6, D7 open |
+| ARCH-04c | to create | Six key screens (designer) | | After ARCH-04b is approved |
+| ARCH-05 | #212 | Chat architecture around conversations: ADR 0014 to 0016 new; 0010, 0012, 0013 superseded; 0006, 0008, 0009, 0011 amended; `docs/architecture/` (architect) | #219 | One fix round; at `e7f948e` code review, QA and security approve; waiting for Mohsin (G2) and the choices below |
 
 ## Questions Mohsin checks
 
@@ -271,6 +273,56 @@ gate). Consequences:
   type, replaces the separate chat tab and inbox; conversations stay a separate object. Decision 3b: the unified home
   dashboard is dropped from the MVP (agents land in the shared inbox). All decisions:
   `docs/planning/chat-redesign-decisions.md`.
+
+### ARCH-05: conversations (PR #219, head `e7f948e`)
+
+Copied from the PR description on 11 Dec 2026; the master wording is at the end of each ADR. Follow-ups for P2 refinement are in the PR: the architect's "Follow-up stories" list and the review comments 7604716407 (code review), 7604739373 (QA) and 7604724770 (security), each carried into its story before that story is Ready.
+
+Old group B1, B3 and B4 (the merge) no longer exist: there is no merge. B2, B6, B7 are asked again unchanged (R1 to R3 below); B5 is R11; B8 is R4; B9 moves to RPT-01. The wording and options are at the end of each ADR.
+
+**Accept together (25): a sensible default exists.**
+
+- ADR 0014: (1) the record is a "conversation", screens say "chat"; (2) "read-only" means for callers outside the agent app; (3) a transcript note holds the public messages, not agents' private notes; (4) only a ticket made by hand gets a transcript note; (5) notes on waiting and active chats, not ended ones; (6) any agent who can see a chat can make a ticket from it, ended chats included; (7) unread counts are kept per agent on the server; (8) four points carried unchanged from ADR 0010 (two delivery paths, `access.revoked`, agents send only while connected, the stream estimate).
+- ADR 0015: (1) queue and offers in the database, not the in-memory store; (2) one offer at a time for 30 seconds, holding a slot; (3) a transfer leaves the sender at once, and is refused if nobody can take it; (4) a chat can end up to 10 seconds after its limit; (5) the 2-minute reminder is shown by the agent's screen from a server time; (6) after an outage every clock starts again; (7) agents get signals only about chats they may see.
+- ADR 0016: (1) a visitor is not saved as a customer until verified, confirmed or created by an agent; (2) a suggested match shows the name only until confirmed; (3) linking changes only where the chat is filed; (4) a wrong link is fixed by linking again, all audited; (5) one emailed copy per chat, plain text, public messages only, three a day per address and 30 an hour per workspace to unverified addresses, and the visitor is not told when a limit holds a copy back; (6) a reply to a copy becomes a new linked email ticket; (7) exports are narrower than erasure (no chat that only typed the address, no ticket note of a chat later unlinked).
+- ADR 0008 amendment: (W1) webhook bodies keep our keys and add the standard's `timestamp`; (W2) chat webhooks carry IDs and times only.
+- ADR 0009 amendment: an agent can keep up to 20 colleagues' chats open to read.
+
+**Real choices (13), most important first.** Fix round 1 changed what R5, R6, R10, R11 and R12 mean and added R13; none is answered here. Where the security reviewer's view differs from mine, both are shown.
+
+| # | Choice | Options | Recommended |
+| --- | --- | --- | --- |
+| R1 | A separate Valkey for live chat with nothing on disk (ADR 0014 Q9) | A separate (one container, about 256 MB); B shared, daily file rewrite | A. The security reviewer does not accept B |
+| R2 | Socket.IO "recovery" off for the MVP (ADR 0014 Q10) | A off; B on with three protections | A |
+| R3 | The widget's short pass lasts 15 minutes (ADR 0014 Q11) | A 15 minutes; B one 24-hour pass | A |
+| R4 | How a new chat gets its group (ADR 0015 Q8) | A one default group; B the visitor picks a department | A now, B later |
+| R5 | May an agent link a chat to a customer while it is still going? (ADR 0016 Q8) | A yes. The label stays "typed", and while the chat is open and the email is unverified the agent sees a standing line "Not verified: don't share account details" (now part of the design, ADR 0016 R13). B only after it ended: no ticket for an existing customer until the chat is over | Architect: A, because CHT-11 needs it. Security reviewer: A is safe only with that standing warning |
+| R6 | How long a browser is remembered (ADR 0016 Q9). The identifier is now made only when a browser first chats, never on a page view, and its life is fixed: coming back does not extend it | A 90 days from the first chat: agents see that browser's chats of the last 90 days; needs a sentence in the widget and the privacy notice. B 24 hours from the first chat: only same-day chats show | Architect: A, with the "no consent banner" claim checked before G4 (I could not verify it). Security reviewer: B unless legal advice backs A; A for demo data only |
+| R7 | Who may link a chat and edit a visitor's details (ADR 0016 Q10) | A any agent who can see it; B admins only | A |
+| R8 | May an agent take a waiting chat by hand? (ADR 0015 Q9; open with Mohsin) | A no; B yes with a free slot | A for the MVP; B stays possible |
+| R9 | Inbox order (ADR 0015 Q11; open with Mohsin) | grouped above tickets; mixed by latest activity | grouped; both work |
+| R10 | "Assigned to me" scope for chats (ADR 0015 Q10) | A own chats, plus the offer card only (name, queue, first line) of a chat being offered; the conversation opens at the accept. B also their groups' waiting chats | A |
+| R11 | Erasing a customer also erases unlinked chats that typed their address, or had their copy sent to it (ADR 0016 Q11) | A yes; a chat linked to someone else that only sent its copy there loses that address and nothing more. B no: only linked chats, the rest go within 90 days | Architect: A. Security reviewer: A, with the copy address included (it is) |
+| R12 | What "Restricted" access mode means for chat (ADR 0016 Q12). TEN-05's story says "on any channel"; its scenarios do not cover chat | A chat stays open to anyone; the admin screen must say chat is not covered. B Restricted applies to chat: a verified identity or a typed email on an allowed domain, checked from the typed address and the lists only, never by looking up a customer; a visitor who fails sees the offline form | Architect: A, the smaller change. Security reviewer: leans B, to match "any channel" |
+| R13 (new) | How fast must an internal note appear on other agents' screens? (ADR 0014 Q12, section 19). The designer asked for half a second, as for messages | A within 2 seconds: the design today, no extra cost. B within half a second: the server also signals agents directly when a note is saved; the note's text still never travels on the live connection; about half a day more in CHT-09 and one more piece of code for security review. Neither figure is proven before the P6 load test | A |
+
+#### Open questions for Mohsin (conflicts written down, not settled)
+
+| # | Conflict or gap | Options | Recommended |
+| --- | --- | --- | --- |
+| O1 | CHT-04b records "visitor left before answer"; the model has five end reasons. Fix round 1 found that a tab closed during the first wait always ends as `missed` (5 minutes comes before 10 minutes without a connection), so `visitor_left` with `answered: false` cannot happen (ADR 0015 R15) | A keep five: "visitor left before answer" is then only a visitor who pressed leave while waiting (`visitor_ended`, unanswered); a closed tab is "missed". B a sixth reason: to cover a closed tab it also needs a new, shorter timer for a waiting visitor's lost connection (one number, one tick rule), which is not designed | A (the design carries `answered` everywhere) |
+| O2 | PRD section 19 "missed" = reason "missed" only. A visitor who presses leave while waiting is not counted; a visitor who closes the tab while waiting is (see O1) | A count only "missed"; B also show every unanswered end as a second figure | B; one PRD line |
+| O3 | CHT-04b reads as if the chat ends as missed only if a message is left | A ends at 5 minutes either way (designed); B stays open until the form is sent or closed | A |
+| O4 | CHT-09 "Colleagues' chats are not in my panel" against WS-09 "a colleague can read a chat" | A "panel" means my own pinned tabs (designer's C6); B rewrite CHT-09 | A, one line in CHT-09 |
+| O5 | INT-01b body has `created_at`; Standard Webhooks suggests `timestamp` | A add `timestamp` too; B keep as is; C rename | A |
+| O6 | CHT-11 gives a conversation tags; no scenario says how a tag is added | A agents tag a chat in the panel (`PATCH /conversations/{id}`); B drop tags from CHT-11 | A, one PRD line |
+| O7 | CHT-11 "every message" in the transcript note | A public messages only (designed; PRV-01 exports the note); B notes too | A |
+| O8 | The brief says tickets from a chat are "only by hand"; the PRD also links offline-form and email-reply tickets | A all three linked, marked by `origin` (designed); B link only hand-made ones | A |
+| O9 | The design's routes are `/inbox`, `/conversations/<id>`; the approved map has them under `/agent/` | A keep the `/agent/` prefix; B drop it | settle with the design review; no ADR depends on it |
+| O10 | PRV-05 "no consent banner" against a browser that has chatted being remembered for a fixed 90 days (R6 option A) | see R6 | I could not verify the legal position; the security reviewer reads the exemption as probably not covering it |
+| O11 | No permission is named for linking or editing visitor details | A add `conversation.link` to the matrix; B reuse `conversation.ticket_create` | A |
+| O12 | CHT-12 asks for a rating after "ended by visitor"; unanswered chats have nobody to credit | A rate only answered chats (designed); B allow, credited to nobody | A |
+| O13 (new) | CHT-13 "Copies are limited per address" ends: the widget says "We couldn't send a copy this time". That tells a stranger an address has had three copies today. The security review asked that no visitor answer reveal a cap, and the design follows it (ADR 0016 R16, conflict 3) | A one neutral line for every accepted request, and the agent sees when a copy was held back (designed; one PRD line changes). B keep the PRD's sentence: the request must then check the cap itself and the leak is accepted | A |
 
 ### ARCH-02b: real-time design
 
