@@ -214,9 +214,10 @@ not a rule, and nothing may be built or refused on the strength of it.
 Mohsin chose direction A, calm and refined, on 10 Dec 2026 (decision 14; decisions are numbered as
 in `docs/planning/chat-redesign-decisions.md`). It confirms the look values of version 0.1: every
 colour, the type family and scale, the radii, the one shadow, the spacing scale, the icon style and
-the density heights. Decision 21 added one colour, `brand-foreground-dark`. Nothing in this file is
-waiting for a decision except what is listed under Known gaps, and a value changes only as
-`doc-change-process` says.
+the density heights. Decision 21 added one colour, `brand-foreground-dark`. Decision 22 added the
+dot of a badge: three colours (`accent-dot`, `warning-dot`, `secondary-dot`) and one size
+(`sizes.badge-dot`). Nothing in this file is waiting for a decision except what is listed under
+Known gaps, and a value changes only as `doc-change-process` says.
 
 ### `theme.css` follows this file
 
@@ -274,11 +275,11 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | ID | Strength | Rule |
 | --- | --- | --- |
 | `color-roles` | MUST | Each colour token is used only for the role in the roles table below. A token is NEVER used for another role because its value happens to fit. |
-| `color-one-accent` | NEVER | Introduce a second accent. The accent family is `primary`, `accent`, `accent-foreground`, `selected-border` and `ring`. There is no information colour: information is neutral (`components.alert-info`). |
+| `color-one-accent` | NEVER | Introduce a second accent. The accent family is `primary`, `accent`, `accent-foreground`, `accent-dot`, `selected-border` and `ring`. There is no information colour: information is neutral (`components.alert-info`). |
 | `color-accent-use` | MUST | The accent family is used only for: the primary action; links; the focus ring; the selected, current or on state; positive status ("Open", success, a completed action); the one series of a chart; and the icon circle of the Empty component. NEVER for anything else: no accent headers, large fills, illustrations or decorative icons. |
-| `color-meaning` | MUST | The warning family (`warning`, `warning-foreground`) has two meanings and no other: time is running out (due soon, a chat that is waiting, a customer waiting for a reply), and the app has lost its live connection, so what is on screen may be out of date (`state-connection-lost`). The danger family (`destructive`, `danger-soft`, `danger-soft-foreground`) means overdue, failed or destructive. Everything else is neutral. NEVER use either family for anything else. |
+| `color-meaning` | MUST | The warning family (`warning`, `warning-foreground`, `warning-dot`) has two meanings and no other: time is running out (due soon, a chat that is waiting, a customer waiting for a reply), and the app has lost its live connection, so what is on screen may be out of date (`state-connection-lost`). The danger family (`destructive`, `danger-soft`, `danger-soft-foreground`) means overdue, failed or destructive. Everything else is neutral. NEVER use either family for anything else. |
 | `color-never-alone` | MUST | Colour is never the only signal. Every status colour is paired with a word, and every state also has its attribute in the accessibility tree (`a11y-state-indicator`). WCAG 1.4.1. |
-| `color-status-map` | MUST | A status uses the badge entry with its meaning: Open uses `components.badge-positive`; Pending and Solved use `components.badge-neutral`; Due soon and Waiting use `components.badge-warning`; Overdue uses `components.badge-danger`. A status not listed here uses `components.badge-neutral` until a proposal maps it. |
+| `color-status-map` | MUST | A status uses the badge entry with its meaning, which gives the badge its fill, the colour of its word and the colour of its dot (`comp-badge`): Open uses `components.badge-positive`; Pending and Solved use `components.badge-neutral`; Due soon and Waiting use `components.badge-warning`; Overdue uses `components.badge-danger`. A status not listed here uses `components.badge-neutral` until a proposal maps it. |
 | `color-text` | MUST | Running text is `foreground`. Secondary text, labels, metadata and placeholders are `muted-foreground`. Any other text colour comes from a `components.*` entry. NEVER introduce a lighter neutral for text. |
 | `color-surfaces` | MUST | The app canvas is `background`. Content sits on `card` surfaces with a `border`. Customer messages sit on `muted` (`components.message-customer`). |
 | `color-surfaces-workspace` | MUST | In the agent workspace `background` shows only between and around the regions. The rail is `components.rail` and the bottom bar is `components.bottom-bar`: each is `card` with a line in `border` on the edge that faces the content, and neither has a radius. The inbox list is one `components.card` that fills its region, with its header, filters and rows inside it. The open item is one `components.card` that fills its region below the tabs of `comp-item-tabs`, which sit on `background`; the thread and the reply box are inside that card. Shown as a region (`layout-fold-xl`), the customer panel has no surface of its own: its cards (`layout-customer-panel`) sit on `background`, one `spacing.workspace-gap` apart; opened as a side sheet, they sit on the `popover` of the sheet. NEVER give a region another surface. |
@@ -301,14 +302,17 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `primary-foreground` | Text and icons on `primary` and on `destructive`; the light choice of text on a tenant's brand colour (`widget-brand-contrast`) | on those three only |
 | `brand-foreground-dark` | The dark choice of text, icons and focus ring on a tenant's brand colour (`widget-brand-contrast`) | on a tenant's brand colour only |
 | `secondary` | Secondary button fill; neutral badge; skeleton blocks | carries `secondary-foreground` |
+| `secondary-dot` | The dot of the neutral badge | on `secondary` only; never text |
 | `accent` | Fill of the selected row, the current rail item, positive badge, success alert bar, empty-state icon circle | carries `accent-foreground`, `foreground` |
 | `accent-foreground` | Text and icons on `accent` | on `accent` only |
+| `accent-dot` | The dot of the positive badge | on `accent` only; never text |
 | `selected-border` | Border of the selected row | on `accent`; decorative, never the indicator |
 | `border` | Card borders, dividers | decorative, never the boundary of a control |
 | `input` | Boundary of controls; the switch when off; the outline of the selected tab | on `card`, `background`, `muted` |
 | `ring` | Focus ring | on every surface |
-| `destructive` | Destructive button fill; field error text and outline; chosen thumb down | carries `primary-foreground`; as text on `card`, `background`, `muted` |
+| `destructive` | Destructive button fill; field error text and outline; chosen thumb down; the dot of the danger badge | carries `primary-foreground`; as text on `card`, `background`, `muted`; as the dot on `danger-soft` |
 | `warning`, `warning-foreground` | Warning badge and alert bar | always as this pair |
+| `warning-dot` | The dot of the warning badge | on `warning` only; never text |
 | `danger-soft`, `danger-soft-foreground` | Danger badge and error alert bar | always as this pair |
 | `note`, `note-border` | Internal notes | carries `foreground`, `muted-foreground` |
 
@@ -439,7 +443,7 @@ The budget itself: 72 + 380 + 460 + 300 + 4 × 16 = 1,276, which is at most 1,28
 
 | ID | Strength | Rule |
 | --- | --- | --- |
-| `shape-radius` | MUST | Cards, buttons, inputs, menus, alert bars, dialogs and side sheets use `rounded.base`. A tab inside a track uses `rounded.md`. Badges, avatars, status dots and switches use `rounded.full`. Skeleton blocks and the tops of chart bars use `rounded.sm`. The widget uses `widget-shape`. NEVER use another radius. |
+| `shape-radius` | MUST | Cards, buttons, inputs, menus, alert bars, dialogs and side sheets use `rounded.base`. A tab inside a track uses `rounded.md`. Badges and the dot inside them, avatars, status dots and switches use `rounded.full`. Skeleton blocks and the tops of chart bars use `rounded.sm`. The widget uses `widget-shape`. NEVER use another radius. |
 
 ## Motion & Micro-interaction
 
@@ -478,7 +482,7 @@ below say when a component is used and how it behaves.
 | `comp-field-error` | MUST | A field error is shown under its field with `components.field-error`; the field carries `aria-invalid="true"` and points to the message with `aria-describedby`. NEVER collect errors in a summary at the top of a form. |
 | `comp-link` | MUST | A link uses `components.link`. A link inside a sentence is also underlined, so that it does not differ from the words around it by colour alone; a link that stands alone (in a list, a table cell or a menu) need not be. |
 | `comp-tabs` | MUST | Tabs are segmented (`components.tabs`). A count is part of the tab's label. The selected tab carries the outline from `components.tabs` and `aria-selected="true"`. |
-| `comp-badge` | MUST | A badge is `components.badge` in one of the four variants named by `color-status-map`, and always contains a word. |
+| `comp-badge` | MUST | A badge is `components.badge` in one of the four variants named by `color-status-map`. It always contains a dot and then a word, in that order from the start edge. The dot takes its size, radius and gap from `components.badge` and its colour from the entry of its variant. The dot is decoration: it carries `aria-hidden="true"`, and the word alone is what the badge says (`color-never-alone`). NEVER draw a badge without its word or without its dot. |
 | `comp-card` | MUST | Content sits in `components.card`. |
 | `comp-table` | MUST | A table uses `components.table`. |
 | `comp-tooltip` | MUST | A tooltip (`components.tooltip`) only names an icon-only control. It NEVER holds information the person needs and cannot get another way. It appears on hover and on focus, stays while the pointer is on it, and closes with Esc (WCAG 1.4.13). |
@@ -532,7 +536,7 @@ rule here depends on a linter.
 | `a11y-standard` | MUST | Every screen of the agent app, admin, portal, help centre and widget meets WCAG 2.2 AA, and axe reports no serious or critical violation on it in each of its states. | all AA | axe in Playwright |
 | `a11y-contrast-method` | MUST | Contrast is a WCAG 2.2 ratio computed from the front matter hex. NEVER use APCA, or a contrast value taken from another design guide. | 1.4.3 | script; review |
 | `a11y-contrast-text` | MUST | All text, at every size, has at least 4.5:1 against what it sits on. Only the pairs of `color-pairs` are used. | 1.4.3 | axe |
-| `a11y-contrast-nontext` | MUST | The boundary of a control, an icon that carries meaning and the focus ring each have at least 3:1 against what they sit on. | 1.4.11 | Component |
+| `a11y-contrast-nontext` | MUST | The boundary of a control, an icon that carries meaning, the dot of a badge (`comp-badge`) and the focus ring each have at least 3:1 against what they sit on. | 1.4.11 | Component |
 | `a11y-state-indicator` | MUST | The mark that shows a state has at least 3:1 against what it sits on. For a selected row, the current rail item and the tab of the open item (`comp-item-tabs`), that mark is a bar `sizes.state-bar` thick in `primary`; for the selected tab of `comp-tabs` it is an outline in `input`; for a switch it is the thumb. A fill listed in Colors as not reaching 3:1 is NEVER the only mark of a state. The state is also set in the accessibility tree (`aria-current`, `aria-selected`, `aria-checked`, `aria-expanded` or `aria-pressed`). | 1.4.11, 4.1.2 | Component; axe |
 | `a11y-focus-ring` | MUST | Every interactive element shows `components.focus` when it has keyboard focus, at full opacity (on a tenant's brand colour the ring's colour is set by `widget-brand-contrast`). NEVER remove the outline without this ring replacing it, and NEVER let the reply box, the bottom bar or a sticky header cover the focused element. | 2.4.7, 2.4.11, 1.4.11 | Playwright |
 | `a11y-keyboard` | MUST | Everything a pointer can do, a keyboard can do, in an order that follows the screen from start to end and top to bottom, with no trap. Esc closes every tooltip, menu, popover, dialog and side sheet. | 2.1.1, 2.1.2, 2.4.3 | Playwright |
@@ -624,8 +628,8 @@ These are the ten rules an agent is likeliest to break. A pair shows a rule; it 
 
 ```tsx
 // Wrong: a coloured dot is the whole message
-<span className="size-2 rounded-full bg-warning-foreground" />
-// Right: the colour comes with its word
+<span className="size-badge-dot rounded-full bg-warning-dot" />
+// Right: the badge brings the dot and its word
 <Badge variant="warning">{t('ticket.sla.dueSoon')}</Badge>
 ```
 
