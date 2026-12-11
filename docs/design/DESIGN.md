@@ -516,7 +516,7 @@ below say when a component is used and how it behaves.
 | `comp-table` | MUST | A table uses `components.table`. |
 | `comp-tooltip` | MUST | A tooltip (`components.tooltip`) only names an icon-only control. It NEVER holds information the person needs and cannot get another way. It appears on hover and on focus, stays while the pointer is on it, and closes with Esc (WCAG 1.4.13). |
 | `comp-switch` | MUST | A switch (`components.switch`) always has a visible label and carries `aria-checked`. The switch of a newly created rule, trigger or automation starts off. |
-| `comp-side-sheet` | MUST | A side sheet is `sizes.side-sheet` wide, comes from the end edge, and is for adding or editing one item, reading one article, or showing the customer panel where `layout-fold-lg` closes it, while the page stays visible behind it. It has a title, Esc closes it, and focus returns to what opened it (`a11y-focus-return`). |
+| `comp-side-sheet` | MUST | A side sheet is `sizes.side-sheet` wide, comes from the end edge, and is for adding or editing one item, reading one article, or showing the customer panel (`layout-fold-lg`), while the page stays visible behind it. It has a title, Esc closes it, and focus returns to what opened it (`a11y-focus-return`). |
 | `comp-side-sheet-first` | SHOULD | Prefer a side sheet to navigating away from the page. |
 | `comp-dialog` | MUST | A dialog is between `sizes.dialog-min` and `sizes.dialog-max` wide, has a title, and asks for one decision. |
 | `comp-dialog-destructive` | MUST | In a dialog that destroys something, the confirming button is `components.button-destructive`, the person types a confirmation, and focus starts on Cancel. |
