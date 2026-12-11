@@ -278,6 +278,10 @@ gate). Consequences:
 
 Copied from the PR description on 11 Dec 2026; the master wording is at the end of each ADR. Follow-ups for P2 refinement are in the PR: the architect's "Follow-up stories" list and the review comments 7604716407 (code review), 7604739373 (QA) and 7604724770 (security), each carried into its story before that story is Ready.
 
+#### Mohsin's answers (ARCH-05)
+
+- R6 (11 Dec 2026): B, a browser is remembered for 24 hours from its first chat (`VISITOR_REMEMBER_DAYS` = 1). A legal read on 90 days (option A, PRV-05) is to be had before G4; O10 falls away while B stands.
+
 Old group B1, B3 and B4 (the merge) no longer exist: there is no merge. B2, B6, B7 are asked again unchanged (R1 to R3 below); B5 is R11; B8 is R4; B9 moves to RPT-01. The wording and options are at the end of each ADR.
 
 **Accept together (25): a sensible default exists.**
