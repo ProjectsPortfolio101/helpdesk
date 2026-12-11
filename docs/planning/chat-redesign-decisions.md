@@ -40,6 +40,7 @@ at a time from the findings in `research/chat-redesign-vendors.md`. Each becomes
 | 15 | 10 Dec 2026 | Font for the agent app, admin, portal and help centre | Inter, self-hosted (bundled by Next.js at build time, never loaded from a font service); about 72 KB, open licence; added as a dependency by the first frontend story that needs it, with the reason in its PR. The chat widget keeps the system font (60 KB budget). | System font stack |
 | 16 | 11 Dec 2026 | How far the business's brand colour reaches in the chat widget (mood board question 3) | Launcher, header, the visitor's own messages and the main button; text on it is white or black, whichever contrasts more. The low-contrast warning now checks the colour against a white page (3:1). PRD change in `prd/widget-brand-colour`. | Launcher and header only (PRD as it was) |
 | 17 | 11 Dec 2026 | DESIGN.md version one D1 (ARCH-04b, PR #221; first raised as ARCH-03 D1): name of the third rail item | "Knowledge base" | "Help centre" |
+| 18 | 11 Dec 2026 | DESIGN.md version one D6 (ARCH-04b, PR #221): replace DESIGN.md now or keep as a proposal | Replace now: version one becomes DESIGN.md, "pending: direction" marks removed (direction A keeps today's values), theme.css gains the type and size variables and the full-opacity focus ring; no colour changes | Keep as a proposal |
 
 All nine questions decided on 10 Dec 2026. Next: PRD changes on `prd/<topic>` branches for Mohsin's approval, then the product designer (inbox and navigation), then the architect revises ADR 0010, 0012 and 0013, then G0.
 
