@@ -336,6 +336,10 @@ proposal that changes a hex carries this table recomputed.
 | `background` | `foreground` | 16.30 | 4.5 | Tooltip, toast |
 | `input` | `card` / `background` / `muted` | 3.36 / 3.07 / 3.22 | 3 | Control boundary, switch when off, outline of the selected tab |
 | `card` | `primary` / `input` | 5.48 / 3.36 | 3 | The thumb of a switch, on and off |
+| `accent-dot` | `accent` | 3.58 | 3 | The dot of the positive badge |
+| `secondary-dot` | `secondary` | 4.34 | 3 | The dot of the neutral badge |
+| `warning-dot` | `warning` | 3.06 | 3 | The dot of the warning badge |
+| `destructive` | `danger-soft` | 5.30 | 3 | The dot of the danger badge |
 
 Fills that do **not** reach 3:1 and so can never be the thing that shows a state
 (`a11y-state-indicator`): `accent` on `card` 1.05, `selected-border` on `card` 1.28, `card` on
