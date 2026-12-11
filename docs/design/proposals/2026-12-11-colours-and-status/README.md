@@ -1,7 +1,8 @@
 # Colours and status symbols
 
-Proposal, 11 Dec 2026 (ARCH-04b, issue #215). Owner: product-designer. Status: **waiting for Mohsin**.
-Nothing here is in force. `DESIGN.md` and `theme.css` are unchanged, and the proposed colours are not tokens.
+Proposal, 11 Dec 2026 (ARCH-04b, issue #215). Owner: product-designer. Status: **decided 11 Dec 2026**.
+
+**Mohsin chose option 2 with 1b** (decisions 22 and 23 in `docs/planning/chat-redesign-decisions.md`): the calm badge with a vivid dot, and softer words on Pending and Solved. Both are applied in `DESIGN.md` 1.0 and `theme.css`: rule `comp-badge`, tokens `accent-dot`, `warning-dot`, `secondary-dot` and `sizes.badge-dot`. One thing differs from the picture: the gap between the dot and the word is 4 px, a step of the spacing scale, where the picture draws 6 px, so a badge is 12 px wider and not 14. Everything below is kept as it was proposed and is no longer the text to follow; the palette sheet shows the 26 tokens from before the decision, and the three dot colours it added are in the second picture, under option 2.
 
 ## 1. Every colour in the product
 
