@@ -1,7 +1,15 @@
 # Pending in blue, Waiting in purple
 
-Proposal, 11 Dec 2026 (ARCH-04b, issue #215, decision 25). Status: **waiting for Mohsin's choice**. `DESIGN.md` and
-`theme.css` are unchanged; the colours below are proposals, not tokens.
+**Decided 11 Dec 2026: Mohsin chose T2, own soft badges (decision 26).** Applied in `DESIGN.md` 1.0 and `theme.css`.
+
+The six colours in the table below are now tokens under the proposed names and hexes, and a badge has six variants
+(`components.badge-pending` and `components.badge-waiting` are the new two). Accepted with the choice: under tritanopia
+Pending / Solved (ΔE 19.5) and Open / Pending (ΔE 23.0) are the two closest pairs, both under the earlier worst figure
+of 24.8, and the word on the badge always tells them apart. This is recorded here and is not a rule. Everything below
+is kept as it was proposed and is no longer the text to follow.
+
+Proposal, 11 Dec 2026 (ARCH-04b, issue #215, decision 25). Status when written: waiting for Mohsin's choice;
+`DESIGN.md` and `theme.css` were unchanged, and the colours below were proposals, not tokens.
 
 ![Six statuses drawn three ways in the inbox, the ticket header and the customer panel, with contrast, colour-blind figures and cost](status-blue-purple.png)
 
