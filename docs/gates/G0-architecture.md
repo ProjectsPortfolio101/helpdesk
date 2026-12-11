@@ -283,6 +283,7 @@ Copied from the PR description on 11 Dec 2026; the master wording is at the end 
 - R6 (11 Dec 2026): B, a browser is remembered for 24 hours from its first chat (`VISITOR_REMEMBER_DAYS` = 1). A legal read on 90 days (option A, PRV-05) is to be had before G4; O10 falls away while B stands.
 - R5 (11 Dec 2026): A, an agent may link a chat to a customer while it is still going, with the standing "Not verified: don't share account details" line until the email is verified (ADR 0016 R13); CHT-02b gains that scenario before it is Ready.
 - R1, R2, R3, R4, R7, R8, R9, R10, R11 (11 Dec 2026): accepted as recommended, as one block: R1 A separate Valkey with nothing on disk; R2 A recovery off; R3 A 15-minute widget pass; R4 A one default group now; R7 A any agent who can see the chat; R8 A no taking a waiting chat by hand in the MVP; R9 grouped above tickets; R10 A own chats plus the offer card only; R11 A, including chats whose copy was sent to the address.
+- R12 (11 Dec 2026): A, chat stays open to anyone in Restricted mode; the admin screen says plainly that Restricted does not cover chat (one TEN-05 line in the PRD PR).
 
 Old group B1, B3 and B4 (the merge) no longer exist: there is no merge. B2, B6, B7 are asked again unchanged (R1 to R3 below); B5 is R11; B8 is R4; B9 moves to RPT-01. The wording and options are at the end of each ADR.
 
