@@ -49,6 +49,7 @@
   --note: oklch(0.987 0.021 95.3);                  /* #FFFBEB internal note */
   --note-border: oklch(0.924 0.115 95.7);           /* #FDE68A */
   --selected-border: oklch(0.905 0.089 164.2);      /* #A7F3D0 */
+  --brand-foreground-dark: oklch(0 0 0);            /* #000000 dark text on a tenant's brand colour */
 }
 
 @theme inline {
@@ -94,6 +95,7 @@
   --color-note: var(--note);
   --color-note-border: var(--note-border);
   --color-selected-border: var(--selected-border);
+  --color-brand-foreground-dark: var(--brand-foreground-dark);
 
   /*
    * typography.scale. Each entry is one utility, text-<name>, that sets size, line height and

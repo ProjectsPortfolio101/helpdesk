@@ -2,9 +2,10 @@
 version: "1.0"
 name: Helpdesk
 updated: 2026-12-11
-status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19)"
+status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19 and 21)"
 # Direction A, calm and refined (decision 14): every look value below is the value of
-# version 0.1 (8 Dec 2026), confirmed. Decisions: docs/planning/chat-redesign-decisions.md.
+# version 0.1 (8 Dec 2026), confirmed; decision 21 added brand-foreground-dark.
+# Decisions: docs/planning/chat-redesign-decisions.md.
 colors:                                   # hex is the master (token-hex-master)
   background: "#F1F5F9"
   foreground: "#0F172A"
@@ -31,6 +32,7 @@ colors:                                   # hex is the master (token-hex-master)
   danger-soft-foreground: "#991B1B"
   note: "#FFFBEB"
   note-border: "#FDE68A"
+  brand-foreground-dark: "#000000"          # the dark choice of text on a tenant's brand colour (widget-brand-contrast)
 typography:
   family: "Inter, ui-sans-serif, system-ui, sans-serif"   # Inter is served by the app itself (type-font-source)
   family-widget: "ui-sans-serif, system-ui, sans-serif"   # the system font: the widget loads no font file (widget-font)
@@ -203,7 +205,7 @@ not a rule, and nothing may be built or refused on the strength of it.
 Mohsin chose direction A, calm and refined, on 10 Dec 2026 (decision 14; decisions are numbered as
 in `docs/planning/chat-redesign-decisions.md`). It confirms the look values of version 0.1: every
 colour, the type family and scale, the radii, the one shadow, the spacing scale, the icon style and
-the density heights. Nothing in this file is waiting for a decision except what is listed under
+the density heights. Decision 21 added one colour, `brand-foreground-dark`. Nothing in this file is waiting for a decision except what is listed under
 Known gaps, and a value changes only as `doc-change-process` says.
 
 ### `theme.css` follows this file
@@ -269,7 +271,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `color-text` | MUST | Running text is `foreground`. Secondary text, labels, metadata and placeholders are `muted-foreground`. Any other text colour comes from a `components.*` entry. NEVER introduce a lighter neutral for text. |
 | `color-surfaces` | MUST | The app canvas is `background`. Content sits on `card` surfaces with a `border`. Customer messages sit on `muted` (`components.message-customer`). |
 | `color-field-border` | MUST | The boundary of a control a person types in or switches (input, select, textarea, outline button, switch when off) is `input`. Card borders and dividers are `border`. NEVER use `border` as the only boundary of a control. WCAG 1.4.11. |
-| `color-pairs` | MUST | Text and icons are set only in a pair listed in the contrast table below. A pair that is not in the table is not allowed until it is added by a proposal with its computed ratio. |
+| `color-pairs` | MUST | Text and icons are set only in a pair listed in the contrast table below. A pair that is not in the table is not allowed until it is added by a proposal with its computed ratio. The one pair the table cannot hold is text on a tenant's brand colour, which is not a token: `widget-brand-contrast` sets it. |
 | `color-no-opacity-shades` | NEVER | Make a new shade by putting opacity on a colour token (`bg-primary/10`, `text-foreground/60`, `outline-ring/50`). The contrast table no longer applies to the result. |
 
 ### Roles table (part of `color-roles`)
@@ -285,6 +287,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `muted-foreground` | Secondary text, labels, metadata, placeholders, resting rail icons | on `background`, `card`, `muted`, `accent`, `note` |
 | `primary` | Primary action fill; links; the state bar; the switch when on; one chart series | carries `primary-foreground` |
 | `primary-foreground` | Text and icons on `primary` and on `destructive`; the light choice of text on a tenant's brand colour (`widget-brand-contrast`) | on those three only |
+| `brand-foreground-dark` | The dark choice of text, icons and focus ring on a tenant's brand colour (`widget-brand-contrast`) | on a tenant's brand colour only |
 | `secondary` | Secondary button fill; neutral badge; skeleton blocks | carries `secondary-foreground` |
 | `accent` | Fill of the selected row, the current rail item, positive badge, success alert bar, empty-state icon circle | carries `accent-foreground`, `foreground` |
 | `accent-foreground` | Text and icons on `accent` | on `accent` only |
@@ -321,6 +324,10 @@ proposal that changes a hex carries this table recomputed.
 Fills that do **not** reach 3:1 and so can never be the thing that shows a state
 (`a11y-state-indicator`): `accent` on `card` 1.05, `selected-border` on `card` 1.28, `card` on
 `background` 1.10, `border` on `card` 1.23, `secondary` on `card` 1.10.
+
+A tenant's brand colour is not a token, so it has no row. Whatever the colour, the better of
+`primary-foreground` and `brand-foreground-dark` on it is never under 4.58:1
+(`widget-brand-contrast`).
 
 ## Typography
 
@@ -540,7 +547,7 @@ its own rules where it differs; every other rule of this file applies to it as w
 | `widget-budget` | MUST | Everything the widget needs to show the launcher and open the panel stays under 60 KB gzipped (PRD PERF-05). Anything added for looks alone (an illustration, an icon set, an animation) is checked against that budget with frontend-dev, through the orchestrator, before a spec asks for it. |
 | `widget-font` | MUST | The widget's text uses `typography.family-widget`. It NEVER downloads a font file, which keeps it inside `widget-budget` (decision 15). |
 | `widget-brand` | MUST | The tenant's brand colour appears in four places in the widget and nowhere else: the launcher, the header, the visitor's own messages and the main button, which is the one primary button of a widget screen (`components.widget-launcher`, `components.widget-header`, `components.widget-message-visitor`, `components.widget-button-main`; PRD CHT-01, decision 16). When the tenant has set none, it is `primary`. Agents' messages and everything else in the widget stay neutral and use this file's tokens. NEVER derive a tint, a shade or a hover colour from the brand colour. |
-| `widget-brand-contrast` | MUST | Text and icons on the brand colour take one of two values, whichever has the higher WCAG 2.2 contrast ratio with the brand colour; PRD CHT-01 names the two "white or black". The light value is `primary-foreground`; the dark value has no token yet (`gap-brand-text-dark`). The focus ring of a control that sits on the brand colour takes the same value as the text. The widget settings page warns, in the PRD's words, when the brand colour has less than 3:1 against what PRD CHT-01 calls "a white page". The warning NEVER stops the admin saving the colour. |
+| `widget-brand-contrast` | MUST | Text and icons on the brand colour take one of two values, whichever has the higher WCAG 2.2 contrast ratio with the brand colour; PRD CHT-01 names the two "white or black". The light value is `primary-foreground` and the dark value is `brand-foreground-dark` (decision 21). NEVER use `foreground` as the dark value: on some brand colours the better of the two would then fall under `a11y-contrast-text`. The focus ring of a control that sits on the brand colour takes the same value as the text. The widget settings page warns, in the PRD's words, when the brand colour has less than 3:1 against what PRD CHT-01 calls "a white page". The warning NEVER stops the admin saving the colour. |
 | `widget-shape` | MUST | The panel (`components.widget-panel`) uses `rounded.widget`, message bubbles (`components.widget-bubble`) use `rounded.widget-bubble` and the launcher uses `rounded.full`. NEVER use these two widget radii in the agent app, admin or customer-side pages. |
 | `widget-isolation` | MUST | The widget runs in an iframe. No style of the host page reaches it, none of its styles reaches the host page, and it NEVER moves or resizes anything on the host page (PRD PERF-05). |
 | `widget-focus` | MUST | Opening the launcher moves focus into the panel. Esc closes the panel and returns focus to the launcher (PRD CHT-01). |
@@ -686,7 +693,6 @@ meantime.
 | `gap-density` | A compact or comfortable setting | There is one density |
 | `gap-widget-size` | The widget panel's width and height, its place on the host page and its layout below `breakpoints.md` | The CHT-01 screen spec |
 | `gap-widget-agent-message` | Which neutral token an agent's message sits on in the widget. `widget-brand` settles that it is neutral, not which surface | The CHT-01 screen spec |
-| `gap-brand-text-dark` | The token for the dark value of `widget-brand-contrast`. No token of this file holds it, and `foreground` is NEVER used in its place: with `foreground` the better of the two choices falls to 4.23:1 on some brand colours, under `a11y-contrast-text`; with the value the PRD names it is never under 4.58:1 | Stop and ask |
 | `gap-customer-header-brand` | How text and icons are chosen on a tenant's brand colour outside the widget (the header of `layout-customer-side`), and what that header does with a colour the widget settings page has warned about. Decision 16 covers the widget only | Stop and ask |
 | `gap-font-loading` | What text looks like before the type family has loaded, and any character set beyond the one English needs | The framework's default; English only (`voice-i18n`) |
 | `gap-rating-faces` | The artwork of the three rating faces (emoji or drawn icons); it counts against `widget-budget` | Stop and ask |
@@ -696,8 +702,8 @@ meantime.
 ## Retired IDs
 
 No rule that was in force has been retired: version 0.1 had no rule IDs. The IDs below were used in
-the proposal of 10 Dec 2026 (`proposals/2026-12-10-design-md-v1.md`) and were settled before
-version 1.0 took force. They are listed so that a citation in a review of that proposal can be
+the proposal of 10 Dec 2026 (`proposals/2026-12-10-design-md-v1.md`) or in the review of version
+1.0, and were settled before version 1.0 took force. They are listed so that a citation in a review of that proposal can be
 followed, and they are never reused (`doc-ids-stable`).
 
 | Retired ID | What it was | Settled by |
@@ -709,3 +715,4 @@ followed, and they are never reused (`doc-ids-stable`).
 | `gap-widget-font` | Whether the widget may load the product's type family | Decision 15; `widget-font` |
 | `gap-widget-actions` | The colour of the widget's main button and of the visitor's own messages | Decision 16; `widget-brand` |
 | `gap-brand-low-contrast` | Whether a brand colour that fails the contrast check can be saved | Decision 16; `widget-brand-contrast`. What remains is `gap-customer-header-brand` |
+| `gap-brand-text-dark` | The dark choice of text on a tenant's brand colour had no token | Decision 21; `widget-brand-contrast` and the token `brand-foreground-dark` |
