@@ -9,11 +9,25 @@ block() { echo "BLOCKED by guard-bash: $1. See CLAUDE.md rules." >&2; exit 2; }
 has() { printf '%s' "$cmd" | grep -Eq -- "$1"; }
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 
-# 1. No pushes to main, no force pushes
-if has 'git[[:space:]]+push'; then
-  has '(^|[[:space:]:/])(main|master)([[:space:]]|$)' && block "push to main is not allowed; push your story branch"
-  has '(--force|--force-with-lease|[[:space:]]-f([[:space:]]|$)|[[:space:]]\+[A-Za-z])' && block "force push is not allowed"
-  [ "$branch" = "main" ] && block "you are on main; switch to story/<ID>-<slug>"
+# 1. No pushes to main, no force pushes. Only a real "git push" invocation counts: push-check.py
+# parses the command (quotes, heredocs, comments, $( ), bash -c) and reports MAIN when a refspec
+# targets main or master (origin main, HEAD:main, +main, :main, refs/heads/main), FORCE for --force,
+# --force-with-lease, -f or a +refspec, and PUSH for any real push. Text that merely mentions
+# "git push origin main" (a comment, a commit message, a heredoc) is not a push. If the parser is
+# missing or cannot read the command, fall back to the old coarse text match, which blocks more.
+if has 'git[[:space:]]([^|;&]*[[:space:]])?push([[:space:]]|$)|git[[:space:]]+push'; then
+  push_check="$(dirname "${BASH_SOURCE[0]}")/push-check.py"
+  push=$(printf '%s' "$cmd" | python3 -I "$push_check" 2>/dev/null || echo PARSE_ERROR)
+  case " $push " in *" PARSE_ERROR "*) push_coarse=yes ;; *) push_coarse=no ;; esac
+  if [ "$push_coarse" = yes ]; then
+    has '(^|[[:space:]:/])(main|master)([[:space:]]|$)' && block "push to main is not allowed; push your story branch"
+    has '(--force|--force-with-lease|[[:space:]]-f([[:space:]]|$)|[[:space:]]\+[A-Za-z])' && block "force push is not allowed"
+    [ "$branch" = "main" ] && block "you are on main; switch to story/<ID>-<slug>"
+  else
+    case " $push " in *" MAIN "*) block "push to main is not allowed; push your story branch" ;; esac
+    case " $push " in *" FORCE "*) block "force push is not allowed" ;; esac
+    case " $push " in *" PUSH "*) [ "$branch" = "main" ] && block "you are on main; switch to story/<ID>-<slug>" ;; esac
+  fi
 fi
 
 # 2. No commits on main, no skipping git hooks
