@@ -2,9 +2,10 @@
 version: "1.0"
 name: Helpdesk
 updated: 2026-12-11
-status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19 and 21)"
+status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19, 21 and 22)"
 # Direction A, calm and refined (decision 14): every look value below is the value of
-# version 0.1 (8 Dec 2026), confirmed; decision 21 added brand-foreground-dark.
+# version 0.1 (8 Dec 2026), confirmed, except these. Decision 21 added brand-foreground-dark.
+# Decision 22 added the dot of a badge: accent-dot, warning-dot, secondary-dot and sizes.badge-dot.
 # Decisions: docs/planning/chat-redesign-decisions.md.
 colors:                                   # hex is the master (token-hex-master)
   background: "#F1F5F9"
@@ -33,6 +34,9 @@ colors:                                   # hex is the master (token-hex-master)
   note: "#FFFBEB"
   note-border: "#FDE68A"
   brand-foreground-dark: "#000000"          # the dark choice of text on a tenant's brand colour (widget-brand-contrast)
+  accent-dot: "#059669"                     # the dot of the positive badge (comp-badge)
+  warning-dot: "#D76F04"                    # the dot of the warning badge (comp-badge)
+  secondary-dot: "#64748B"                  # the dot of the neutral badge (comp-badge)
 typography:
   family: "Inter, ui-sans-serif, system-ui, sans-serif"   # Inter is served by the app itself (type-font-source)
   family-widget: "ui-sans-serif, system-ui, sans-serif"   # the system font: the widget loads no font file (widget-font)
@@ -78,6 +82,7 @@ sizes:
   inbox-list-item: 76px
   switch-width: 44px
   switch-height: 26px
+  badge-dot: 8px
   # Layout. The first four are bound by layout-width-budget.
   rail: 72px
   inbox-list: 380px
@@ -123,11 +128,11 @@ components:               # the one home of every colour and size composition (d
   field-error: { fg: "{colors.destructive}", border: "1px {colors.destructive}", type: "{typography.scale.label}" }
   card: { bg: "{colors.card}", border: "1px {colors.border}", radius: "{rounded.base}", padding: "{spacing.card-padding}" }
   tabs: { track: "{colors.background}", active: "{colors.card}", height: "{sizes.tab-height}", radius: "{rounded.md}", active-outline: "1px {colors.input}" }
-  badge: { radius: "{rounded.full}", type: "{typography.scale.caption}" }
-  badge-positive: { bg: "{colors.accent}", fg: "{colors.accent-foreground}" }
-  badge-neutral: { bg: "{colors.secondary}", fg: "{colors.secondary-foreground}" }
-  badge-warning: { bg: "{colors.warning}", fg: "{colors.warning-foreground}" }
-  badge-danger: { bg: "{colors.danger-soft}", fg: "{colors.danger-soft-foreground}" }
+  badge: { radius: "{rounded.full}", type: "{typography.scale.caption}", dot-size: "{sizes.badge-dot}", dot-radius: "{rounded.full}", dot-gap: "4px, a step of {spacing.scale}" }
+  badge-positive: { bg: "{colors.accent}", fg: "{colors.accent-foreground}", dot: "{colors.accent-dot}" }
+  badge-neutral: { bg: "{colors.secondary}", fg: "{colors.secondary-foreground}", dot: "{colors.secondary-dot}" }
+  badge-warning: { bg: "{colors.warning}", fg: "{colors.warning-foreground}", dot: "{colors.warning-dot}" }
+  badge-danger: { bg: "{colors.danger-soft}", fg: "{colors.danger-soft-foreground}", dot: "{colors.destructive}" }
   alert-success: { bg: "{colors.accent}", fg: "{colors.accent-foreground}", radius: "{rounded.base}" }
   alert-error: { bg: "{colors.danger-soft}", fg: "{colors.danger-soft-foreground}", radius: "{rounded.base}" }
   alert-warning: { bg: "{colors.warning}", fg: "{colors.warning-foreground}", radius: "{rounded.base}" }

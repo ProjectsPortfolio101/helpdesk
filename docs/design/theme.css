@@ -50,6 +50,9 @@
   --note-border: oklch(0.924 0.115 95.7);           /* #FDE68A */
   --selected-border: oklch(0.905 0.089 164.2);      /* #A7F3D0 */
   --brand-foreground-dark: oklch(0 0 0);            /* #000000 dark text on a tenant's brand colour */
+  --accent-dot: oklch(0.596 0.127 163.2);           /* #059669 dot of the positive badge */
+  --warning-dot: oklch(0.650 0.160 54.8);           /* #D76F04 dot of the warning badge */
+  --secondary-dot: oklch(0.554 0.041 257.4);        /* #64748B dot of the neutral badge */
 }
 
 @theme inline {
@@ -96,6 +99,9 @@
   --color-note-border: var(--note-border);
   --color-selected-border: var(--selected-border);
   --color-brand-foreground-dark: var(--brand-foreground-dark);
+  --color-accent-dot: var(--accent-dot);
+  --color-warning-dot: var(--warning-dot);
+  --color-secondary-dot: var(--secondary-dot);
 
   /*
    * typography.scale. Each entry is one utility, text-<name>, that sets size, line height and
@@ -150,6 +156,7 @@
   --spacing-inbox-list-item: 4.75rem;               /* 76 px */
   --spacing-switch-width: 2.75rem;                  /* 44 px */
   --spacing-switch-height: 1.625rem;                /* 26 px */
+  --spacing-badge-dot: 0.5rem;                      /* 8 px */
 
   --spacing-rail: 4.5rem;                           /* 72 px */
   --spacing-inbox-list: 23.75rem;                   /* 380 px */
