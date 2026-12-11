@@ -53,7 +53,7 @@ rounded:
   md: 6.4px
   full: 9999px
   widget: 16px
-  widget-bubble: 12px
+  widget-bubble: 12px     # message bubbles, the main button and fields of the widget (widget-shape)
 shadows:
   floating: "shadow-md" # Tailwind's shadow-md; the only shadow in the product
 spacing:
@@ -154,7 +154,9 @@ components:               # the one home of every colour and size composition (d
   widget-launcher: { bg: "tenant brand colour", fg: "brand text (widget-brand-contrast)", radius: "{rounded.full}", size: "at least {sizes.target-touch}" }
   widget-header: { bg: "tenant brand colour", fg: "brand text (widget-brand-contrast)" }
   widget-message-visitor: { bg: "tenant brand colour", fg: "brand text (widget-brand-contrast)" }
-  widget-button-main: { bg: "tenant brand colour", fg: "brand text (widget-brand-contrast)" }
+  widget-message-agent: { bg: "{colors.card}", fg: "{colors.foreground}", border: "1px {colors.border}" }
+  widget-button-main: { bg: "tenant brand colour", fg: "brand text (widget-brand-contrast)", height: "{sizes.control-lg}", radius: "{rounded.widget-bubble}" }
+  widget-field: { bg: "{colors.card}", fg: "{colors.foreground}", border: "1px {colors.input}", height: "{sizes.control-lg}", radius: "{rounded.widget-bubble}" }
 ---
 
 
@@ -282,7 +284,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 
 | Token | Role | Sits on, or carries |
 | --- | --- | --- |
-| `background` | App canvas; the track of segmented tabs | carries `foreground`, `muted-foreground` |
+| `background` | App canvas; the track of segmented tabs; the thread of the widget | carries `foreground`, `muted-foreground` |
 | `card` | Content surface; the rail and the bottom bar; inputs; the selected tab; the thumb of a switch | carries `card-foreground`, `muted-foreground`, `primary` |
 | `card-foreground`, `popover-foreground` | Text on `card` and on `popover`; each refers to `foreground` | on its own surface |
 | `popover` | Menus, popovers, dialogs, side sheets | carries `popover-foreground`, `muted-foreground` |
@@ -553,7 +555,8 @@ its own rules where it differs; every other rule of this file applies to it as w
 | `widget-font` | MUST | The widget's text uses `typography.family-widget`. It NEVER downloads a font file, which keeps it inside `widget-budget` (decision 15). |
 | `widget-brand` | MUST | The tenant's brand colour appears in four places in the widget and nowhere else: the launcher, the header, the visitor's own messages and the main button, which is the one primary button of a widget screen (`components.widget-launcher`, `components.widget-header`, `components.widget-message-visitor`, `components.widget-button-main`; PRD CHT-01, decision 16). When the tenant has set none, it is `primary`. Agents' messages and everything else in the widget stay neutral and use this file's tokens. NEVER derive a tint, a shade or a hover colour from the brand colour. |
 | `widget-brand-contrast` | MUST | Text and icons on the brand colour take one of two values, whichever has the higher WCAG 2.2 contrast ratio with the brand colour; PRD CHT-01 names the two "white or black". The light value is `primary-foreground` and the dark value is `brand-foreground-dark` (decision 21). NEVER use `foreground` as the dark value: on some brand colours the better of the two would then fall under `a11y-contrast-text`. The focus ring of a control that sits on the brand colour takes the same value as the text. The widget settings page warns, in the PRD's words, when the brand colour has less than 3:1 against what PRD CHT-01 calls "a white page". The warning NEVER stops the admin saving the colour. |
-| `widget-shape` | MUST | The panel (`components.widget-panel`) uses `rounded.widget`, message bubbles (`components.widget-bubble`) use `rounded.widget-bubble` and the launcher uses `rounded.full`. NEVER use these two widget radii in the agent app, admin or customer-side pages. |
+| `widget-surfaces` | MUST | The widget's panel is `card` (`components.widget-panel`). Its thread sits on `background`, and an agent's message sits on that as `components.widget-message-agent` (decision 14, board A). A field in the widget is `components.widget-field`, in place of `components.input`. The visitor's own messages and the main button follow `widget-brand`. |
+| `widget-shape` | MUST | The panel (`components.widget-panel`) uses `rounded.widget`. Message bubbles (`components.widget-bubble`), the main button (`components.widget-button-main`) and fields (`components.widget-field`) use `rounded.widget-bubble`. The launcher uses `rounded.full`. NEVER use these two widget radii in the agent app, admin or customer-side pages. |
 | `widget-isolation` | MUST | The widget runs in an iframe. No style of the host page reaches it, none of its styles reaches the host page, and it NEVER moves or resizes anything on the host page (PRD PERF-05). |
 | `widget-focus` | MUST | Opening the launcher moves focus into the panel. Esc closes the panel and returns focus to the launcher (PRD CHT-01). |
 | `widget-rating` | MUST | The rating shows its three choices in the glossary's order, each a face with its word visible beside or under it; the word is the accessible name, and the choice made is announced (PRD CHT-12). The artwork of the faces is `gap-rating-faces`. |
@@ -697,7 +700,7 @@ meantime.
 | `gap-charts-multi` | Charts with more than one series: there is no second series colour | Stop and ask |
 | `gap-density` | A compact or comfortable setting | There is one density |
 | `gap-widget-size` | The widget panel's width and height, its place on the host page and its layout below `breakpoints.md` | The CHT-01 screen spec |
-| `gap-widget-agent-message` | Which neutral token an agent's message sits on in the widget. `widget-brand` settles that it is neutral, not which surface | The CHT-01 screen spec |
+| `gap-badge-neutral-text` | Board A of the mood board draws the words of the neutral badge in a softer neutral than `secondary-foreground`. No token holds that value, and none was added for it | `components.badge-neutral` as written |
 | `gap-customer-header-brand` | How text and icons are chosen on a tenant's brand colour outside the widget (the header of `layout-customer-side`), and what that header does with a colour the widget settings page has warned about. Decision 16 covers the widget only | Stop and ask |
 | `gap-font-loading` | What text looks like before the type family has loaded, and any character set beyond the one English needs | The framework's default; English only (`voice-i18n`) |
 | `gap-rating-faces` | The artwork of the three rating faces (emoji or drawn icons); it counts against `widget-budget` | Stop and ask |
@@ -721,3 +724,4 @@ followed, and they are never reused (`doc-ids-stable`).
 | `gap-widget-actions` | The colour of the widget's main button and of the visitor's own messages | Decision 16; `widget-brand` |
 | `gap-brand-low-contrast` | Whether a brand colour that fails the contrast check can be saved | Decision 16; `widget-brand-contrast`. What remains is `gap-customer-header-brand` |
 | `gap-brand-text-dark` | The dark choice of text on a tenant's brand colour had no token | Decision 21; `widget-brand-contrast` and the token `brand-foreground-dark` |
+| `gap-widget-agent-message` | Which neutral surface an agent's message sits on in the widget | Decision 14, board A; `widget-surfaces` |
