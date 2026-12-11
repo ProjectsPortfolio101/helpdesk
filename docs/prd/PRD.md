@@ -6359,7 +6359,8 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 ### Conventions
 
 - Primary keys are UUIDv7 (time-ordered). Tickets also have `number`, increasing per tenant (gaps allowed), used in the UI and email subjects.
-- Every tenant-owned table has `tenant_id uuid not null`, an index leading with `tenant_id`, and an RLS policy `tenant_id = current_setting('app.tenant_id')::uuid`. Agent scope (IAM-06) is a second policy on `ticket` and its children.
+- Every tenant-owned table has `tenant_id uuid not null`, an index leading with `tenant_id`, and an RLS policy `tenant_id = current_setting('app.tenant_id')::uuid`. Agent scope (IAM-06) is a second rule on `ticket` and its children, and on `conversation` through one scope function (ADR 0015).
+- A conversation is never a ticket: chat tables hold no `ticket_id` except the link table.
 - Timestamps are `timestamptz` in UTC; display converts to tenant or user timezone.
 - Soft delete only where stated (`archived_at`); erasure and retention hard-delete or redact.
 - Transactional outbox: domain events are inserted into `outbox_event` in the same transaction as the change; a worker publishes them.
@@ -6368,7 +6369,7 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 
 | Table | Key columns | Relationships and rules |
 | --- | --- | --- |
-| tenant | id, subdomain, name, timezone, default\_locale, locales\[\], access\_mode, region, ai\_enabled, ai\_token\_budget, retention\_months, widget\_secret\_hash | Root of everything. `region` fixed to `eu` in MVP. |
+| tenant | id, subdomain, name, timezone, default\_locale, locales\[\], access\_mode, region, ai\_enabled, ai\_token\_budget, retention\_months, widget\_secret\_hash, chat\_prechat\_enabled, chat\_prechat\_name, chat\_prechat\_email, chat\_silence\_limit\_minutes (1 to 60, default 5), chat\_rating\_enabled, chat\_transcript\_email\_enabled, conversation\_retention\_months (1 to 120, default 12), chat\_default\_group\_id | Root of everything. `region` fixed to `eu` in MVP. |
 | user | id, tenant\_id, role (end\_user, agent, admin, owner), email (citext), name, locale, timezone, password\_hash (argon2id), totp\_secret\_enc, ticket\_scope, chat\_capacity, presence, organization\_id, tags\[\], is\_verified, erased\_at | Unique (tenant\_id, email). Agent fields null for end users. |
 | identity\_link | id, tenant\_id, user\_id, provider (google, apple), provider\_subject, provider\_email, linked\_at | Unique (tenant\_id, provider, provider\_subject). |
 | session | id, user\_id, created\_at, last\_seen\_at, ip\_hash, user\_agent, revoked\_at | Session token stored hashed. |
@@ -6376,13 +6377,21 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 | organization / organization\_domain | id, tenant\_id, name, tier, tags\[\], notes / organization\_id, domain | Domain unique per tenant. |
 | ticket | id, tenant\_id, number, subject, status, status\_category, priority, type, due\_at, requester\_id, submitter\_id, assignee\_id, group\_id, organization\_id, channel, via, tags\[\], locale, created\_at, updated\_at, solved\_at, closed\_at, follow\_up\_of\_id, is\_demo | Indexes on (tenant\_id, status, group\_id), (tenant\_id, assignee\_id, status), GIN on tags. |
 | ticket\_event | id, tenant\_id, ticket\_id, actor\_id, source, changes jsonb (field, from, to), comment\_id, created\_at | Append-only: no UPDATE or DELETE grants except the erasure role. |
-| comment | id, tenant\_id, ticket\_id, author\_id, public, body\_md, body\_html, channel, ai\_assisted, chat\_seq, client\_msg\_id, created\_at | Chat messages are comments with `chat_seq`; unique (ticket\_id, client\_msg\_id). Being revised with the chat redesign (section 8). |
-| attachment | id, tenant\_id, comment\_id or article\_id, filename, content\_type, size, storage\_key, scan\_status (pending, clean, infected) | Downloadable only when clean. |
+| comment | id, tenant\_id, ticket\_id, author\_id, public, kind, body\_md, body\_html, channel, ai\_assisted, created\_at | `kind` is `comment` or `transcript`; a transcript note is internal, read-only and holds a copy of a conversation's public messages (CHT-11). |
+| attachment | id, tenant\_id, comment\_id or article\_id or conversation\_id, conversation\_message\_id, uploaded\_by\_visitor, filename, content\_type, size, storage\_key, scan\_status (pending, clean, infected) | Stored once. Downloadable only when clean. Deleted when no owner and no `attachment_share` is left. |
 | ticket\_field / ticket\_field\_value | id, tenant\_id, key, type, title, options jsonb, flags, position, archived\_at / ticket\_id, field\_id, value\_text, value\_num, value\_date, value\_bool, value\_options\[\] | One typed column used per field type. |
 | ticket\_cc | ticket\_id, user\_id |  |
 | ticket\_metrics | ticket\_id, reopens, agent\_replies, assignee\_stations, group\_stations, first\_reply\_at, first\_resolved\_at, full\_resolution\_minutes | Maintained in the event transaction. |
 | ticket\_sla\_timer | id, ticket\_id, metric, target\_minutes, business\_hours, started\_at, paused\_intervals jsonb, due\_at, fulfilled\_at, breached\_at | One row per metric instance. |
-| chat\_session | id, tenant\_id, ticket\_id, visitor\_token\_hash, state (queued, active, ended, visitor\_left), queued\_at, assigned\_at, ended\_at, last\_seq | Being revised (chat redesign, 10 Dec 2026): a conversation is not a ticket and links to zero or more tickets (section 8, CHT-11); see the ADR 0010, 0012 and 0013 revision. |
+| conversation | id, tenant\_id, number, visitor\_id, customer\_id, link\_method, visitor\_name, visitor\_email, current\_page\_url, tags\[\], group\_id, agent\_id, previous\_agent\_id, started\_at, waiting\_since, first\_accepted\_at, ended\_at, end\_reason (agent\_ended, visitor\_ended, silence, visitor\_left, missed), last\_seq, last\_staff\_seq, oldest\_unanswered\_at, rating\_choice, rating\_comment, transcript\_requested\_at, transcript\_email\_typed, transcript\_suppressed\_at, visitor token columns | One live chat. No status column: waiting is "no agent and not ended". Links to a customer only on a verified identity or an agent's confirmation. Never a ticket. |
+| conversation\_message | id, tenant\_id, conversation\_id, staff\_seq, seq, public, sender (visitor, agent, system), author\_id, client\_msg\_id, body, redacted\_at, created\_at | Public messages and internal notes. `seq` numbers public messages only; `staff_seq` numbers everything staff see. Unique (conversation\_id, client\_msg\_id). Plain text, 10,000 characters. |
+| conversation\_event | id, tenant\_id, conversation\_id, staff\_seq, type, source, actor\_id, payload jsonb, created\_at | Append-only. IDs and enum values only. |
+| conversation\_offer | id, tenant\_id, conversation\_id, agent\_id, offered\_at, expires\_at, outcome, resolved\_at | At most one open offer per conversation. |
+| conversation\_ticket | tenant\_id, conversation\_id, conversation\_number, ticket\_id, origin (agent, offline\_message, email\_reply), transcript\_comment\_id, created\_by\_id | A conversation has zero or more tickets; a ticket comes from at most one conversation. |
+| transcript\_note | tenant\_id, comment\_id, ticket\_id, conversation\_id, customer\_id, through\_seq, entries jsonb | The content of a transcript note; outlives the conversation and follows ticket retention. |
+| conversation\_read | tenant\_id, conversation\_id, user\_id, last\_read\_staff\_seq | Each agent's read position. |
+| conversation\_counter | tenant\_id, last\_number | As `ticket_counter`. |
+| attachment\_share | tenant\_id, attachment\_id, comment\_id | A chat's file shown on a ticket's transcript note without a second copy. |
 | view / macro / trigger / automation | id, tenant\_id, title, active, position, visibility (all, groups\[\], user\_id), conditions jsonb, actions jsonb (+ columns, sort for views) | Condition and action JSON validated by shared Zod schemas. |
 | automation\_fire | automation\_id, ticket\_id, matched\_state\_hash, fired\_at | Primary key (automation\_id, ticket\_id, matched\_state\_hash). |
 | sla\_policy / schedule / holiday | id, tenant\_id, targets jsonb / weekly\_intervals jsonb, timezone / schedule\_id, date, name | One active policy and schedule in MVP. |
@@ -6403,12 +6412,12 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 ### Conventions
 
 - Base path `https://<subdomain>.<domain>/api/v1`. Tenant is resolved from the host; a token for another tenant gets 404.
-- Auth: session cookie for first-party apps (with CSRF double-submit token on unsafe methods); widget uses a short-lived visitor JWT (15 minutes, refreshed with the visitor token); V1 adds API keys and OAuth.
+- Auth: session cookie for first-party apps (with CSRF double-submit token on unsafe methods); the widget uses a short-lived visitor JWT (15 minutes, renewed with the visitor token) on `/widget/**` only; V1 adds API keys and OAuth.
 - JSON only, `snake_case` fields, ISO 8601 UTC timestamps, UUID ids plus `number` on tickets.
 - Cursor pagination: `?page[size]=50&page[after]=<cursor>`; responses include `meta.has_more` and `links.next`. Max page size 100. No offset pagination.
 - Side-loading: `?include=users,groups,organizations` returns referenced records once in top-level arrays.
 - Filtering on list endpoints via the search operator syntax (`?query=status:open group:Support`).
-- Idempotency: unsafe requests accept `Idempotency-Key` (stored 24 h); chat messages require a `client_msg_id`.
+- Idempotency: unsafe requests accept `Idempotency-Key` (stored 24 h); chat messages require a `client_msg_id` (a UUID), unique per conversation for ever.
 - Optimistic concurrency on tickets: `If-Match: <updated_at etag>`; stale writes get 412 with the current ticket.
 - Errors: RFC 9457 problem JSON `{ type, title, status, detail, errors: [{ field, code, message }] }`.
 - Rate limits per tenant and per user: 700 requests/minute per tenant, 200 per user; headers `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`; 429 with `Retry-After`.
@@ -6418,7 +6427,7 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 
 | Resource | Endpoints | Notes |
 | --- | --- | --- |
-| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). A ticket made from a conversation names it (CHT-11). |
+| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). A ticket made from a conversation carries `conversation` (id and number) (CHT-11). |
 | Deleted tickets | `GET /deleted_tickets`, `POST /deleted_tickets/{id}/restore`, `DELETE /deleted_tickets/{id}` | DELETE removes for good (`ticket.delete_permanently`). |
 | Ticket events | `GET /tickets/{id}/events` | Read-only audit trail. |
 | Comments | `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments` | `public` flag. Staff only: customers read and reply through `/requests`. |
@@ -6435,8 +6444,9 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 | Macros | `GET/POST /macros`, `PATCH/DELETE /macros/{id}`, `GET /tickets/{id}/macros/{macro_id}/apply` | Apply returns the preview, never saves. |
 | Triggers, automations | `GET/POST /triggers`, `PATCH/DELETE /triggers/{id}`, `PUT /triggers/reorder`; same for `/automations`, plus `POST /automations/preview` |  |
 | SLA policy, schedule | `GET/PUT /sla_policy`, `GET/PUT /schedule`, `GET /tickets/{id}/sla` |  |
-| Conversations | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | Read-only in the MVP: list and read with the transcript; staff only. Writing from outside (sending, ending, converting) is a possible later story (Mohsin, 10 Dec 2026). Paths are proposed; final names come with the ADR 0010 and 0012 revision. |
-| Chat | `POST /chat/sessions` (widget), `GET /chat/sessions/{id}/messages?after_seq=`, `POST /chat/sessions/{id}/messages`, `POST /chat/sessions/{id}/transfer`, `POST /chat/sessions/{id}/end`, `PUT /agents/me/presence` | Realtime via Socket.IO (section 16); REST is the fallback and the source of truth. Being revised with the chat redesign (section 8). |
+| Conversations | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | Read-only for every caller outside the agent app; staff only; scoped like tickets. Filters: `state` (open, ended), `visitor_id`, `customer_id`, `related_to` (a conversation's earlier chats: the same browser, and the same customer once linked). |
+| Conversation actions (agent app only) | `GET /inbox/chats`, `GET /conversation_offers`, `POST /conversation_offers/{id}/accept`, `/decline`, `GET /conversations/{id}/events`, `GET /conversations/{id}/customer_panel`, `PUT /conversations/{id}/read`, `POST /conversations/{id}/notes`, `PATCH /conversations/{id}`, `PUT /conversations/{id}/customer`, `POST /conversations/{id}/tickets`, `POST /conversations/{id}/end`, `POST /conversations/{id}/transfer`, `DELETE /conversations/{id}`, `PUT /agents/me/presence` | Session cookie only. Agents send chat messages over the socket. Never opened to API keys without a decision. |
+| Chat widget (visitor) | `POST /widget/sessions`, `POST /widget/conversations`, `GET /widget/conversations/{id}`, `GET/POST /widget/conversations/{id}/messages`, `POST /widget/conversations/{id}/leave`, `/rating`, `/transcript`, `/uploads`, `GET /widget/conversations/{id}/attachments/{attachment_id}/download` | Visitor JWT; the conversation in the path must be the JWT's. REST is the fallback and the source of truth; real time is Socket.IO (section 16). |
 | Help centre | `/help_center/categories`, `/sections`, `/articles`, `/articles/{id}/translations/{locale}`, `/articles/{id}/revisions`, `POST /articles/{id}/revisions/{rev}/restore`, `GET /help_center/search?query=&locale=`, `POST /articles/{id}/feedback` | Public GETs need no auth for public sections. |
 | AI | `POST /tickets/{id}/ai/draft` (SSE stream), `POST /tickets/{id}/ai/summary`, `GET /tickets/{id}/ai/suggestions` |  |
 | Webhooks | `GET/POST /webhooks`, `PATCH/DELETE /webhooks/{id}`, `GET /webhooks/{id}/deliveries`, `POST /webhooks/{id}/deliveries/{d}/redeliver`, `POST /webhooks/{id}/test` |  |
@@ -6449,13 +6459,13 @@ Published to the outbox, delivered to webhooks, Slack, notifications and the rea
 
 `ticket.created`, `ticket.updated` (with `changes`), `ticket.comment_added` (public flag), `ticket.status_changed`, `ticket.assigned`, `ticket.solved`, `ticket.reopened`, `sla.warning`, `sla.breached`, `conversation.started`, `conversation.agent_joined`, `conversation.message_created`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated`, `user.created`, `user.updated`, `user.erased`, `organization.created`, `organization.updated`, `kb.article_published`, `webhook.disabled`.
 
-Webhooks receive all except `conversation.agent_joined` and `conversation.message_created`: the four conversation events sent are `conversation.started`, `conversation.ended`, `conversation.ticket_created` and `conversation.rated`, without message text, rating comments or visitor names and emails (INT-01). Deliveries follow the Standard Webhooks format. Message events are too chatty (V1 option).
+Internal events, never sent to webhooks: `conversation.agent_joined`, `conversation.message_created`, `conversation.requeued`, `conversation.offered`, `conversation.offer_closed`, `conversation.changed`, `conversation.transcript_requested`, `user.presence_changed`, `access.revoked`.
+
+Webhooks receive all except `conversation.agent_joined` and `conversation.message_created`: the four conversation events sent are `conversation.started`, `conversation.ended`, `conversation.ticket_created` and `conversation.rated`, without message text, rating comments or visitor names and emails (INT-01). Deliveries follow the Standard Webhooks format and carry `webhook-id`, `webhook-timestamp`, `webhook-signature` and `helpdesk-attempt`. Message events are too chatty (V1 option).
 
 ## 16. Real-time chat architecture
 
-> Being revised (chat redesign, Mohsin, 10 Dec 2026): conversations are separate from tickets (section 8). The architect's revision of ADR 0010, 0012 and 0013 updates this section.
-
-Socket.IO runs inside the Fastify API process, with the Redis adapter so more than one API instance can run later. Postgres is the source of truth: a message is acknowledged only after it is committed, and every client can rebuild its state from REST.
+Socket.IO runs inside the Fastify API process with the Redis Streams adapter. Postgres is the source of truth: a message is acknowledged only after it is committed, and every client can rebuild its state from REST. A chat is a conversation (section 8), never a ticket.
 
 &#91;embedded content: Runtime components · MVP on one machine, horizontally scalable\]
 
@@ -6463,31 +6473,35 @@ Clients hold one socket each; the API commits to Postgres, then fans out through
 
 ### Rooms and authorisation
 
-- `tenant:<id>:agents` (presence, queue counts), `agent:<id>` (personal notifications), `ticket:<id>` (viewers, typing, collision), `chat:<id>` (both sides of one chat), `view:<id>` (list invalidations).
-- On connect, the server authenticates the session cookie (agents) or visitor JWT (widget) and joins only rooms the user may see; joining `ticket:<id>` re-checks IAM-06 scope. Clients cannot name rooms themselves.
+- Staff: `tenant:<id>:agents` (presence), `agent:<id>` (offers, my own chats), inbox rooms per group and one for agents who see everything (an empty "the inbox changed" signal), `conversation:<id>:staff` (one chat as staff see it), `ticket:<id>`, `view:<id>`. Visitor: `conversation:<id>:visitor`.
+- The server authenticates the session cookie or the visitor JWT and joins only rooms the user may see; a colleague may watch a chat in their scope, read-only, up to 20 at once. Clients cannot name rooms.
 
 ### Message flow (CHT-05)
 
-1. Client sends `chat:send { chat_id, client_msg_id, body, attachment_tokens }`.
-2. Server validates, then in one transaction: locks `chat_session` row, increments `last_seq`, inserts the `comment` with `chat_seq` and `client_msg_id` (unique, so a retry returns the existing row), writes `ticket_event` and `outbox_event`.
-3. After commit, server acks the sender `{ client_msg_id, seq, created_at }` and emits `chat:message` to room `chat:<id>` via Redis.
-4. Receivers render by `seq`; on a gap (received seq greater than last seen + 1) they call `GET /chat/sessions/{id}/messages?after_seq=` before rendering.
-5. Receivers emit `chat:seen { seq }`; the server stores the highest seen seq per side and relays it.
-6. Triggers, automations and SLAs apply to tickets only, never to conversations (Mohsin, 10 Dec 2026).
+1. The client sends `chat:send { conversation_id, client_msg_id, body, attachment_ids }`.
+2. In one transaction the server locks the conversation row, checks the sender (the visitor, or the agent who has the chat), raises the two counters, inserts the `conversation_message` (unique `client_msg_id`, so a retry returns the stored row) and an `outbox_event`. No ticket, comment or ticket event is written.
+3. After the commit it acknowledges the sender with the stored message and emits `chat:message` to the conversation's two rooms.
+4. The outbox then sends a small `chat:sync` with the latest numbers; a receiver that is behind reads the difference over REST.
+5. Receivers order by number: `seq` for the visitor (public messages only), `staff_seq` for staff (notes included). Internal notes never travel in a socket event.
+6. Triggers, automations and SLAs apply to tickets only.
 
 ### Routing (CHT-04)
 
-- A routing worker consumes `chat.started` and agent capacity changes. Per tenant and group, a Redis sorted set holds queued chats by `queued_at`; agent load is a Redis hash refreshed from Postgres every minute to correct drift.
-- Assignment uses a Redis Lua script so two workers cannot assign the same chat or exceed an agent's capacity.
+- The queue and the offers are rows in Postgres. A waiting conversation is offered to one available agent of its group at a time (least busy, then longest idle) for 30 seconds; an open offer holds one of the agent's chat slots. Accepting assigns the chat in one transaction. A worker pass every 10 seconds repeats anything a lost job would have done.
+
+### Ending and timers
+
+- A conversation ends as: ended by agent, ended by visitor, ended after silence (the visitor silent for the workspace's limit, 1 to 60 minutes, default 5, after a message of the agent who has the chat; a transfer clears that clock until the new agent writes), visitor left (10 minutes disconnected, once an agent has accepted the chat) or missed (5 minutes waiting, nobody accepted).
+- The agent's screen reminds them after 2 minutes without a reply. Every deadline is a stored time checked by the 10-second pass; after an outage of ours every clock starts again.
 
 ### Presence
 
-- Agent presence is set explicitly and kept alive by socket heartbeats (every 25 s); a socket gone for 60 s marks the agent Away for routing, and Offline after 10 minutes.
+- Agent status is set explicitly; a connection is a lease renewed every 60 seconds. An agent with no connection is not offered chats; after 2 minutes their chats go back to the queue; after 10 minutes they are Offline.
 
 ### Delivery guarantees
 
-- At-least-once delivery to clients, exactly-once storage via `client_msg_id`, ordering by `seq`.
-- If Redis is unavailable, messages are still stored and acked; clients poll REST every 5 s until the socket recovers.
+- At-least-once delivery to clients, exactly-once storage through `client_msg_id`, ordering by number.
+- If Redis is unavailable, messages are still stored and acknowledged; clients read over REST every 5 seconds until the socket recovers.
 
 ### Scale targets for the MVP host
 
