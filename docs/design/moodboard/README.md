@@ -1,9 +1,15 @@
+Mohsin chose direction A on 10 Dec 2026 (with Inter, and board B's wait-time row saved as a later proposal); DESIGN.md is the rulebook, this folder is the record of the choice.
+
 # Mood board: four visual directions
 
-ARCH-04a (issue #214). Author: product-designer, 10 Dec 2026. Status: **ready for Mohsin's review**.
+ARCH-04a (issue #214). Author: product-designer, 10 Dec 2026. Status: **decided**.
 Nothing here changes `DESIGN.md` or `theme.css`. These are throwaway mock-ups, not code to copy.
+For any colour, size, font or component, read [`DESIGN.md`](../DESIGN.md) and `theme.css`. The values
+on boards B, C and D were not chosen; they are not options and not rules.
 
 ## For Mohsin
+
+_Kept as it was put to him before the choice. His answers are under "Four decisions" below._
 
 **What this is.** Four ways the product could look, each on one board with the same seven parts in the
 same places. Every board shows real screens from the approved stories: the shared inbox with an open
@@ -39,7 +45,9 @@ overused: cream with terracotta, and identical rounded cards. So B spends its bo
 and nothing else, C is warm without terracotta, and I say plainly that A is the "rounded cards" look
 the guide warns about. The guide is written for pages people see once; an agent sees this eight hours a day.
 
-### Four decisions for you
+### Four decisions, and Mohsin's answers
+
+All four are answered. Each question and its options are kept as they were asked; the answer follows.
 
 **1. Which direction?**
 Why it matters: every screen after this is built in it, and `DESIGN.md` version one (ARCH-04b) is being written for A now.
@@ -47,6 +55,8 @@ Why it matters: every screen after this is built in it, and `DESIGN.md` version 
 - D (runner-up): no accent, system font, compact rows. Cost: `DESIGN.md` version one and the 20 inbox mock-ups from ARCH-03 are redone.
 - B or C. Cost: as D, plus new fonts; B also needs a new row component.
 - Default if you have no preference: A.
+
+**Answer: direction A** (Mohsin, 10 Dec 2026).
 
 **2. The font.**
 Why it matters: every direction but D needs font files the repository does not have yet, and a font is a dependency you must approve.
@@ -56,6 +66,8 @@ Why it matters: every direction but D needs font files the repository does not h
 - D: none.
 - Default: the font of the direction you choose, hosted by us, never loaded from a font service in production.
 
+**Answer: Inter, served from the app.**
+
 **3. How far the tenant's colour goes in the widget.**
 The PRD says the launcher and the header use it. The boards also use it for the visitor's own messages and the "Send rating" button.
 Why it matters: it decides how much of the widget looks like the tenant and how much looks like us.
@@ -63,11 +75,17 @@ Why it matters: it decides how much of the widget looks like the tenant and how 
 - B: header and launcher only; messages and buttons in neutral grey. Cost: the widget looks less like the tenant's own.
 - Default: as drawn.
 
+**Answer: as drawn.** The brand colour reaches the launcher, the header, the visitor's own messages and
+the main button, with white or black text, whichever contrasts more (PRD PR #224). The boards draw
+white text only, so the yellow marked "fails" on each widget strip now takes black text.
+
 **4. Keep B's clock as a later idea?**
 Whichever direction you choose, the row could lead with the wait time, as B's does.
 - A (recommended): yes, as a design-system proposal after the inbox is built. Cost: one new component later.
 - B: no. Cost: none.
 - Default: no action now.
+
+**Answer: yes.** B's wait-time row is kept as a later proposal.
 
 ## The four boards
 
@@ -93,20 +111,30 @@ on the comparison sheet.
 
 | Direction | Contrast | Density | Eye strain over a shift (proxies) | Brand-colour fit | Build cost | Risk |
 | --- | --- | --- | --- | --- | --- | --- |
-| **A. Calm, refined** | All pairs pass AA. Body text 17.9:1. Lowest text pair 5.0:1 (emerald on grey). Lowest border 3.07:1. Colour-blind closest pair ΔE 16. | Rows 76 px: **7 rows**. 23 characters of a waiting customer's message. 464 px left for the chat at 1280. | Body 15 px, smallest 12 px. 57% of the screen pure white. One hue at rest (emerald), used for six things. | Canvas has a slight cool tint (chroma 2.5). Sits well with cool brands, a little cold beside warm ones. 16 px widget corners. | Lowest. Add Inter (72 KB). One fix found here: the selected tab needs a border (below). | Looks like many other tools. Green everywhere weakens green as a signal. |
-| **B. Distinctive** | All pairs pass. Body 18.9:1. Lowest text pair 5.7:1. Lowest border 3.87:1. Closest pair ΔE 16. | Rows 64 px: **9 rows**. 32 characters of the message, but ticket subjects lose 76 px to the clock. 524 px for the chat. | Body 15 px, smallest 12 px. 40% pure white. Amber and red blocks sit on screen all day (1.3% of the screen saturated, against 0.9% in A). A characterful face for long reading is untested. | Neutral canvas (chroma 0): any brand colour sits on it. Square 8 px widget suits formal brands, not playful ones. | Highest. Two fonts (133 KB), a new row component with its own screen-reader wording, panes in place of cards, every token. | Personality can tire and date. The loudest list of the four. Most new design debt. |
-| **C. Warm and human** | All pairs pass. Body 15.2:1 (softest). Lowest text pair 5.5:1. Lowest border 3.45:1. Closest pair ΔE 14. | Rows 84 px: **6 rows**. 12 characters of the message. 464 px for the chat. | **Lowest strain on these measures:** body 16 px, smallest 13 px, no pure white at all. | Warm canvas (chroma 4.5): flatters warm brands, clashes mildly with cool ones such as the PRD's #1F6FEB. Round 20 px widget adds our personality to the tenant's site. | Medium. One font (50 KB) and a licence check, every token, card shadows (reverses "flat"), 44 px controls. | Most scrolling on a busy morning. The typeface's slashed zero makes times and ticket numbers look technical. Plum is unusual. |
-| **D. Signal** | All pairs pass. Body 17.9:1. Lowest text pair 6.5:1 (highest floor). Lowest border 3.10:1. Closest pair ΔE 14. | Rows 56 px: **11 rows**. 17 characters of the message (the list is 60 px narrower). **624 px for the chat.** | Body 14 px (smallest of the four), smallest 12 px. 59% pure white. No hue at rest: amber and red are the only colour (1.3% of the screen saturated, all of it "waiting"). | **Best.** Neutral canvas, no accent to compete with the tenant's. | Medium. No font. Every colour token, new sizes (rows 56, controls 32 on desktop, 44 on touch). Needs checking on Mac, Windows and Android, where the system font differs. | Plain; the product has no look of its own to market. Smaller text. Reverses the 8 December emerald. |
+| **A. Calm, refined** | All pairs pass AA. Body text 17.8:1. Lowest text pair 5.0:1 (emerald on grey). Lowest border 3.07:1. Colour-blind closest pair ΔE 16 by text or fill (fill alone 4.1). | Rows 76 px: **7 rows**. 23 characters of a waiting customer's message. 464 px left for the chat at 1280. | Body 15 px, smallest 12 px. 57% of the screen pure white. One hue at rest (emerald), used for six things. | Canvas has a slight cool tint (chroma 2.5). Sits well with cool brands, a little cold beside warm ones. 16 px widget corners. | Lowest. Add Inter (72 KB). One fix found here: the selected tab needs a border (below). | Looks like many other tools. Green everywhere weakens green as a signal. |
+| **B. Distinctive** | All pairs pass. Body 18.8:1. Lowest text pair 5.7:1. Lowest border 3.87:1. Closest pair ΔE 16 (fill alone 5.8). | Rows 64 px: **9 rows**. 32 characters of the message, but ticket subjects lose 76 px to the clock. 524 px for the chat. | Body 15 px, smallest 12 px. 40% pure white. Amber and red blocks sit on screen all day (1.3% of the screen saturated, against 0.9% in A). A characterful face for long reading is untested. | Neutral canvas (chroma 0): any brand colour sits on it. Square 8 px widget suits formal brands, not playful ones. | Highest. Two fonts (133 KB), a new row component with its own screen-reader wording, panes in place of cards, every token. | Personality can tire and date. The loudest list of the four. Most new design debt. |
+| **C. Warm and human** | All pairs pass. Body 15.2:1 (softest). Lowest text pair 5.5:1. Lowest border 3.45:1. Closest pair ΔE 14 (fill alone 1.8). | Rows 84 px: **6 rows**. 12 characters of the message. 464 px for the chat. | **Lowest strain on these measures:** body 16 px, smallest 13 px, no pure white at all. | Warm canvas (chroma 4.5): flatters warm brands, clashes mildly with cool ones such as the PRD's #1F6FEB. Round 20 px widget adds our personality to the tenant's site. | Medium. One font (50 KB) and a licence check, every token, card shadows (reverses "flat"), 44 px controls. | Most scrolling on a busy morning. The typeface's slashed zero makes times and ticket numbers look technical. Plum is unusual. |
+| **D. Signal** | All pairs pass. Body 17.9:1. Lowest text pair 6.5:1 (highest floor). Lowest border 3.10:1. Closest pair ΔE 14 (fill alone 6.1). | Rows 56 px: **11 rows**. 17 characters of the message (the list is 60 px narrower). **624 px for the chat.** | Body 14 px (smallest of the four), smallest 12 px. 59% pure white. No hue at rest: amber and red are the only colour (1.3% of the screen saturated, all of it "waiting"). | **Best.** Neutral canvas, no accent to compete with the tenant's. | Medium. No font. Every colour token, new sizes (rows 56, controls 32 on desktop, 44 on touch). Needs checking on Mac, Windows and Android, where the system font differs. | Plain; the product has no look of its own to market. Smaller text. Reverses the 8 December emerald. |
 
 Notes on the measures:
 
 - **Contrast** is the WCAG 2.2 ratio. AA needs 4.5:1 for text and 3:1 for borders, focus rings and
   whatever shows a selected state (1.4.3, 1.4.11). No pair on any board is under AA. Run
-  `python3 colour.py` for all 24 pairs per direction.
+  `python3 colour.py` for all 24 pairs per direction. The boards print each ratio cut down to one
+  decimal (17.85 shows as 17.8), so they never overstate; the text figures in the table are given the
+  same way. "Lowest border" is the selected tab's border on its track, which has no chip on the
+  boards; it comes from `colour.py` and is given to two decimals because it sits close to 3:1.
 - **Colour blindness.** Status colours were simulated for protanopia, deuteranopia and tritanopia
-  (Machado, Oliveira and Fernandes, 2009). ΔE is the CIE76 colour difference of the closest pair of
-  status badges; I treat 10 or more as "told apart at a glance". That threshold is my assumption, not
-  a WCAG rule. Every badge also carries a word and an icon, so colour is never the only signal.
+  (Machado, Oliveira and Fernandes, 2009). A badge is a text colour on a fill. The script
+  (`badge_distance` in `colour.py`) counts two badges as distinguishable if either their text colour
+  or their fill differs by ΔE 10 or more (CIE76). The figure in the table and on each board is the
+  larger of those two differences, for the closest pair of badges. That is a lenient rule, and the
+  mark of 10 is my assumption, not a WCAG rule. On the fill alone the closest pairs are far closer.
+  QA computed them on PR #222: A 4.1 (success and info, deuteranopia), B 5.8 (warning and danger,
+  tritanopia), C 1.8 (danger and info, deuteranopia), D 6.1 (success and info, deuteranopia).
+  Recomputed with this folder's own `colour.py` functions, the same pairs come to 4.3, 5.8, 1.5 and
+  6.3; by either count none reaches 10. So fill alone does not separate every pair in any direction.
+  The words and icons on each badge carry the meaning (1.4.1); colour only supports them.
 - **Eye strain** cannot be measured from a mock-up. The figures are proxies: text size, how much of
   the screen is pure white (glare in a dim room) and how much is saturated colour. Nobody was tested.
 - **Brand-colour fit** was judged with one tenant colour on all four widgets (#C2410C, which is no
@@ -117,6 +145,8 @@ Notes on the measures:
 ## Recommendation
 
 **A, calm and refined. Runner-up: D, signal.**
+
+Mohsin chose A on 10 Dec 2026. The reasoning below is as it was written before the choice.
 
 1. **It fits the people.** The PRD's teams have 2 to 25 agents who answer customers between other
    jobs. Comfortable type and 40 px controls serve someone who visits ten times a day better than a
@@ -170,7 +200,7 @@ People are synthetic (`@example.com`). Tom, Aisha and Lee are the PRD's own name
 | Criterion (issue #214) | Where it is met |
 | --- | --- |
 | Four boards, each one 1600 × 1200 PNG from one HTML file, same seven parts in the same places | `a-calm-refined/`, `b-distinctive/`, `c-warm-human/`, `d-signal/`, each `board.html` and `board.png`; one generator places every part at fixed coordinates |
-| Every palette shows the contrast of each text pair; every direction passes AA; status colours stay distinguishable under colour blindness | Part 2 of each board; `python3 colour.py` prints all pairs (none under AA) and the closest status pair per simulation (lowest 14) |
+| Every palette shows the contrast of each text pair; every direction passes AA; status colours stay distinguishable under colour blindness | Part 2 of each board; `python3 colour.py` prints all pairs (none under AA) and the closest status pair per simulation (lowest 14, by text or fill; see the colour-blindness note) |
 | README with half a page for Mohsin, boards inline, comparison table, recommendation with runner-up; new fonts flagged | This file; fonts under decision 2 and on part 3 of each board |
 
 ## Found while drawing
@@ -185,6 +215,7 @@ These are for other lanes; I have changed nothing outside this folder.
    `DESIGN.md` version one.
 3. **Inter is not in the repository.** `DESIGN.md` has named it since 8 December; no font file or
    package exists. It is a dependency someone must add whichever way decision 1 goes, unless D wins.
+   Decided since: Inter, served from the app (decision 2).
 4. **The widget cannot carry a web font.** A 50 to 130 KB font beside a 60 KB bundle makes no sense,
    so every board draws the widget in the system font. Frontend-dev should confirm.
 
@@ -195,6 +226,7 @@ These are for other lanes; I have changed nothing outside this folder.
 2. The interface says "chat", as the PRD's strings do; "conversation" stays an engineering word.
 3. The tabs are All / Chats / Tickets / Ended (WS-09), not `DESIGN.md`'s Open / Later / Done.
 4. The tenant colour also fills the visitor's own messages and the main widget button (decision 3).
+   Since confirmed by PRD PR #224.
 5. Font sizes are the Latin woff2 files as served by fonts.bunny.net on 10 Dec 2026. The mock-ups
    load fonts from there; production would host its own.
 6. System font is shown as San Francisco because the boards were rendered on a Mac.
