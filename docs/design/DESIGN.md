@@ -245,8 +245,9 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 
 1. **One main task per screen.** One obvious primary action (`comp-button-one-primary`).
 2. **Colour means something.** One accent for action, selection and focus; one colour family for
-   "time is running out"; one for "overdue, failed, destructive"; everything else neutral, and never
-   colour alone (`color-one-accent`, `color-meaning`, `color-never-alone`).
+   "time is running out" and for a lost connection; one for "overdue, failed, destructive";
+   everything else neutral, and never colour alone (`color-one-accent`, `color-meaning`,
+   `color-never-alone`).
 3. **Space separates, lines don't.** Gaps first, a thin border second, no heavy boxes
    (`elev-flat`, `layout-spacing`).
 4. **Details on the side, never in the way.** Customer details sit in the panel at the end edge,
@@ -265,7 +266,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `color-roles` | MUST | Each colour token is used only for the role in the roles table below. A token is NEVER used for another role because its value happens to fit. |
 | `color-one-accent` | NEVER | Introduce a second accent. The accent family is `primary`, `accent`, `accent-foreground`, `selected-border` and `ring`. There is no information colour: information is neutral (`components.alert-info`). |
 | `color-accent-use` | MUST | The accent family is used only for: the primary action; links; the focus ring; the selected, current or on state; positive status ("Open", success, a completed action); the one series of a chart; and the icon circle of the Empty component. NEVER for anything else: no accent headers, large fills, illustrations or decorative icons. |
-| `color-meaning` | MUST | The warning family (`warning`, `warning-foreground`) means time is running out: due soon, a chat that is waiting, a customer waiting for a reply. The danger family (`destructive`, `danger-soft`, `danger-soft-foreground`) means overdue, failed or destructive. Everything else is neutral. NEVER use either family for anything else. |
+| `color-meaning` | MUST | The warning family (`warning`, `warning-foreground`) has two meanings and no other: time is running out (due soon, a chat that is waiting, a customer waiting for a reply), and the app has lost its live connection, so what is on screen may be out of date (`state-connection-lost`). The danger family (`destructive`, `danger-soft`, `danger-soft-foreground`) means overdue, failed or destructive. Everything else is neutral. NEVER use either family for anything else. |
 | `color-never-alone` | MUST | Colour is never the only signal. Every status colour is paired with a word, and every state also has its attribute in the accessibility tree (`a11y-state-indicator`). WCAG 1.4.1. |
 | `color-status-map` | MUST | A status uses the badge entry with its meaning: Open uses `components.badge-positive`; Pending and Solved use `components.badge-neutral`; Due soon and Waiting use `components.badge-warning`; Overdue uses `components.badge-danger`. A status not listed here uses `components.badge-neutral` until a proposal maps it. |
 | `color-text` | MUST | Running text is `foreground`. Secondary text, labels, metadata and placeholders are `muted-foreground`. Any other text colour comes from a `components.*` entry. NEVER introduce a lighter neutral for text. |
