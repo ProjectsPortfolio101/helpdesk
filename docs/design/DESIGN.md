@@ -7,6 +7,8 @@ status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19 
 # version 0.1 (8 Dec 2026), confirmed, except these. Decision 21 added brand-foreground-dark.
 # Decision 22 added the dot of a badge: accent-dot, warning-dot, secondary-dot and sizes.badge-dot.
 # Decision 23 set the words of the neutral badge in muted-foreground (components.badge-neutral).
+# Decision 26 added the pending and the waiting badge: pending, pending-foreground, pending-dot,
+# waiting, waiting-foreground and waiting-dot (components.badge-pending, components.badge-waiting).
 # Decisions: docs/planning/chat-redesign-decisions.md.
 colors:                                   # hex is the master (token-hex-master)
   background: "#F1F5F9"
@@ -38,6 +40,12 @@ colors:                                   # hex is the master (token-hex-master)
   accent-dot: "#059669"                     # the dot of the positive badge (comp-badge)
   warning-dot: "#D76F04"                    # the dot of the warning badge (comp-badge)
   secondary-dot: "#64748B"                  # the dot of the neutral badge (comp-badge)
+  pending: "#DBEAFE"                        # the fill of the pending badge (comp-badge)
+  pending-foreground: "#1E40AF"             # the word of the pending badge (comp-badge)
+  pending-dot: "#2563EB"                    # the dot of the pending badge (comp-badge)
+  waiting: "#FAE8FF"                        # the fill of the waiting badge (comp-badge)
+  waiting-foreground: "#701A75"             # the word of the waiting badge (comp-badge)
+  waiting-dot: "#7E2998"                    # the dot of the waiting badge (comp-badge)
 typography:
   family: "Inter, ui-sans-serif, system-ui, sans-serif"   # Inter is served by the app itself (type-font-source)
   family-widget: "ui-sans-serif, system-ui, sans-serif"   # the system font: the widget loads no font file (widget-font)
@@ -134,6 +142,8 @@ components:               # the one home of every colour and size composition (d
   badge-neutral: { bg: "{colors.secondary}", fg: "{colors.muted-foreground}", dot: "{colors.secondary-dot}" }
   badge-warning: { bg: "{colors.warning}", fg: "{colors.warning-foreground}", dot: "{colors.warning-dot}" }
   badge-danger: { bg: "{colors.danger-soft}", fg: "{colors.danger-soft-foreground}", dot: "{colors.destructive}" }
+  badge-pending: { bg: "{colors.pending}", fg: "{colors.pending-foreground}", dot: "{colors.pending-dot}" }
+  badge-waiting: { bg: "{colors.waiting}", fg: "{colors.waiting-foreground}", dot: "{colors.waiting-dot}" }
   alert-success: { bg: "{colors.accent}", fg: "{colors.accent-foreground}", radius: "{rounded.base}" }
   alert-error: { bg: "{colors.danger-soft}", fg: "{colors.danger-soft-foreground}", radius: "{rounded.base}" }
   alert-warning: { bg: "{colors.warning}", fg: "{colors.warning-foreground}", radius: "{rounded.base}" }

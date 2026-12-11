@@ -53,6 +53,12 @@
   --accent-dot: oklch(0.596 0.127 163.2);           /* #059669 dot of the positive badge */
   --warning-dot: oklch(0.650 0.160 54.8);           /* #D76F04 dot of the warning badge */
   --secondary-dot: oklch(0.554 0.041 257.4);        /* #64748B dot of the neutral badge */
+  --pending: oklch(0.932 0.032 255.6);              /* #DBEAFE fill of the pending badge */
+  --pending-foreground: oklch(0.424 0.181 265.6);   /* #1E40AF word of the pending badge */
+  --pending-dot: oklch(0.546 0.215 262.9);          /* #2563EB dot of the pending badge */
+  --waiting: oklch(0.952 0.036 318.9);              /* #FAE8FF fill of the waiting badge */
+  --waiting-foreground: oklch(0.401 0.160 325.6);   /* #701A75 word of the waiting badge */
+  --waiting-dot: oklch(0.459 0.180 317.0);          /* #7E2998 dot of the waiting badge */
 }
 
 @theme inline {
@@ -102,6 +108,12 @@
   --color-accent-dot: var(--accent-dot);
   --color-warning-dot: var(--warning-dot);
   --color-secondary-dot: var(--secondary-dot);
+  --color-pending: var(--pending);
+  --color-pending-foreground: var(--pending-foreground);
+  --color-pending-dot: var(--pending-dot);
+  --color-waiting: var(--waiting);
+  --color-waiting-foreground: var(--waiting-foreground);
+  --color-waiting-dot: var(--waiting-dot);
 
   /*
    * typography.scale. Each entry is one utility, text-<name>, that sets size, line height and
