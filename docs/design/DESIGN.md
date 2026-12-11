@@ -2,10 +2,11 @@
 version: "1.0"
 name: Helpdesk
 updated: 2026-12-11
-status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19, 21 and 22)"
+status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19 and 21 to 23)"
 # Direction A, calm and refined (decision 14): every look value below is the value of
 # version 0.1 (8 Dec 2026), confirmed, except these. Decision 21 added brand-foreground-dark.
 # Decision 22 added the dot of a badge: accent-dot, warning-dot, secondary-dot and sizes.badge-dot.
+# Decision 23 set the words of the neutral badge in muted-foreground (components.badge-neutral).
 # Decisions: docs/planning/chat-redesign-decisions.md.
 colors:                                   # hex is the master (token-hex-master)
   background: "#F1F5F9"
@@ -130,7 +131,7 @@ components:               # the one home of every colour and size composition (d
   tabs: { track: "{colors.background}", active: "{colors.card}", height: "{sizes.tab-height}", radius: "{rounded.md}", active-outline: "1px {colors.input}" }
   badge: { radius: "{rounded.full}", type: "{typography.scale.caption}", dot-size: "{sizes.badge-dot}", dot-radius: "{rounded.full}", dot-gap: "4px, a step of {spacing.scale}" }
   badge-positive: { bg: "{colors.accent}", fg: "{colors.accent-foreground}", dot: "{colors.accent-dot}" }
-  badge-neutral: { bg: "{colors.secondary}", fg: "{colors.secondary-foreground}", dot: "{colors.secondary-dot}" }
+  badge-neutral: { bg: "{colors.secondary}", fg: "{colors.muted-foreground}", dot: "{colors.secondary-dot}" }
   badge-warning: { bg: "{colors.warning}", fg: "{colors.warning-foreground}", dot: "{colors.warning-dot}" }
   badge-danger: { bg: "{colors.danger-soft}", fg: "{colors.danger-soft-foreground}", dot: "{colors.destructive}" }
   alert-success: { bg: "{colors.accent}", fg: "{colors.accent-foreground}", radius: "{rounded.base}" }
@@ -216,8 +217,9 @@ in `docs/planning/chat-redesign-decisions.md`). It confirms the look values of v
 colour, the type family and scale, the radii, the one shadow, the spacing scale, the icon style and
 the density heights. Decision 21 added one colour, `brand-foreground-dark`. Decision 22 added the
 dot of a badge: three colours (`accent-dot`, `warning-dot`, `secondary-dot`) and one size
-(`sizes.badge-dot`). Nothing in this file is waiting for a decision except what is listed under
-Known gaps, and a value changes only as `doc-change-process` says.
+(`sizes.badge-dot`). Decision 23 set the words of the neutral badge in `muted-foreground`. Nothing
+in this file is waiting for a decision except what is listed under Known gaps, and a value changes
+only as `doc-change-process` says.
 
 ### `theme.css` follows this file
 
@@ -297,11 +299,11 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `popover` | Menus, popovers, dialogs, side sheets | carries `popover-foreground`, `muted-foreground` |
 | `muted` | Customer messages; table headers; the information alert bar | carries `foreground`, `muted-foreground` |
 | `foreground` | Text; the surface of tooltips and toasts | on every surface; carries `background` |
-| `muted-foreground` | Secondary text, labels, metadata, placeholders, resting rail icons | on `background`, `card`, `muted`, `accent`, `note` |
+| `muted-foreground` | Secondary text, labels, metadata, placeholders, resting rail icons; the words of the neutral badge | on `background`, `card`, `muted`, `accent`, `note`, `secondary` |
 | `primary` | Primary action fill; links; the state bar; the switch when on; one chart series | carries `primary-foreground` |
 | `primary-foreground` | Text and icons on `primary` and on `destructive`; the light choice of text on a tenant's brand colour (`widget-brand-contrast`) | on those three only |
 | `brand-foreground-dark` | The dark choice of text, icons and focus ring on a tenant's brand colour (`widget-brand-contrast`) | on a tenant's brand colour only |
-| `secondary` | Secondary button fill; neutral badge; skeleton blocks | carries `secondary-foreground` |
+| `secondary` | Secondary button fill; neutral badge; skeleton blocks | carries `secondary-foreground` on the button, `muted-foreground` on the badge |
 | `secondary-dot` | The dot of the neutral badge | on `secondary` only; never text |
 | `accent` | Fill of the selected row, the current rail item, positive badge, success alert bar, empty-state icon circle | carries `accent-foreground`, `foreground` |
 | `accent-foreground` | Text and icons on `accent` | on `accent` only |
@@ -325,10 +327,11 @@ proposal that changes a hex carries this table recomputed.
 | --- | --- | --- | --- | --- |
 | `foreground` | `background` / `card` / `muted` / `accent` / `note` | 16.30 / 17.85 / 17.06 / 16.95 / 17.22 | 4.5 | Text |
 | `muted-foreground` | `background` / `card` / `muted` / `accent` / `note` | 6.92 / 7.58 / 7.24 / 7.19 / 7.31 | 4.5 | Secondary text |
+| `muted-foreground` | `secondary` | 6.92 | 4.5 | The words of the neutral badge |
 | `primary` | `card` / `background` / `muted` / `accent` | 5.48 / 5.01 / 5.24 / 5.21 | 4.5 | Links; also the state bar and focus ring (need 3) |
 | `primary-foreground` | `primary` | 5.48 | 4.5 | Primary button |
 | `primary-foreground` | `destructive` | 6.47 | 4.5 | Destructive button |
-| `secondary-foreground` | `secondary` | 16.30 | 4.5 | Secondary button, neutral badge |
+| `secondary-foreground` | `secondary` | 16.30 | 4.5 | Secondary button |
 | `accent-foreground` | `accent` | 7.29 | 4.5 | Positive badge, success alert bar, current rail icon |
 | `destructive` | `card` / `background` / `muted` | 6.47 / 5.91 / 6.18 | 4.5 | Field error text |
 | `warning-foreground` | `warning` | 6.37 | 4.5 | Warning badge and alert bar |
@@ -714,7 +717,6 @@ meantime.
 | `gap-charts-multi` | Charts with more than one series: there is no second series colour | Stop and ask |
 | `gap-density` | A compact or comfortable setting | There is one density |
 | `gap-widget-size` | The widget panel's width and height, its place on the host page and its layout below `breakpoints.md` | The CHT-01 screen spec |
-| `gap-badge-neutral-text` | Board A of the mood board draws the words of the neutral badge in a softer neutral than `secondary-foreground`. No token holds that value, and none was added for it | `components.badge-neutral` as written |
 | `gap-customer-header-brand` | How text and icons are chosen on a tenant's brand colour outside the widget (the header of `layout-customer-side`), and what that header does with a colour the widget settings page has warned about. Decision 16 covers the widget only | Stop and ask |
 | `gap-font-loading` | What text looks like before the type family has loaded, and any character set beyond the one English needs | The framework's default; English only (`voice-i18n`) |
 | `gap-rating-faces` | The artwork of the three rating faces (emoji or drawn icons); it counts against `widget-budget` | Stop and ask |
@@ -739,3 +741,4 @@ review can be followed, and they are never reused (`doc-ids-stable`).
 | `gap-brand-low-contrast` | Whether a brand colour that fails the contrast check can be saved | Decision 16; `widget-brand-contrast`. What remains is `gap-customer-header-brand` |
 | `gap-brand-text-dark` | The dark choice of text on a tenant's brand colour had no token | Decision 21; `widget-brand-contrast` and the token `brand-foreground-dark` |
 | `gap-widget-agent-message` | Which neutral surface an agent's message sits on in the widget | Decision 14, board A; `widget-surfaces` |
+| `gap-badge-neutral-text` | The words of the neutral badge were stronger than board A of the mood board draws them, and no token had been chosen for them | Decision 23; `components.badge-neutral` |
