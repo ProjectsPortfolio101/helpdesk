@@ -2,13 +2,13 @@
 version: "1.0"
 name: Helpdesk
 updated: 2026-12-11
-status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19 and 21 to 23)"
+status: "in force. Approved by Mohsin on 10 and 11 Dec 2026 (decisions 14 to 19 and 21 to 26)"
 # Direction A, calm and refined (decision 14): every look value below is the value of
 # version 0.1 (8 Dec 2026), confirmed, except these. Decision 21 added brand-foreground-dark.
 # Decision 22 added the dot of a badge: accent-dot, warning-dot, secondary-dot and sizes.badge-dot.
 # Decision 23 set the words of the neutral badge in muted-foreground (components.badge-neutral).
-# Decision 26 added the pending and the waiting badge: pending, pending-foreground, pending-dot,
-# waiting, waiting-foreground and waiting-dot (components.badge-pending, components.badge-waiting).
+# Decision 26 added two badges, components.badge-pending and components.badge-waiting, and the
+# six colours they are made of.
 # Decisions: docs/planning/chat-redesign-decisions.md.
 colors:                                   # hex is the master (token-hex-master)
   background: "#F1F5F9"
@@ -227,9 +227,12 @@ in `docs/planning/chat-redesign-decisions.md`). It confirms the look values of v
 colour, the type family and scale, the radii, the one shadow, the spacing scale, the icon style and
 the density heights. Decision 21 added one colour, `brand-foreground-dark`. Decision 22 added the
 dot of a badge: three colours (`accent-dot`, `warning-dot`, `secondary-dot`) and one size
-(`sizes.badge-dot`). Decision 23 set the words of the neutral badge in `muted-foreground`. Nothing
-in this file is waiting for a decision except what is listed under Known gaps, and a value changes
-only as `doc-change-process` says.
+(`sizes.badge-dot`); decision 24 set the gap between the dot and the word. Decision 23 set the
+words of the neutral badge in `muted-foreground`. Decisions 25 and 26 gave Pending and Waiting a
+badge each, made of six colours (`pending`, `pending-foreground`, `pending-dot`, `waiting`,
+`waiting-foreground`, `waiting-dot`); since then the neutral badge of decision 23 is used for
+Solved and no longer for Pending. Nothing in this file is waiting for a decision except what is
+listed under Known gaps, and a value changes only as `doc-change-process` says.
 
 ### `theme.css` follows this file
 
@@ -268,9 +271,10 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 
 1. **One main task per screen.** One obvious primary action (`comp-button-one-primary`).
 2. **Colour means something.** One accent for action, selection and focus; one colour family for
-   "time is running out" and for a lost connection; one for "overdue, failed, destructive";
-   everything else neutral, and never colour alone (`color-one-accent`, `color-meaning`,
-   `color-never-alone`).
+   "time is running out" and for a lost connection; one for "overdue, failed, destructive"; one
+   for a ticket that is waiting for the customer and one for a chat that no agent has yet, each
+   only inside its badge; everything else neutral, and never colour alone (`color-one-accent`,
+   `color-meaning`, `color-never-alone`).
 3. **Space separates, lines don't.** Gaps first, a thin border second, no heavy boxes
    (`elev-flat`, `layout-spacing`).
 4. **Details on the side, never in the way.** Customer details sit in the panel at the end edge,
@@ -287,11 +291,11 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | ID | Strength | Rule |
 | --- | --- | --- |
 | `color-roles` | MUST | Each colour token is used only for the role in the roles table below. A token is NEVER used for another role because its value happens to fit. |
-| `color-one-accent` | NEVER | Introduce a second accent. The accent family is `primary`, `accent`, `accent-foreground`, `accent-dot`, `selected-border` and `ring`. There is no information colour: information is neutral (`components.alert-info`). |
+| `color-one-accent` | NEVER | Introduce a second accent. The accent family is `primary`, `accent`, `accent-foreground`, `accent-dot`, `selected-border` and `ring`. The pending family and the waiting family (`color-meaning`) are status colours, not accents: each appears only inside its own badge (`comp-badge`), NEVER on a link, a button, an alert bar, an icon or any other part of a screen. There is no information colour: information is neutral (`components.alert-info`). |
 | `color-accent-use` | MUST | The accent family is used only for: the primary action; links; the focus ring; the selected, current or on state; positive status ("Open", success, a completed action); the one series of a chart; and the icon circle of the Empty component. NEVER for anything else: no accent headers, large fills, illustrations or decorative icons. |
-| `color-meaning` | MUST | The warning family (`warning`, `warning-foreground`, `warning-dot`) has two meanings and no other: time is running out (due soon, a chat that is waiting, a customer waiting for a reply), and the app has lost its live connection, so what is on screen may be out of date (`state-connection-lost`). The danger family (`destructive`, `danger-soft`, `danger-soft-foreground`) means overdue, failed or destructive. Everything else is neutral. NEVER use either family for anything else. |
+| `color-meaning` | MUST | The warning family (`warning`, `warning-foreground`, `warning-dot`) has two meanings and no other: time is running out (due soon, a customer waiting for a reply), and the app has lost its live connection, so what is on screen may be out of date (`state-connection-lost`). The danger family (`destructive`, `danger-soft`, `danger-soft-foreground`) means overdue, failed or destructive. The pending family (`pending`, `pending-foreground`, `pending-dot`) has one meaning and no other: a ticket that is waiting for the customer (the status Pending). The waiting family (`waiting`, `waiting-foreground`, `waiting-dot`) has one meaning and no other: a chat that no agent has yet (the status Waiting), which is NEVER shown in the warning family. Everything else is neutral. NEVER use any of these four families for anything else. |
 | `color-never-alone` | MUST | Colour is never the only signal. Every status colour is paired with a word, and every state also has its attribute in the accessibility tree (`a11y-state-indicator`). WCAG 1.4.1. |
-| `color-status-map` | MUST | A status uses the badge entry with its meaning, which gives the badge its fill, the colour of its word and the colour of its dot (`comp-badge`): Open uses `components.badge-positive`; Pending and Solved use `components.badge-neutral`; Due soon and Waiting use `components.badge-warning`; Overdue uses `components.badge-danger`. A status not listed here uses `components.badge-neutral` until a proposal maps it. |
+| `color-status-map` | MUST | A status uses the badge entry with its meaning, which gives the badge its fill, the colour of its word and the colour of its dot (`comp-badge`): Open uses `components.badge-positive`; Pending uses `components.badge-pending`; Solved uses `components.badge-neutral`; Waiting uses `components.badge-waiting`; Due soon uses `components.badge-warning`; Overdue uses `components.badge-danger`. A status not listed here uses `components.badge-neutral` until a proposal maps it. |
 | `color-text` | MUST | Running text is `foreground`. Secondary text, labels, metadata and placeholders are `muted-foreground`. Any other text colour comes from a `components.*` entry. NEVER introduce a lighter neutral for text. |
 | `color-surfaces` | MUST | The app canvas is `background`. Content sits on `card` surfaces with a `border`. Customer messages sit on `muted` (`components.message-customer`). |
 | `color-surfaces-workspace` | MUST | In the agent workspace `background` shows only between and around the regions. The rail is `components.rail` and the bottom bar is `components.bottom-bar`: each is `card` with a line in `border` on the edge that faces the content, and neither has a radius. The inbox list is one `components.card` that fills its region, with its header, filters and rows inside it. The open item is one `components.card` that fills its region below the tabs of `comp-item-tabs`, which sit on `background`; the thread and the reply box are inside that card. Shown as a region (`layout-fold-xl`), the customer panel has no surface of its own: its cards (`layout-customer-panel`) sit on `background`, one `spacing.workspace-gap` apart; opened as a side sheet, they sit on the `popover` of the sheet. NEVER give a region another surface. |
@@ -499,7 +503,7 @@ below say when a component is used and how it behaves.
 | `comp-field-error` | MUST | A field error is shown under its field with `components.field-error`; the field carries `aria-invalid="true"` and points to the message with `aria-describedby`. NEVER collect errors in a summary at the top of a form. |
 | `comp-link` | MUST | A link uses `components.link`. A link inside a sentence is also underlined, so that it does not differ from the words around it by colour alone; a link that stands alone (in a list, a table cell or a menu) need not be. |
 | `comp-tabs` | MUST | Tabs are segmented (`components.tabs`). A count is part of the tab's label. The selected tab carries the outline from `components.tabs` and `aria-selected="true"`. |
-| `comp-badge` | MUST | A badge is `components.badge` in one of the four variants named by `color-status-map`. It always contains a dot and then a word, in that order from the start edge. The dot takes its size, radius and gap from `components.badge` and its colour from the entry of its variant. The dot is decoration: it carries `aria-hidden="true"`, and the word alone is what the badge says (`color-never-alone`). NEVER draw a badge without its word or without its dot. |
+| `comp-badge` | MUST | A badge is `components.badge` in one of the six variants named by `color-status-map`. It always contains a dot and then a word, in that order from the start edge. The dot takes its size, radius and gap from `components.badge` and its colour from the entry of its variant. The dot is decoration: it carries `aria-hidden="true"`, and the word alone is what the badge says (`color-never-alone`). NEVER draw a badge without its word or without its dot. |
 | `comp-card` | MUST | Content sits in `components.card`. |
 | `comp-table` | MUST | A table uses `components.table`. |
 | `comp-tooltip` | MUST | A tooltip (`components.tooltip`) only names an icon-only control. It NEVER holds information the person needs and cannot get another way. It appears on hover and on focus, stays while the pointer is on it, and closes with Esc (WCAG 1.4.13). |
