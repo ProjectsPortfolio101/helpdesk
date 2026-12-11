@@ -209,8 +209,9 @@ not a rule, and nothing may be built or refused on the strength of it.
 Mohsin chose direction A, calm and refined, on 10 Dec 2026 (decision 14; decisions are numbered as
 in `docs/planning/chat-redesign-decisions.md`). It confirms the look values of version 0.1: every
 colour, the type family and scale, the radii, the one shadow, the spacing scale, the icon style and
-the density heights. Decision 21 added one colour, `brand-foreground-dark`. Nothing in this file is waiting for a decision except what is listed under
-Known gaps, and a value changes only as `doc-change-process` says.
+the density heights. Decision 21 added one colour, `brand-foreground-dark`. Nothing in this file is
+waiting for a decision except what is listed under Known gaps, and a value changes only as
+`doc-change-process` says.
 
 ### `theme.css` follows this file
 
@@ -463,12 +464,12 @@ below say when a component is used and how it behaves.
 | ID | Strength | Rule |
 | --- | --- | --- |
 | `comp-source` | MUST | Screens are built from the shadcn/ui (Radix) components in `packages/ui`, themed only through `theme.css`. On one of those components, `className` sets layout only (size, position, gap). NEVER set a colour, radius, shadow or type size on a component from inside a feature. |
-| `comp-generated-source` | MUST | A shadcn/ui component is generated source, and once it is in `packages/ui` every rule of this file applies to it. Whoever adds one edits that source before it is committed: (1) the component's own focus styling is removed, that is `outline-none`, `outline-hidden` and every `focus:` or `focus-visible:` class that sets an outline, a ring, a border or a shadow (`ring-ring/50` is one), so that the `:focus-visible` rule of `theme.css` is the only thing that draws focus (`a11y-focus-ring`); (2) every class that breaks `color-no-opacity-shades`, `code-no-manual-dark`, `code-no-arbitrary-values`, `layout-breakpoints` or `elev-floating` is removed, or replaced with the token of the component's entry. Two things stay as generated: `outline-none` on a container that takes focus only so that reading starts there (the content of a dialog, a side sheet, a popover or a menu), and the hover, pressed and disabled classes, until `gap-hover-pressed` is closed. NEVER add other focus styling in its place. The PR that adds the component lists what was removed. |
+| `comp-generated-source` | MUST | A shadcn/ui component is generated source, and once it is in `packages/ui` every rule of this file applies to it. Whoever adds one edits that source before it is committed: (1) the component's own focus styling is removed, that is `outline-none`, `outline-hidden` and every `focus:` or `focus-visible:` class that sets an outline, a ring, a border or a shadow (`ring-ring/50` is one), so that the `:focus-visible` rule of `theme.css` is the only thing that draws focus (`a11y-focus-ring`); (2) every other class that breaks a rule of this file is removed, or replaced with the utility of the component's entry (`comp-entries`); the likeliest are `color-no-opacity-shades`, `code-no-manual-dark`, `code-no-arbitrary-values`, `layout-breakpoints`, `type-scale-only`, `shape-radius`, `elev-floating` and `a11y-logical-sides`. Two things stay as generated: `outline-none` on a container that takes focus only so that reading starts there (the content of a dialog, a side sheet, a popover or a menu), and the hover, pressed and disabled classes, until `gap-hover-pressed` is closed. NEVER add other focus styling in its place. The PR that adds the component lists what was removed. |
 | `comp-entries` | MUST | A component takes its colours, heights, radius and border from its `components.*` entry, and from nowhere else. |
 | `comp-button-variants` | MUST | A button is one of five variants (`components.button-primary`, `components.button-secondary`, `components.button-outline`, `components.button-ghost`, `components.button-destructive`) at one of three heights (`sizes.control-sm`, `sizes.control`, `sizes.control-lg`); `sizes.control` is the default. |
 | `comp-button-one-primary` | MUST | An area (a page, a card, a dialog, a side sheet, a bar) has at most one primary button. Every other action in it is secondary, outline or ghost. |
 | `comp-words-over-icons` | MUST | A control carries a visible word. An icon may sit beside the word. Icon-only controls are allowed in four places only: rail items; close and dismiss buttons, including the close button of a tab; the two thumbs of `comp-thumbs`; and the widget launcher. Each has a tooltip and an accessible name (`comp-tooltip`, `a11y-names`). |
-| `comp-field` | MUST | An input, select or textarea uses `components.input` and has a visible label above it (`components.field-label`) and, where needed, help text below it (`components.field-help`). NEVER use the placeholder as the label. |
+| `comp-field` | MUST | An input, select or textarea uses `components.input` (in the widget, `components.widget-field`: `widget-surfaces`) and has a visible label above it (`components.field-label`) and, where needed, help text below it (`components.field-help`). NEVER use the placeholder as the label. |
 | `comp-field-error` | MUST | A field error is shown under its field with `components.field-error`; the field carries `aria-invalid="true"` and points to the message with `aria-describedby`. NEVER collect errors in a summary at the top of a form. |
 | `comp-link` | MUST | A link uses `components.link`. A link inside a sentence is also underlined, so that it does not differ from the words around it by colour alone; a link that stands alone (in a list, a table cell or a menu) need not be. |
 | `comp-tabs` | MUST | Tabs are segmented (`components.tabs`). A count is part of the tab's label. The selected tab carries the outline from `components.tabs` and `aria-selected="true"`. |
@@ -711,8 +712,8 @@ meantime.
 
 No rule that was in force has been retired: version 0.1 had no rule IDs. The IDs below were used in
 the proposal of 10 Dec 2026 (`proposals/2026-12-10-design-md-v1.md`) or in the review of version
-1.0, and were settled before version 1.0 took force. They are listed so that a citation in a review of that proposal can be
-followed, and they are never reused (`doc-ids-stable`).
+1.0, and were settled before version 1.0 took force. They are listed so that a citation in a
+review can be followed, and they are never reused (`doc-ids-stable`).
 
 | Retired ID | What it was | Settled by |
 | --- | --- | --- |
