@@ -1,0 +1,18 @@
+# P0 step 2: decisions log
+
+Mohsin's decisions on the step 2 build plan (sign-up, sign-in, two-factor, invitations, team),
+taken on 11 Dec 2026 from the architect's plan and, for D6 and D7, the product designer's
+recommendation. They become a PRD PR (`prd/<topic>`), ADR amendments (ARCH-06), story issues and a
+design story (ARCH-04d) once GitHub writes resume.
+
+| # | Date | Question | Decision | Options not taken |
+| --- | --- | --- | --- | --- |
+| D1 | 11 Dec 2026 | How is sign-in data stored? | One row per person with one place for the role (no separate membership table), and two-factor built in our own code to the security review's requirements; Better Auth stays for the rest. This changes two of the 9 Dec answers on ADR 0005, recorded by ARCH-06. Stop rule: if INFRA-10 fails one of its three proofs, a new ADR proposes dropping Better Auth. | Keep ADR 0005 as written (separate membership rows, the plugin's two-factor); drop Better Auth now |
+| D2 | 11 Dec 2026 | What goes into the step 2 PRD PR? | One PRD PR: section 15 rows for the 20 operations step 2 serves (8 exist, 12 new; verify email, recovery-code sign-in and inspect invitation join the named public list); TEN-02's cross-workspace ID answer becomes 400, not 422; section 14 rows updated (`password_hash`, `totp_secret_enc` moved, `ip_hash` dropped); split notes on TEN-02, IAM-01, IAM-02 and IAM-05; two or three `@ui @a11y` scenarios for IAM-02c. No change to the capability matrix. | Keep 422 with a special check and an ADR change |
+| D3 | 11 Dec 2026 | Step 2 does not fit the P0 budget | Raise the P0 budget by $250, to $1,450; everything stays in P0 and the Fable cap is unchanged. Mohsin edits `.claude/budget.json`. | Keep $1,200 and move TEN-02c, IAM-02c, IAM-07, IAM-02b to P1; decide at $560 spent |
+| D4 | 11 Dec 2026 | What can an owner do before verifying their email? | Sign in and use the admin area for 24 hours; nothing public (help centre, web form, widget, inbound email) works until verified; after 24 hours only the verify screen. Customers are held at once (WEB-05); invited agents are never held. | Held at once, like customers (needs a PRD edit); full use for 24 hours including public pages |
+| D5 | 11 Dec 2026 | Approve the splits and the enablers? | Yes. Twelve issues to create: TEN-02b, TEN-02c, IAM-01b, IAM-02b, IAM-02c, IAM-05b, INFRA-09, INFRA-10, INFRA-11, INFRA-12, ARCH-06, ARCH-04d. IAM-01a and IAM-02a keep the parent issues. Nothing is dropped. | None |
+| D6 | 11 Dec 2026 | Screens with no design spec | ARCH-04d in two parts. Part 1 now (about $15 to $25): the account card family (sign in, forgot and reset password, signup, verify email, accept invitation) as one template, with mockups for signup, sign in and one message card. Part 2 (about $20 to $30) before wave 12: the two-factor screens and the Team page with its dialogs and the settings menu. Run both as one story if IAM-02c's scenarios are in the PRD before wave 0. Waits for DESIGN.md v1 (PR #221). | One designer run for everything now; build from DESIGN.md patterns and review; APIs only in P0, screens in P1 |
+| D7 | 11 Dec 2026 | DESIGN.md forbids an error summary; the TEN-01 accessibility scenario needs one | Keep the PRD scenario and change DESIGN.md: the product designer writes a proposal for an error summary shown with inline errors, for Mohsin's approval (version 1.1). The scope (the signup form only, or every form of four or more fields) is decided in that proposal. The designer had recommended the PRD change instead. | Change the PRD to inline errors only, focus on the first invalid field |
+
+Still open: the 14 defaults in section 6 of the plan ("Defaults you can accept together").
