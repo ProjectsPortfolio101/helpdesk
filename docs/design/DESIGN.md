@@ -273,7 +273,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `color-surfaces` | MUST | The app canvas is `background`. Content sits on `card` surfaces with a `border`. Customer messages sit on `muted` (`components.message-customer`). |
 | `color-field-border` | MUST | The boundary of a control a person types in or switches (input, select, textarea, outline button, switch when off) is `input`. Card borders and dividers are `border`. NEVER use `border` as the only boundary of a control. WCAG 1.4.11. |
 | `color-pairs` | MUST | Text and icons are set only in a pair listed in the contrast table below. A pair that is not in the table is not allowed until it is added by a proposal with its computed ratio. The one pair the table cannot hold is text on a tenant's brand colour, which is not a token: `widget-brand-contrast` sets it. |
-| `color-no-opacity-shades` | NEVER | Make a new shade by putting opacity on a colour token (`bg-primary/10`, `text-foreground/60`, `outline-ring/50`). The contrast table no longer applies to the result. |
+| `color-no-opacity-shades` | NEVER | Make a new shade by putting opacity on a colour token (`bg-primary/10`, `text-foreground/60`, `outline-ring/50`). The contrast table no longer applies to the result. The one exception is the generated hover, pressed and disabled classes that `comp-generated-source` leaves in place. |
 
 ### Roles table (part of `color-roles`)
 
@@ -458,6 +458,7 @@ below say when a component is used and how it behaves.
 | ID | Strength | Rule |
 | --- | --- | --- |
 | `comp-source` | MUST | Screens are built from the shadcn/ui (Radix) components in `packages/ui`, themed only through `theme.css`. On one of those components, `className` sets layout only (size, position, gap). NEVER set a colour, radius, shadow or type size on a component from inside a feature. |
+| `comp-generated-source` | MUST | A shadcn/ui component is generated source, and once it is in `packages/ui` every rule of this file applies to it. Whoever adds one edits that source before it is committed: (1) the component's own focus styling is removed, that is `outline-none`, `outline-hidden` and every `focus:` or `focus-visible:` class that sets an outline, a ring, a border or a shadow (`ring-ring/50` is one), so that the `:focus-visible` rule of `theme.css` is the only thing that draws focus (`a11y-focus-ring`); (2) every class that breaks `color-no-opacity-shades`, `code-no-manual-dark`, `code-no-arbitrary-values`, `layout-breakpoints` or `elev-floating` is removed, or replaced with the token of the component's entry. Two things stay as generated: `outline-none` on a container that takes focus only so that reading starts there (the content of a dialog, a side sheet, a popover or a menu), and the hover, pressed and disabled classes, until `gap-hover-pressed` is closed. NEVER add other focus styling in its place. The PR that adds the component lists what was removed. |
 | `comp-entries` | MUST | A component takes its colours, heights, radius and border from its `components.*` entry, and from nowhere else. |
 | `comp-button-variants` | MUST | A button is one of five variants (`components.button-primary`, `components.button-secondary`, `components.button-outline`, `components.button-ghost`, `components.button-destructive`) at one of three heights (`sizes.control-sm`, `sizes.control`, `sizes.control-lg`); `sizes.control` is the default. |
 | `comp-button-one-primary` | MUST | An area (a page, a card, a dialog, a side sheet, a bar) has at most one primary button. Every other action in it is secondary, outline or ghost. |
@@ -679,7 +680,7 @@ meantime.
 | ID | Not designed or not decided | Until it is |
 | --- | --- | --- |
 | `gap-dark-mode` | There is no dark theme | `code-no-manual-dark` |
-| `gap-hover-pressed` | Hover, pressed and disabled colours have not been designed. The shadcn defaults apply as themed (`doc-shadcn-defaults`) | Do not design a hover treatment |
+| `gap-hover-pressed` | Hover, pressed and disabled colours have not been designed. The shadcn defaults apply as themed (`doc-shadcn-defaults`), and their generated classes stay (`comp-generated-source`) | Do not design a hover treatment |
 | `gap-scrim` | The dimmed layer behind a dialog or side sheet has no token | The shadcn default stands |
 | `gap-wide-screens` | Above 1,536 px the open item takes all spare width; no maximum line length is set for the thread | Build as written |
 | `gap-settings-narrow` | Settings pages below `breakpoints.lg` | Stop and ask |
