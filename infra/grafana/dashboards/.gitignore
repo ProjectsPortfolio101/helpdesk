@@ -4,3 +4,6 @@ build-spend.json
 # The generator writes build-spend.json.tmp-<pid> and renames it into place, so readers never see half a file.
 # A run killed between the write and the rename would otherwise leave this file in git status.
 build-spend.json.tmp-*
+# The INFRA-07 alert rules sit in .alerting/ (own .gitignore). Repeated here only because `pnpm format:check`
+# reads this file as an ignore list, and the generated JSON is not Prettier-formatted.
+build-spend-alerts.json

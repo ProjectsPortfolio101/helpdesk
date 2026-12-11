@@ -22,6 +22,7 @@ All notable changes to this project are recorded here. The format follows
 - INFRA-05 See the build's spend in depth. Mohsin can open the "Build spend" dashboard in Grafana to see
   spend by phase, agent, model and effort, their combinations, a forecast and the Fable cap, and it
   updates itself when the budget or phase files change. (Issue #190, PR #194)
+- INFRA-07 Warn Mohsin before the build budget runs out. Grafana shows a warning at 80% and a stop at 100% of the phase budget and of the spend cap on the Fable model, and it opens on the "Build spend" dashboard, which shows each status; alerts appear in Grafana only, with no email or chat message yet. (Issue #217, PR #223)
 
 ### Changed
 
@@ -33,6 +34,7 @@ All notable changes to this project are recorded here. The format follows
   Some rare SQL forms are still checked by review only; TEN-02 (#14) must close these before gate G4.
   Note: #164 was merged by hand, reverted in #170 to pass the merge gate, and re-applied in #171.
   (Issue #162, PR #171)
+- INFRA-05b Tidy up after the spend dashboard. The "Build spend" dashboard file is now written in one step, so it never shows a half-written file, and the build's board script points at the "Helpdesk build" board. (Issue #218, PR #220)
 
 ### Decided
 
@@ -47,6 +49,8 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-02b Chat design is settled before any chat code is written. Nothing changes for users yet: the
   team has agreed how chat rooms, message order, presence, routing and unverified chat requesters
   work (ADRs 0009 to 0013). (Issue #114, PR #186)
+- ARCH-05 Redesign the chat around conversations. Nothing changes for users yet: a chat is now a conversation that creates no ticket until someone turns it into one, as set out in ADRs 0014 to 0016. (Issue #212, PR #219)
+- ARCH-04a Choose the visual direction with four mood boards. Nothing changes for users yet: Mohsin chose direction A, calm and refined, with the Inter font; the boards are in `docs/design/moodboard`. (Issue #214, PR #222)
 
 ### Cut
 

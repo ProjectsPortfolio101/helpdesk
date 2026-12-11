@@ -36,8 +36,8 @@ The milestones and labels already exist. Do these steps once, signed in as **you
 
 1. Go to <https://github.com/orgs/ProjectsPortfolio101/projects> and click **New project**.
 2. Choose the **Board** template, name it `Helpdesk build`, and click **Create project**.
-3. Note the number at the end of the URL. The "Helpdesk build" board is project number **2**
-   (`.../projects/2`). Add `export BOARD_NUMBER=2` to `~/.zshrc` on the Mac mini.
+3. Note the number at the end of the URL (`.../projects/2`). If it is not `2`, add
+   `export BOARD_NUMBER=<number>` to `~/.zshrc` on the Mac mini.
 4. Top right **⋯ → Settings**: set visibility to **Public** if you want it on your portfolio
    (the repo is public), or leave it Private.
 5. Still in Settings, **Manage access → Invite collaborators**: add the bot account with **Write**.
@@ -55,12 +55,12 @@ in this order:
 
 ### 3. Extra fields
 
-`Start date` and `Target date` are **organisation-level issue fields**, not project fields. You do
-not add them in the project settings. `scripts/board.sh <issue> --dates` sets them through the
-issue-field API, and the Roadmap view reads them from the issues. The **Status** field stays a
-project single-select field, set up in step 2.
+**⋯ → Settings → + New field**:
 
-The orchestrator fills the dates with the phase window so the roadmap has bars.
+- `Start date`, type **Date**
+- `Target date`, type **Date**
+
+The orchestrator fills these with the phase window so the roadmap has bars.
 
 ### 4. Built-in automations
 
@@ -110,26 +110,23 @@ Then, after the first story issue exists, test: `scripts/board.sh <issue-number>
    - **Secret Protection**: secret scanning and **Push protection** both Enabled.
    - **Code scanning → CodeQL analysis**: leave it **not set up**. Do not click "Set up → Default":
      the `codeql` workflow in this repo is the advanced setup, and default setup would replace it.
-3. **Make `gitleaks` and `verify` required checks** (repo **Settings**, left sidebar under *Code and
-   automation*, **Rules → Rulesets**). Both are required: `gitleaks` from `secret-scan.yml`, and
-   `verify` from `verify.yml`.
+3. **Make `gitleaks` a required check** (repo **Settings**, left sidebar under *Code and
+   automation*, **Rules → Rulesets**):
    1. Click the ruleset named **main**.
    2. Scroll to **Rules** (under "Branch rules") and tick **Require status checks to pass**.
-   3. Click **+ Add checks**, type `gitleaks`, and pick the one from **GitHub Actions**. Then add
-      `verify` the same way. A check only appears in the search once it has run at least once.
+   3. Click **+ Add checks**, type `gitleaks`, and pick the one from **GitHub Actions**.
    4. Leave "Require branches to be up to date before merging" unticked.
    5. Click **Save changes** at the bottom.
-   Check that both `gitleaks` and `verify` are listed under the required checks.
+   When INFRA-01 lands, repeat steps 1 to 5 for `verify`. The check only appears in the search
+   once it has run at least once, which `gitleaks` already has.
 4. Restart the orchestrator session on the Mac (`git pull` on `main` first) so it reads the new
    instructions.
 
-## Renovate pull requests
+## Dependabot pull requests
 
-Dependency updates come from Renovate (ADR 0001) on `renovate/*` branches. The merge gate does not
-merge them. Review and merge them yourself on GitHub once `verify` is green.
-
-Dependabot version updates are off: the repository has no `.github/dependabot.yml`. Dependabot
-security alerts and security updates stay on (step 7.2).
+They come from `dependabot/*` branches, which the merge gate does not merge. Review and merge them
+yourself on GitHub once CI is green. INFRA-01 adds the `npm` (pnpm) and `docker` ecosystems to
+`.github/dependabot.yml` once `package.json` and Dockerfiles exist.
 
 ## On your phone (GitHub app)
 
