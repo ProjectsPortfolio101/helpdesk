@@ -411,8 +411,13 @@ describe(`${ids.slice} (@unit)`, () => {
   test('@INFRA-05 every query on cost or token counters filters by agent, model and effort', () => {
     const d = dashboard();
     // The Fable cap panels are project-wide by design and are checked by their own test below.
+    // INFRA-07 criterion 3 (Mohsin, 10 Dec 2026): the two status panels show budget-wide totals, the figure budget-gate.sh reads; exempt by exact title, no other panel.
+    const BUDGET_WIDE_STATUS = Object.values(STATUS_TITLES);
     const queries = allExprs(d).filter(
-      ({ title, expr }) => hasCostOrTokens(expr) && !PROJECT_WIDE.includes(title),
+      ({ title, expr }) =>
+        hasCostOrTokens(expr) &&
+        !PROJECT_WIDE.includes(title) &&
+        !BUDGET_WIDE_STATUS.includes(title),
     );
     assert.ok(queries.length >= 10, `expected many cost/token queries, found ${queries.length}`);
     const filters = [
