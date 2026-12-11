@@ -81,6 +81,7 @@ To see them:
 
 1. Open `http://localhost:3001`.
 2. Open the menu, then choose **Alerting** and **Alert rules**.
+3. Open the folder **Build spend**, then the group **build-spend-budget**. The group is collapsed until you open it.
 
 A fired alert stays in the list until its condition clears.
 
@@ -89,7 +90,21 @@ A fired alert stays in the list until its condition clears.
 - At 80% of the phase budget, the budget gate asks you to approve each new delegation (each time the
   orchestrator hands work to an agent).
 - At 100%, the budget gate stops new delegations.
-- To raise a limit, edit `.claude/budget.json`. Grafana updates within about a minute. No restart is needed.
+- To raise a limit, edit `.claude/budget.json`. No restart is needed. The alerts update within about 90 seconds.
+
+### How quickly the alerts change
+
+A change to `.claude/budget.json` or `docs/phase.json` usually reaches the alerts in under a minute. Testing
+measured 27 to 58 seconds. Allow up to about 90 seconds.
+
+A small service called `alert-reload` tells Grafana to read the new rules. It runs with the rest of the
+stack, so you do not need to touch it.
+
+After you edit a limit or start a new phase, a fired alert can show **Normal** for under a minute while
+Grafana reloads. If spend is still over the line, the alert fires again.
+
+Starting a new phase in `docs/phase.json` clears the old phase's alerts within about 15 seconds. The Fable
+cap alerts are not affected.
 
 ### Why a warning can stay on
 
