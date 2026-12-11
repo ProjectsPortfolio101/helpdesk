@@ -2773,14 +2773,15 @@ Scenario: Widget sets no cookies
 Scenario: Branding applies
   Given Marco set the brand colour #1F6FEB and the greeting "Hi, how can we help?"
   When a visitor opens the widget
-  Then the launcher and header use that colour
+  Then the launcher, the header, the visitor's own messages and the main button use that colour
+  And text on that colour is white or black, whichever contrasts more with it
   And the greeting shows
 
 @CHT-01 @ui @a11y
 Scenario: A low-contrast brand colour is flagged
-  Given the widget header text is white
+  Given the widget is shown on a white page
   When Marco saves the brand colour #FFFF00
-  Then he sees "Text on this colour is hard to read (contrast below 4.5:1)"
+  Then he sees "This colour is hard to see on a white page (contrast below 3:1)"
 
 @CHT-01 @api @security
 Scenario Outline: Only admins change widget settings
@@ -2811,6 +2812,8 @@ Scenario Outline: Widget works with a keyboard and a screen reader
 | Term or number | Value |
 | --- | --- |
 | Within 1 second | Launcher visible within 1 s of the host page's load event, cable profile (5 Mbps, 28 ms RTT) in Playwright |
+| Brand colour | Used on the launcher, the header, the visitor's own messages and the main button; agents' messages and the rest of the widget stay neutral |
+| Text on the brand colour | White or black, whichever has the higher contrast ratio with the brand colour (WCAG 2.2) |
 
 **Rules:** keyboard operable and screen-reader labelled (WCAG 2.2 AA); widget runs in an iframe so host-page CSS cannot leak in (checked by: review); widget bundle under 60 KB gzipped (checked by: CI bundle-size budget, PERF-05). **Out of scope:** mobile SDKs, proactive chat triggers (V1).
 
