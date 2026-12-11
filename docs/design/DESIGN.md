@@ -472,7 +472,7 @@ The budget itself: 72 + 380 + 460 + 300 + 4 × 16 = 1,276, which is at most 1,28
 
 | ID | Strength | Rule |
 | --- | --- | --- |
-| `shape-radius` | MUST | Cards, buttons, inputs, menus, alert bars, dialogs and side sheets use `rounded.base`. A tab inside a track uses `rounded.md`. Badges and the dot inside them, avatars, status dots and switches use `rounded.full`. Skeleton blocks and the tops of chart bars use `rounded.sm`. The widget uses `widget-shape`. NEVER use another radius. |
+| `shape-radius` | MUST | Cards, buttons, inputs, menus, alert bars, dialogs and side sheets use `rounded.base`. A tab inside a track uses `rounded.md`. Badges, avatars, status dots and switches use `rounded.full`. Skeleton blocks and the tops of chart bars use `rounded.sm`. The widget uses `widget-shape`. NEVER use another radius. |
 
 ## Motion & Micro-interaction
 
