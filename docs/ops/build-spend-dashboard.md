@@ -54,3 +54,45 @@ docker compose restart spend-dashboard
 
 Restart it after you edit the planned weeks in `BUILD-PLAN.md`, because that file is read as a single
 copy. Editing `docs/phase.json` or `.claude/budget.json` needs no restart.
+
+## Budget warnings
+
+The dashboard and Grafana warn you when the current phase or the Fable cap nears its limit. The
+warnings stay inside Grafana. Nothing is sent by email, phone or chat. You chose this on 10 Dec 2026.
+
+### What the status row says
+
+The top row has two panels: **Phase budget status** and **Fable cap status**. Each shows one of three
+phrases, in words and in colour:
+
+- **Within budget** (blue): under 80% of the limit.
+- **Warning: 80% reached** (amber): 80% or more, but under 100%.
+- **Stopped: 100% reached** (red): 100% or more.
+
+Each panel also shows the dollars spent and the limit. The phase panel uses the budget for the current
+phase in `.claude/budget.json`. The Fable cap panel counts Fable model spend over the last 120 days.
+
+### The four alerts
+
+Grafana holds four alert rules: **Phase P0 budget at 80%**, **Phase P0 budget at 100%**, **Fable cap at
+80%** and **Fable cap at 100%**. The phase name follows `docs/phase.json`.
+
+To see them:
+
+1. Open `http://localhost:3001`.
+2. Open the menu, then choose **Alerting** and **Alert rules**.
+
+A fired alert stays in the list until its condition clears.
+
+### What each level means for the build
+
+- At 80% of the phase budget, the budget gate asks you to approve each new delegation (each time the
+  orchestrator hands work to an agent).
+- At 100%, the budget gate stops new delegations.
+- To raise a limit, edit `.claude/budget.json`. Grafana updates within about a minute. No restart is needed.
+
+### Why a warning can stay on
+
+Spend is a running total. It does not fall when the work stops, so a quiet day does not clear an alert.
+An alert clears only when spend is back under its line, or when the limit is raised. In practice, raising
+the limit is how a warning clears.
