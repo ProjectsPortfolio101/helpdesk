@@ -560,7 +560,7 @@ its own rules where it differs; every other rule of this file applies to it as w
 
 | ID | Strength | Rule |
 | --- | --- | --- |
-| `code-no-raw-palette` | NEVER | Use a Tailwind palette colour or a literal colour in a class, a style or a stylesheet: `bg-blue-500`, `text-slate-600`, `border-gray-200`, `bg-white`, `text-black`, a hex value, `rgb()` or `oklch()`. Use the utility of the token (`bg-primary`, `text-muted-foreground`, `bg-card`). `theme.css` is the only file that holds colour values. |
+| `code-no-raw-palette` | NEVER | Use a colour utility whose name is not a colour token of this file (every class of Tailwind's built-in palette is one), or write a colour value in a class, a style or a stylesheet: a hex value, `rgb()`, `oklch()` or a CSS colour name. Use the utility of the token (`bg-primary`, `text-muted-foreground`, `bg-card`). `transparent` and `current` are not colours and are allowed. `theme.css` is the only file that holds colour values. Pairs 1, 3 and 4 show the pattern. |
 | `code-no-arbitrary-values` | NEVER | Use a value in square brackets: `w-[380px]`, `rounded-[10px]`, `p-[18px]`, `text-[13px]`, `min-[1276px]:`. Use the named utility of the token. If no token fits, `doc-stop-and-ask`. |
 | `code-no-manual-dark` | NEVER | Write a `dark:` variant, or choose any colour for a dark theme. Dark mode is `gap-dark-mode`; when it comes it will be a second set of token values, not classes on components. |
 | `code-no-custom-z` | NEVER | Write a `z-` utility or a `z-index`: `z-10`, `z-50`, `z-[999]`. Layers come from the overlay components (dialog, side sheet, popover, tooltip, toast), which stack themselves, and from the order of elements. |
