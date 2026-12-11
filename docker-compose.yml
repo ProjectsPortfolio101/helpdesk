@@ -195,7 +195,7 @@ services:
   # restart. It calls Grafana's admin provisioning API (POST /api/admin/provisioning/alerting/reload), which needs the
   # admin login: the password comes from .env through compose, never from the repo. It is a separate service from the
   # generator so that the one with the network and the password only reads a file, and the one that writes files has
-  # no network. Read-only root, no capabilities, rules folder mounted read-only; /tmp (memory) holds its state.
+  # no network. Read-only root, no capabilities, rules folder mounted read-only; /state (a private tmpfs, memory only) holds its state.
   alert-reload:
     image: node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
     working_dir: /repo
@@ -207,7 +207,7 @@ services:
     user: '${HOST_UID:-1000}:${HOST_GID:-1000}' # same as spend-dashboard: never root
     read_only: true
     tmpfs:
-      - /tmp:uid=${HOST_UID:-1000},gid=${HOST_GID:-1000}
+      - /state:uid=${HOST_UID:-1000},gid=${HOST_GID:-1000},mode=0700
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     volumes:

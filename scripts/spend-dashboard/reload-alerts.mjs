@@ -10,7 +10,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const RULES_FILE = process.env.ALERT_RULES_FILE ?? '/rules/build-spend-alerts.json';
-const STATE_FILE = process.env.RELOAD_STATE_FILE ?? '/tmp/alert-reload.state';
+// A directory only this service owns (a private tmpfs in compose), not the shared /tmp: a temp name there can be
+// predicted and pre-created by another process (CodeQL js/insecure-temporary-file); here nobody else can write.
+const STATE_FILE = process.env.RELOAD_STATE_FILE ?? '/state/alert-reload.state';
 
 /** SHA-256 of the rules file as it is now, or null when the generator has not written it yet. */
 function rulesHash() {
