@@ -362,8 +362,16 @@ const COST_METRIC = 'claude_code_cost_usage_total';
 const WARN_WINDOW = '180d';
 /** The two warning levels, in percent of the limit. 80 matches the budget gate's "ask"; 100 its "deny". */
 const WARN_LEVELS = [80, 100];
-/** Status codes the panels map to words. 0 = within budget, 1 = at 80%, 2 = at 100% or more. */
-const STATUS_WORDS = { 0: 'Within budget', 1: 'Warning: 80% reached', 2: 'Stopped: 100% reached' };
+/**
+ * Status codes the panels map to words: 0.5 = within budget, 1.5 = at 80%, 2.5 = at 100% or more. The
+ * halves are deliberate. Grafana applies a panel's value mappings to every value in it, and a spend of
+ * exactly $0 (the first minutes of a phase) would otherwise be shown as the word for code 0.
+ */
+const STATUS_WORDS = {
+  0.5: 'Within budget',
+  1.5: 'Warning: 80% reached',
+  2.5: 'Stopped: 100% reached',
+};
 
 /**
  * Spend of the current phase in USD, the figure `budget-gate.sh` reads, which is
@@ -411,11 +419,19 @@ function warningScopes({ phases, fableCap, current }) {
     {
       key: 'phase',
       name: `Phase ${cur.id}`,
+      label: `Phase ${cur.id} budget`,
       noun: 'budget',
       limit: cur.budget,
       spend: phaseSpendExpr(cur.start),
     },
-    { key: 'fable', name: 'Fable cap', noun: 'cap', limit: fableCap, spend: FABLE_SPEND_EXPR },
+    {
+      key: 'fable',
+      name: 'Fable cap',
+      label: 'Fable cap',
+      noun: 'cap',
+      limit: fableCap,
+      spend: FABLE_SPEND_EXPR,
+    },
   ];
 }
 
@@ -440,7 +456,7 @@ function alertRule(scope, pct) {
     // Grafana creates the folder from the group's `folder` title and ignores this key; it is here so that each
     // rule names its folder on its own, which the INFRA-07 test reads. Not a secret, not a real folder uid.
     folderUID: ALERT_FOLDER_UID,
-    title: `${scope.name} ${scope.noun} at ${pct}%`,
+    title: `${scope.label} at ${pct}%`,
     condition: 'E',
     data: [
       {
@@ -477,7 +493,7 @@ function alertRule(scope, pct) {
     isPaused: false,
     labels: { scope: scope.key, level: String(pct) },
     annotations: {
-      summary: `${scope.name} ${scope.noun}: ${pct}% reached`,
+      summary: `${scope.label}: ${pct}% reached`,
       description:
         `Spent {{ printf "$%.2f" $values.B.Value }} of the $${limit} ${scope.noun} ({{ printf "%.0f" $values.C.Value }}%). ` +
         `The alert clears when spend falls back under ${pct}% or the limit is raised in .claude/budget.json.`,
@@ -504,9 +520,9 @@ export function buildAlertRules(inputs) {
 
 /**
  * The two status panels at the top of the dashboard: "Phase budget status" and "Fable cap status".
- * Each shows a status word (value-mapped from a 0/1/2 code, with colour), the spend and the limit.
- * Only the code is mapped; the dollar tiles carry an empty mapping list so a spend that happens to
- * equal 1 or 2 is never shown as a status.
+ * Each shows a status word (value-mapped from a 0.5/1.5/2.5 code, with colour), the spend and the limit.
+ * Grafana applies the mapping to the dollar tiles too (an override cannot switch it off), so the codes
+ * are chosen to be numbers a dollar figure will not equal.
  */
 function statusPanels(inputs) {
   const [phase, fable] = warningScopes(inputs);
@@ -524,7 +540,6 @@ function statusPanels(inputs) {
   const dollars = (name) => ({
     matcher: { id: 'byName', options: name },
     properties: [
-      { id: 'mappings', value: [] },
       { id: 'unit', value: 'currencyUSD' },
       { id: 'decimals', value: 2 },
       { id: 'color', value: { mode: 'fixed', fixedColor: 'text' } },
@@ -537,9 +552,13 @@ function statusPanels(inputs) {
       `${what} Good is "Within budget" in blue. The word turns amber at 80% of the limit and red at 100%, the same points where the budget gate asks and then stops, and Grafana's alert list then holds a matching alert. The dollars are what has been spent and the limit from .claude/budget.json.`,
       [x, 0, 12, 5],
       [
-        target('A', `((${pct} >= bool ${WARN_LEVELS[0]}) + (${pct} >= bool ${WARN_LEVELS[1]}))`, {
-          legendFormat: 'Status',
-        }),
+        target(
+          'A',
+          `(0.5 + (${pct} >= bool ${WARN_LEVELS[0]}) + (${pct} >= bool ${WARN_LEVELS[1]}))`,
+          {
+            legendFormat: 'Status',
+          },
+        ),
         target('B', scope.spend, { legendFormat: 'Spent' }),
         target('C', `vector(${scope.limit})`, { legendFormat: 'Limit' }),
       ],
