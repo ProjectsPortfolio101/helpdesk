@@ -59,7 +59,7 @@ describe('@INFRA-07 Alert rules fire at 80% and 100% of the phase budget and of 
     const f = found();
     const rules = fourRules();
     const uids = rules.map((r) => r.rule.uid);
-    assert.equal(new Set(uids).size, 4, `rule uids must be unique and set: ${uids}`);
+    assert.equal(new Set(uids).size, 4, `rule uids must be unique and set: ${uids.join(', ')}`);
     for (const { rule } of rules) {
       assert.ok(
         rule.folderUID || f.rules.find((x) => x.rule === rule).group,
