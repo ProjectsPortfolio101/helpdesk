@@ -6,9 +6,9 @@
 #   - every image is name:version@sha256:digest, multi-arch (arm64 and amd64); Renovate bumps both parts
 #   - every service has a health check
 #   - one Prometheus only: the one inside grafana/otel-lgtm, on host port 9090 (budget-gate reads it)
-# Memory limits add up to 6.81 GiB (postgres 1, valkey 0.25, seaweedfs 0.75, mailpit 0.125, ollama 2,
-# otel-lgtm 2.5, backup 0.125, spend-dashboard 0.0625), inside the 8 GB Docker Desktop allowance on the
-# Mac mini and leaving 1.19 GiB for the api, worker and web that INFRA-02b adds. Limits are ceilings, not use: measured use is
+# Memory limits add up to 6.88 GiB (postgres 1, valkey 0.25, seaweedfs 0.75, mailpit 0.125, ollama 2,
+# otel-lgtm 2.5, backup 0.125, spend-dashboard 0.0625, alert-reload 0.0625), inside the 8 GB Docker Desktop
+# allowance on the Mac mini and leaving 1.12 GiB for the api, worker and web that INFRA-02b adds. Limits are ceilings, not use: measured use is
 # about 1 GiB. otel-lgtm has the biggest margin because QA saw 1.77 GiB just after a start.
 
 services:
@@ -126,6 +126,8 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       # Keep build-spend history for the whole MVP (the old Prometheus kept 180 days too).
       PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=180d
+      # http://localhost:3001 opens the "Build spend" dashboard, so the status row is the first thing seen (INFRA-07).
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/helpdesk-dashboards/build-spend.json
     extra_hosts:
       - 'host.docker.internal:host-gateway' # Linux; Docker Desktop already provides the name
     ports:
@@ -138,6 +140,9 @@ services:
       - ./infra/otel-lgtm/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
       - ./infra/otel-lgtm/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/helpdesk.yaml:ro
       - ./infra/grafana/dashboards:/otel-lgtm/helpdesk-dashboards:ro
+      # The four budget-warning alert rules (INFRA-07), in a hidden sub-folder of the dashboards folder that the
+      # dashboard loader skips. Grafana reads them at start-up; the alert-reload service makes it re-read them.
+      - ./infra/grafana/dashboards/.alerting:/otel-lgtm/grafana/conf/provisioning/alerting:ro
     healthcheck:
       test: ['CMD', '/otel-lgtm/docker/healthcheck.sh']
       interval: 10s
@@ -183,6 +188,42 @@ services:
       retries: 3
       start_period: 15s
     mem_limit: 64m
+    restart: unless-stopped
+
+  # Makes a running Grafana re-read the budget-warning alert rules after the generator rewrites them (INFRA-07).
+  # Grafana loads file-provisioned alert rules at start-up only, so without this a new budget or phase would need a
+  # restart. It calls Grafana's admin provisioning API (POST /api/admin/provisioning/alerting/reload), which needs the
+  # admin login: the password comes from .env through compose, never from the repo. It is a separate service from the
+  # generator so that the one with the network and the password only reads a file, and the one that writes files has
+  # no network. Read-only root, no capabilities, rules folder mounted read-only; /tmp (memory) holds its state.
+  alert-reload:
+    image: node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
+    working_dir: /repo
+    command: ['node', 'scripts/spend-dashboard/reload-alerts.mjs']
+    environment:
+      GRAFANA_URL: http://otel-lgtm:3000
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      ALERT_RULES_FILE: /rules/build-spend-alerts.json
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}' # same as spend-dashboard: never root
+    read_only: true
+    tmpfs:
+      - /tmp:uid=${HOST_UID:-1000},gid=${HOST_GID:-1000}
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    volumes:
+      - ./scripts/spend-dashboard:/repo/scripts/spend-dashboard:ro
+      - ./infra/grafana/dashboards/.alerting:/rules:ro
+    healthcheck:
+      # Healthy only when Grafana has loaded the rules file as it is now (it compares a hash of the file).
+      test: ['CMD', 'node', 'scripts/spend-dashboard/reload-alerts.mjs', '--check']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    mem_limit: 64m
+    depends_on:
+      otel-lgtm:
+        condition: service_healthy
     restart: unless-stopped
 
   # Nightly encrypted pg_dump (SEC-09). Built once from infra/backup/Dockerfile (pg_dump 18 matching the
