@@ -21,7 +21,13 @@ import {
   startPrometheus,
   until,
 } from './lib/budget-warnings.mjs';
-import { ROOT, mappedText, panelByTitle, resolveExpr } from './lib/spend-dashboard.mjs';
+import {
+  ROOT,
+  loadDashboard,
+  mappedText,
+  panelByTitle,
+  resolveExpr,
+} from './lib/spend-dashboard.mjs';
 
 /** Spend, as the budget gate measures it, on a live exporter and on one that went quiet 30 minutes ago. */
 let live;
@@ -285,17 +291,34 @@ describe('@INFRA-07 Opening Grafana lands on the "Build spend" dashboard (@integ
   after(() => grafana?.stop());
 
   test('@INFRA-07 the home page of Grafana (what http://localhost:3001 opens, signed out) is the "Build spend" dashboard', async () => {
-    const get = async (path) => (await fetch(`${grafana.base}${path}`)).json();
-    let home = await get('/api/dashboards/home');
-    if (home.redirectUri) {
-      const uid = /\/d\/([^/]+)/.exec(home.redirectUri)?.[1];
-      assert.ok(uid, `home redirects to ${home.redirectUri}, not to a dashboard`);
-      home = await get(`/api/dashboards/uid/${uid}`);
-    }
+    // What a signed-out browser does: ask for the home page and follow the redirect Grafana answers with.
+    const res = await fetch(`${grafana.base}/api/dashboards/home`);
+    assert.equal(res.status, 200, 'a signed-out visitor must be able to ask for the home page');
+    const { redirectUri } = await res.json();
+    const target = /^\/d\/([^/]+)\/([^/?]+)/.exec(redirectUri ?? '');
+    assert.ok(
+      target,
+      `Grafana's home is not a dashboard: it answered ${JSON.stringify(redirectUri)}`,
+    );
     assert.equal(
-      home.dashboard?.title,
-      'Build spend',
-      `Grafana's home answered: ${JSON.stringify(home).slice(0, 200)}`,
+      target[2],
+      'build-spend',
+      `the home page redirects to ${redirectUri}, not to "Build spend"`,
+    );
+    // The page behind that address is built in memory from the path setting and a signed-out Viewer may not
+    // read it through the API (403), so read it as admin and compare it with the generated dashboard.
+    const auth = `Basic ${Buffer.from(`admin:${grafana.adminPassword}`).toString('base64')}`;
+    const home = await fetch(`${grafana.base}/api/dashboards/uid/${target[1]}`, {
+      headers: { authorization: auth },
+    });
+    assert.equal(home.status, 200, `the dashboard behind ${redirectUri} could not be read`);
+    const { dashboard } = await home.json();
+    assert.equal(dashboard?.title, 'Build spend');
+    const titles = (d) => (d.panels ?? []).map((p) => p.title).sort();
+    assert.deepEqual(
+      titles(dashboard),
+      titles(loadDashboard()),
+      'the home dashboard is not the generated "Build spend" dashboard',
     );
   });
 });

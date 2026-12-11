@@ -424,7 +424,8 @@ export async function until(check, what, ms = 20_000) {
  * the compose file defines them) in a throwaway compose project, with a random host port for Grafana and
  * no named volume, so it never touches the developer's running stack, its data or its ports. The compose
  * file is read through `docker compose config` with an empty env file and dummy passwords, so no `.env`
- * is read. Returns `{ base, stop() }` where `base` is Grafana's URL. Needs Docker and about 2.5 GB.
+ * is read. Returns `{ base, adminPassword, stop() }`: `base` is Grafana's URL, `adminPassword` the throwaway
+ * password of the `admin` user (for reading what a signed-out viewer may not). Needs Docker and about 2.5 GB.
  */
 export async function startGrafanaFromCompose(root) {
   const dir = mkdtempSync(join(tmpdir(), 'infra07-grafana-'));
@@ -486,7 +487,7 @@ export async function startGrafanaFromCompose(root) {
       'Grafana to answer /api/health',
       150_000,
     );
-    return { base: url, stop };
+    return { base: url, adminPassword: env.GRAFANA_ADMIN_PASSWORD, stop };
   } catch (e) {
     stop();
     throw e;
