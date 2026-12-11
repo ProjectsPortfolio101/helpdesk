@@ -1,6 +1,8 @@
 # ADR 0013: A chat visitor without a verified identity is a new `user` row that can never hold `email`; what they typed is kept apart, and an agent's merge moves the ticket's requester and nothing else
 
-- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Status: **Superseded by ADR 0016** (ARCH-05, #212, 10 Dec 2026). A chat visitor is no longer a
+  `user` row: there is no unverified requester and no merge. None of the columns below was
+  built. Do not build from this file; it is kept for the record and nothing is deleted.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114), run 4 of 4, the last ADR of the story. Builds on ADR 0002 (`user`,
   `UNIQUE (tenant_id, email)`), ADR 0006 (event log, lock order, erasure), ADR 0008 section 14
@@ -90,6 +92,8 @@ and the rule condition "requester is verified"); it is always false on an unveri
 | C. During the chat, but the panel keeps "Unverified" and hides the customer's tickets until the chat ends, and the visitor's later messages are still written as the unverified row | The link is made at once. | More code than B: two rules in the panel and one more in ADR 0010 step 3, and the customer's SLA and rules apply to the chat from the merge on. Offered to Mohsin at G0 (question 5). |
 
 ## Decision
+
+> **Superseded by ADR 0016 sections 1 to 10 (ARCH-05).** Kept for the record.
 
 ### 1. The columns
 
@@ -448,6 +452,8 @@ No path is new, so `repo-structure.md` is unchanged.
 
 ## How it is tested (fitness checks)
 
+> **Superseded by ADR 0016 fitness table (ARCH-05).** Kept for the record.
+
 Integration tests use Testcontainers and the two-tenant helper of `packages/testing`. Each row is
 added to the named story's acceptance criteria by the orchestrator.
 
@@ -482,6 +488,8 @@ added to the named story's acceptance criteria by the orchestrator.
 
 ## Follow-ups this decision causes
 
+> **Superseded by ADR 0016 follow-ups (ARCH-05).** Kept for the record.
+
 | What | Story |
 | --- | --- |
 | Expand migration: the four `user` columns, `ticket.unverified_requester_id`, the constraints and indexes of section 1, `tenant_settings.chat_require_email` (security review). The start-chat use case sets `unverified_requester_id`. `StartChatRequest.email` becomes optional (422 when the setting is on). The widget's bootstrap answer says whether the address is required. `resolveChatRequester`. `User` gains `unverified_visitor`, `unverified_email`, `merged_into_id`; `GET /users` gains the filters. `findCustomerByEmail` and `requesterMailAddress`, the one function for each job. How a portal session reaches `POST /chat/sessions`, with IAM-08. Update `data-model.md` | CHT-02 |
@@ -513,6 +521,8 @@ added to the named story's acceptance criteria by the orchestrator.
   out (events carry no personal data); they read the user by ID.
 
 ## Questions Mohsin checks at G0
+
+> **Superseded by ADR 0016 questions; these are not asked (ARCH-05).** Kept for the record.
 
 1. **A visitor who is not signed in always becomes a new, separate person,** even when they
    type an address you already have, and even when nobody has it yet. What they typed is kept as

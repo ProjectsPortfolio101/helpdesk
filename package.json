@@ -9,8 +9,8 @@
   },
   "scripts": {
     "verify": "bash scripts/verify.sh",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path infra/grafana/dashboards/.gitignore",
+    "format:check": "prettier --check . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path infra/grafana/dashboards/.gitignore",
     "lint": "oxlint --type-aware --deny-warnings && eslint --max-warnings 0 .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
@@ -24,7 +24,10 @@
     "stack:up": "docker compose up -d --wait --wait-timeout 180",
     "stack:down": "docker compose down",
     "test:stack": "node --test tests/infra/INFRA-02a.stack.test.mjs",
-    "test:infra-static": "node --test tests/infra/INFRA-02a.static.test.mjs",
+    "test:infra-static": "node scripts/spend-dashboard/generate.mjs && node --test tests/infra/INFRA-02a.static.test.mjs tests/infra/INFRA-05.static.test.mjs tests/infra/INFRA-05b.static.test.mjs",
+    "test:infra-prometheus": "node scripts/spend-dashboard/generate.mjs && INFRA05_PROM_IMAGE=${INFRA05_PROM_IMAGE:-prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06} node --test tests/infra/INFRA-05.prometheus.test.mjs",
+    "spend-dashboard": "node scripts/spend-dashboard/generate.mjs",
+    "spend-dashboard:check": "node scripts/spend-dashboard/generate.mjs --check",
     "prepare": "lefthook install"
   },
   "lint-staged": {

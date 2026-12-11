@@ -6,9 +6,9 @@
 #   - every image is name:version@sha256:digest, multi-arch (arm64 and amd64); Renovate bumps both parts
 #   - every service has a health check
 #   - one Prometheus only: the one inside grafana/otel-lgtm, on host port 9090 (budget-gate reads it)
-# Memory limits add up to 6.75 GiB (postgres 1, valkey 0.25, seaweedfs 0.75, mailpit 0.125, ollama 2,
-# otel-lgtm 2.5, backup 0.125), inside the 8 GB Docker Desktop allowance on the Mac mini and leaving
-# 1.25 GiB for the api, worker and web that INFRA-02b adds. Limits are ceilings, not use: measured use is
+# Memory limits add up to 6.81 GiB (postgres 1, valkey 0.25, seaweedfs 0.75, mailpit 0.125, ollama 2,
+# otel-lgtm 2.5, backup 0.125, spend-dashboard 0.0625), inside the 8 GB Docker Desktop allowance on the
+# Mac mini and leaving 1.19 GiB for the api, worker and web that INFRA-02b adds. Limits are ceilings, not use: measured use is
 # about 1 GiB. otel-lgtm has the biggest margin because QA saw 1.77 GiB just after a start.
 
 services:
@@ -145,6 +145,44 @@ services:
       retries: 30
       start_period: 40s
     mem_limit: 2560m
+    restart: unless-stopped
+
+  # Keeps the "Build spend" dashboard current (INFRA-05). It regenerates infra/grafana/dashboards/build-spend.json
+  # from docs/phase.json, .claude/budget.json and BUILD-PLAN.md every 15 seconds and writes only on a change,
+  # so a phase or budget edit shows up in Grafana with no command and can never fail `pnpm verify`.
+  # Least privilege: no network, read-only root file system, no capabilities, inputs mounted read-only; the
+  # only writable mount is the dashboards folder. BUILD-PLAN.md is a single-file mount (the repo root holds
+  # .env, so it is not mounted whole). An edit that replaces that file leaves the container on the old copy
+  # with no warning (the health check reads the same stale copy and stays healthy), so after editing the
+  # planned weeks run `docker compose restart spend-dashboard`. Planned weeks change rarely.
+  spend-dashboard:
+    image: node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
+    working_dir: /repo
+    command: ['node', 'scripts/spend-dashboard/generate.mjs', '--watch']
+    # Runs as the invoking user, not as a fixed uid: on Linux a bind mount keeps the host owner, so a fixed
+    # uid 1000 gets "permission denied" in the dashboards folder unless the host user happens to be 1000.
+    # Set HOST_UID and HOST_GID (`id -u`, `id -g`) in .env on Linux; the default 1000 suits Docker Desktop on
+    # macOS, where the file share ignores the uid. Never root.
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
+    network_mode: none # reads files and writes one file; it never needs the network
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    volumes:
+      - ./scripts/spend-dashboard:/repo/scripts/spend-dashboard:ro
+      - ./docs:/repo/docs:ro
+      - ./.claude:/repo/.claude:ro # a folder, not the one file, so an editor that replaces budget.json is still seen
+      - ./BUILD-PLAN.md:/repo/BUILD-PLAN.md:ro
+      - ./infra/grafana/dashboards:/repo/infra/grafana/dashboards
+    healthcheck:
+      # Re-renders and compares with the file on disk: unhealthy if the file is missing or differs from the
+      # container's own inputs. It cannot see a stale single-file mount of BUILD-PLAN.md (see above).
+      test: ['CMD', 'node', 'scripts/spend-dashboard/generate.mjs', '--check']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    mem_limit: 64m
     restart: unless-stopped
 
   # Nightly encrypted pg_dump (SEC-09). Built once from infra/backup/Dockerfile (pg_dump 18 matching the

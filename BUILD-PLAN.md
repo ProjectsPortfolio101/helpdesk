@@ -89,11 +89,11 @@ Amounts are starting points; change them in `.claude/budget.json`.
 | --- | --- | --- | --- | --- | --- |
 | P0 Foundations | 1 to 2 | Step 1 design: ADRs, auth spike (ADR 0001), schema and RLS, Zod API contract and generated OpenAPI, repo, CI, compose (architect, devops), PRV-04 audit design. G0. Step 2: TEN-01, TEN-02, IAM-01, IAM-02, IAM-05, IAM-07 | architect, devops, backend, frontend | $90 | G0 after step 1, G1-P0 at end |
 | P1 Core ticketing | 2 to 5 | TKT-01 to TKT-08, WS-01 to WS-03, WS-07, EML-01 to EML-05, WEB-01, WEB-03, WEB-04, TEN-04, TEN-05, IAM-03, IAM-04, IAM-06, plus pulled forward ADM-01, ADM-03, RUL-01, RUL-02, RUL-03, RUL-06, INT-02 | backend, frontend | $200 | G1-P1 |
-| P2 Real-time | 4 to 7 | CHT-01 to CHT-10, WS-04 to WS-06, IAM-08, PRV-05 | realtime, frontend | $110 | G1-P2 |
+| P2 Real-time | 4 to 7 | CHT-01 to CHT-13, WS-04 to WS-06, WS-09, IAM-08, PRV-05 | realtime, frontend | $110 | G1-P2 |
 | P3 Automation | 5 to 8 | ADM-02, ADM-04 to ADM-06, RUL-04, RUL-05, RUL-07, SLA-01 to SLA-03, TEN-03 | backend, frontend | $130 | G1-P3 |
 | P4 Self-service | 7 to 9 | KB-01 to KB-08, WEB-02 | backend, frontend | $60 | G1-P4 |
 | P5 AI | 8 to 10 | AI-01 to AI-06 | ai-engineer, frontend | $70 | G1-P5 |
-| P6 Hardening | 9 to 11 | INT-01, INT-03, PRV-01 to PRV-03, PRV-04 build, RPT-01, RPT-02, k6 load test, accessibility pass, restore drill | backend, devops, security | $100 | G1-P6, then G3 MVP |
+| P6 Hardening | 9 to 11 | INT-01, INT-03, PRV-01 to PRV-03, PRV-06, PRV-04 build, RPT-01, RPT-02, k6 load test, accessibility pass, restore drill | backend, devops, security | $100 | G1-P6, then G3 MVP |
 | Week 12 | 12 | Buffer, cut-order decisions, G3 | orchestrator | reserve | G3; G4 only before real customers |
 
 P0 step 1 work has no PRD story ID, so the orchestrator writes it as stories in the same template

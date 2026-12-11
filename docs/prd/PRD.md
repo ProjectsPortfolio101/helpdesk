@@ -8,7 +8,7 @@ Revised again 7 Dec 2026 after an acceptance-criteria audit: every story now cov
 
 ## 1. Summary
 
-We are building a multi-tenant helpdesk and live chat product for global SMBs with 2 to 25 agents. The MVP gives a tenant email, web form and live chat channels feeding one ticket queue, the core Zendesk admin model (groups, organisations, custom fields, views, macros, triggers, automations, one SLA policy), a versioned multilingual knowledge base, and AI assist that drafts and summarises but never sends on its own. It ships in 8 to 12 weeks, built by Claude Code agents, and runs free on a Mac mini with demo data until a signed gate moves it to an EU cloud.
+We are building a multi-tenant helpdesk and live chat product for global SMBs with 2 to 25 agents. The MVP gives a tenant email and web form channels feeding one ticket queue, live chat conversations in the same shared inbox, the core Zendesk admin model (groups, organisations, custom fields, views, macros, triggers, automations, one SLA policy), a versioned multilingual knowledge base, and AI assist that drafts and summarises but never sends on its own. It ships in 8 to 12 weeks, built by Claude Code agents, and runs free on a Mac mini with demo data until a signed gate moves it to an EU cloud.
 
 The feature list and tags are in the signed-off [Stage 2 Feature Map](https://claude.ai/artifact/VBmqDGqP4tzKTTAa25Pj7J). This PRD turns its MVP rows into requirements. Requirement IDs (for example `TKT-03`) are stable so a planning agent can map them to epics and tickets.
 
@@ -20,12 +20,12 @@ The feature list and tags are in the signed-off [Stage 2 Feature Map](https://cl
 
 ### Vision
 
-Zendesk's admin model with the sharp edges removed, live chat that is genuinely real-time, and AI that makes a small team faster without speaking for them. Built privacy-first for UK and EU GDPR from the first commit.
+Zendesk's admin model with the sharp edges removed, live chat that is genuinely real-time and included in every plan rather than sold as a paid extra (Mohsin, 10 Dec 2026; prices are set before G4), and AI that makes a small team faster without speaking for them. Built privacy-first for UK and EU GDPR from the first commit.
 
 ### Goals for the MVP
 
 1. A new tenant goes from signup to a working helpdesk (email connected, widget installed, starter rules live) in under 15 minutes.
-2. Every customer message, from any channel, lands as one ticket thread with a full, auditable event history.
+2. Every email and web form message lands as one ticket thread with a full, auditable event history, and every chat as one conversation with its own history, linked to any ticket made from it.
 3. Live chat delivers messages agent to customer in under 500 ms at the 95th percentile, survives reloads and network drops, and never loses or duplicates a message.
 4. The rule engine reproduces Zendesk's triggers, automations, views and macros, and fixes the limits listed in the feature map's design rules.
 5. Tenant data is isolated by Postgres row-level security and proven by automated cross-tenant tests.
@@ -57,7 +57,7 @@ Zendesk's admin model with the sharp edges removed, live chat that is genuinely 
 | **Priya, tenant owner** | Founder or head of ops at a 12-person ecommerce brand in Manchester. Signs up, pays later, owns compliance. | Set up in an afternoon; know the data is safe; see whether support is getting better. | Zendesk setup takes weeks; unclear GDPR position; reports she cannot trust. |
 | **Marco, admin** | Support lead at a SaaS company in Lisbon, 8 agents. Builds the rules. | Triggers, automations and views that behave predictably; a way to test them; starter rules that just work. | Rules that loop, overwrite each other or silently skip tickets; no dry run; macro sprawl. |
 | **Aisha, agent** | Full-time agent, handles email and chat at once, 40 to 80 tickets a day. | One queue, fast replies, context on the customer, drafts she can trust, chats that never drop. | Tab-switching between tools; colliding with a colleague on the same ticket; retyping the same answers. |
-| **Tom, customer (end user)** | Buys from Priya's store; contacts support from his phone. | A quick answer, ideally from an article; if not, a human who already has the context; one thread across email and chat. | Repeating himself; chat that vanishes on reload; no reply for days with no explanation. |
+| **Tom, customer (end user)** | Buys from Priya's store; contacts support from his phone. | A quick answer, ideally from an article; if not, a human who already has the context, with his earlier emails and chats in one place. | Repeating himself; chat that vanishes on reload; no reply for days with no explanation. |
 | **Developer at a tenant** | Wires the widget and webhooks into the tenant's own site. | One script tag, signed identity, signed webhooks with clear docs. | Widgets that break the host page; unsigned webhooks; vague event payloads. |
 
 ## 3. User journeys
@@ -72,16 +72,16 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 4. Connects email by forwarding `support@herdomain` to the tenant's inbound address and verifies the sender domain (SPF and DKIM records shown).
 5. Copies the widget script tag into her site and sees the widget live.
 6. Invites two agents; they accept, set passwords and enrol 2FA.
-7. Sends a test email and a test chat; both appear as tickets within 10 seconds.
+7. Sends a test chat and a test email; the chat appears as a conversation within 3 seconds, and the email appears as a ticket within 10 seconds of the email provider handing it over (EML-01; time spent in her own mail service and the provider is outside the product).
 
 ### J2. Customer gets help (Tom)
 
 1. Opens the help centre, searches "return label", reads an article, clicks "Not helpful".
 2. Opens the web form; as he types the subject, three articles are suggested. None fit; he submits.
 3. Receives an email confirmation with the ticket reference.
-4. Later opens chat on the store; pre-chat form asks name, email and question; he is placed in the queue and sees his position.
+4. Later opens chat on the store and types his question straight away (if the store has switched on the optional pre-chat form, it first asks his name and email); he is placed in the queue and sees his position.
 5. An agent joins; they chat; he uploads a photo; the tab reloads mid-chat and the conversation resumes with no lost messages.
-6. Agent solves the ticket; Tom asks for the chat transcript by email from the widget (CHT-07).
+6. His question needs a follow-up, so the agent turns the chat into a ticket (CHT-11); if the business has switched transcripts on, Tom ticks "Email me a copy" as the chat ends (CHT-13).
 7. Tom signs up to the portal, sees both tickets, and later links his Google account from Security settings.
 
 ### J3. Agent works the queue (Aisha)
@@ -108,7 +108,7 @@ Each journey is an end-to-end test script for the QA agent. Step numbers are ref
 
 ## 4. Scope and the MVP cut line
 
-The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0), less IAM-03 (Google and Apple sign-in, moved to V1 at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
+The MVP is the 84 MVP rows of the feature map plus TKT-09 (added at G0) and CHT-11, CHT-12, CHT-13, WS-09 and PRV-06 (added with the chat redesign, Mohsin, 10 Dec 2026), less IAM-03 (Google and Apple sign-in, moved to V1 at G0), grouped into 11 epics below. If the build runs past week 10 with more than 20% of acceptance criteria open, cut in this order and record the cut in the changelog: (1) KB languages, keeping the `locale` column; (2) KB versioning, keeping `updated_at`; (3) Slack notifications; (4) AI sentiment and priority suggestions; (5) collision detection. Nothing in epics TEN, IAM, PRV or the event log may be cut.
 
 | Epic | Code | Build phase | Weeks | Depends on |
 | --- | --- | --- | --- | --- |
@@ -416,7 +416,7 @@ Scenario Outline: Access mode applies to the portal, web form and chat
     | Restricted | submits the web form           | the request is suspended with reason "Not allowed"            |
     | Closed     | opens the portal sign-in page  | "Create an account" is not shown                              |
     | Closed     | opens the web form             | they are asked to sign in before the form shows               |
-    | Closed     | starts a chat without a signed identity | the pre-chat form is replaced by "Sign in to chat with us" |
+    | Closed     | starts a chat without a signed identity | the widget shows "Sign in to chat with us" instead of starting a chat |
 
 @TEN-05 @api @security
 Scenario: Only the owner and admins change the mode
@@ -955,7 +955,7 @@ Scenario Outline: The owner cannot be deactivated
 
 #### IAM-08 Recognise signed-in shoppers in chat
 
-**As** a developer at a tenant, **I want** to pass a signed identity for logged-in visitors to the chat widget, **so that** customers see their chat history and agents know who they are without a pre-chat form.
+**As** a developer at a tenant, **I want** to pass a signed identity for logged-in visitors to the chat widget, **so that** agents know who they are without a pre-chat form. Visitors seeing their past chats is a later story for proven identities (Mohsin, 10 Dec 2026).
 
 Phase P2 · Size M · Depends on: CHT-01
 
@@ -964,13 +964,14 @@ Phase P2 · Size M · Depends on: CHT-01
 Scenario: Valid signature identifies the visitor
   Given the host page calls identify with id, email, name, an expiry within 10 minutes and a valid HMAC-SHA256 signature
   When the widget opens
-  Then the chat is linked to that customer and shows their previous chats
+  Then the conversation is linked to that customer
+  And the widget shows only the current conversation
 
 @IAM-08 @realtime @security
 Scenario Outline: Bad identity stays anonymous
   Given identify is called with <problem>
   When the widget opens
-  Then the visitor is anonymous and no history is shown
+  Then the visitor is anonymous and the conversation is not linked to any customer
   Examples:
     | problem                  |
     | no signature             |
@@ -988,13 +989,13 @@ Scenario: A new identified visitor becomes a customer
 Scenario: The signing secret belongs to one workspace
   Given a signature made with workspace B's identity secret
   When it is used on workspace A's widget
-  Then the visitor is anonymous and no history is shown
+  Then the visitor is anonymous and the conversation is not linked to any customer
 
 @IAM-08 @ui @security
 Scenario: A new identity on a shared browser hides the previous one
   Given Tom was identified on this browser and has an open chat
   When the host page identifies Jo on the same browser
-  Then only Jo's history is shown
+  Then Jo sees an empty chat
   And Tom's chat is no longer visible in this browser
 
 @IAM-08 @api @security
@@ -2043,6 +2044,83 @@ Scenario: Customer page works with a keyboard and a screen reader
 
 **Out of scope:** merging two customer records (V1); changing a customer's email (support-assisted in MVP).
 
+#### WS-09 See chats and tickets in one inbox
+
+**As** Aisha, **I want** chats and tickets in one list that shows who has each chat, **so that** I work from one place and never answer a chat a colleague already has. Phase P2 · Size M · Depends on: WS-01, CHT-04, CHT-07 · NFR: A11Y-01 · Related: CHT-09
+
+```gherkin
+@WS-09 @ui
+Scenario Outline: One list with a filter by type
+  Given chat 7 is waiting and ticket 101 is unassigned in Aisha's group
+  When Aisha filters her inbox by <type>
+  Then she sees <shown>
+  Examples:
+    | type    | shown                 |
+    | All     | chat 7 and ticket 101 |
+    | Chats   | chat 7 only           |
+    | Tickets | ticket 101 only       |
+
+@WS-09 @realtime
+Scenario Outline: Each open chat shows who has it
+  Given chat 7 is <state>
+  When Aisha looks at her inbox
+  Then chat 7 shows <label>
+  Examples:
+    | state                                      | label                                       |
+    | waiting in the Support queue for 2 minutes | "Waiting", the queue "Support" and "2 min"  |
+    | accepted by Lee                            | "Lee"                                       |
+
+@WS-09 @realtime @perf
+Scenario: An ended chat leaves the open list
+  Given chat 7 is in Aisha's open list
+  When the chat ends
+  Then it leaves the open list within 2 seconds
+  And it is listed under the "Ended" filter
+
+@WS-09 @realtime
+Scenario: A colleague can read a chat and add a note but not reply
+  Given Lee has chat 7 with Tom
+  When Aisha opens chat 7
+  Then she sees the transcript as it happens
+  And she can add an internal note that only agents see
+  And she cannot send Tom a message and sees "Lee has this chat"
+
+@WS-09 @ui
+Scenario: Agents land in the shared inbox
+  Given Aisha has signed in
+  When the agent app opens
+  Then she sees the shared inbox
+
+@WS-09 @realtime @security
+Scenario Outline: Chats outside my scope never reach me
+  Given my scope is My groups
+  When a chat starts in <place>
+  Then no update about it reaches my browser
+  Examples:
+    | place             |
+    | group Escalations |
+    | another workspace |
+
+@WS-09 @ui @a11y
+Scenario: The inbox works with a screen reader
+  Given Aisha uses a screen reader
+  When she moves through the inbox
+  Then each row announces its type, its label and its unread count
+  And a new waiting chat is announced without moving focus
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Shared inbox | The agent's lists (WS-01 views) with conversations and tickets in one list; conversations stay a separate object from tickets. Agents land here after signing in; there is no home dashboard in the MVP (Mohsin, 10 Dec 2026) |
+| Type filter | All, Chats, Tickets |
+| Chat label | "Waiting" with its queue and wait time, or the name of the agent who has it. No other chat statuses and no "on hold" (Mohsin, 10 Dec 2026) |
+| "Ended" filter | Ended conversations, newest first, for as long as conversation retention keeps them |
+| Within 2 seconds | As WS-01 |
+
+**Out of scope:** chat statuses such as "on hold"; a home dashboard; a lead joining, whispering in or taking over a chat (possible later stories, Mohsin, 10 Dec 2026).
+
 ## 7. User stories: email, web form and customer portal
 
 ### Epic EML: Email
@@ -2657,6 +2735,8 @@ Scenario: Accounts belong to one workspace
 
 Phase P2 unless noted. Real-time architecture is in section 16. All chat events go through Socket.IO namespaces scoped by tenant; every message is persisted before it is broadcast.
 
+Live chat is a separate product made of conversations, not tickets (Mohsin, 10 Dec 2026, chat redesign). A conversation is never a ticket: an agent turns it into one or more tickets by hand (CHT-11), and a ticket never turns back into a conversation. Ticket statuses, SLAs, triggers and automations apply to tickets only; a conversation has its own built-in behaviour (routing, ending, the offline form). Sections 14 and 16 still describe the earlier "chat is a ticket" design and are being revised with ADR 0010, 0012 and 0013.
+
 #### CHT-01 Install the chat widget
 
 **As** Marco, an admin, **I want** to copy one script snippet that loads our branded chat widget, **so that** customers can chat from our website without a developer. Phase P2 · Size M · Depends on: TEN-01, ADM-01 · NFR: PERF-05, SEC-02, SEC-08, A11Y-01, A11Y-02 · Related: PRV-05
@@ -2693,14 +2773,15 @@ Scenario: Widget sets no cookies
 Scenario: Branding applies
   Given Marco set the brand colour #1F6FEB and the greeting "Hi, how can we help?"
   When a visitor opens the widget
-  Then the launcher and header use that colour
+  Then the launcher, the header, the visitor's own messages and the main button use that colour
+  And text on that colour is white or black, whichever contrasts more with it
   And the greeting shows
 
 @CHT-01 @ui @a11y
 Scenario: A low-contrast brand colour is flagged
-  Given the widget header text is white
+  Given the widget is shown on a white page
   When Marco saves the brand colour #FFFF00
-  Then he sees "Text on this colour is hard to read (contrast below 4.5:1)"
+  Then he sees "This colour is hard to see on a white page (contrast below 3:1)"
 
 @CHT-01 @api @security
 Scenario Outline: Only admins change widget settings
@@ -2731,83 +2812,118 @@ Scenario Outline: Widget works with a keyboard and a screen reader
 | Term or number | Value |
 | --- | --- |
 | Within 1 second | Launcher visible within 1 s of the host page's load event, cable profile (5 Mbps, 28 ms RTT) in Playwright |
+| Brand colour | Used on the launcher, the header, the visitor's own messages and the main button; agents' messages and the rest of the widget stay neutral |
+| Text on the brand colour | White or black, whichever has the higher contrast ratio with the brand colour (WCAG 2.2) |
 
 **Rules:** keyboard operable and screen-reader labelled (WCAG 2.2 AA); widget runs in an iframe so host-page CSS cannot leak in (checked by: review); widget bundle under 60 KB gzipped (checked by: CI bundle-size budget, PERF-05). **Out of scope:** mobile SDKs, proactive chat triggers (V1).
 
-#### CHT-02 Start a chat with a pre-chat form
+#### CHT-02 Start a chat
 
-**As** Tom, a customer, **I want** to give my name, my question and, if I choose, my email before chatting, **so that** the agent knows how to address me and I don't repeat myself. Phase P2 · Size S · Depends on: CHT-01, IAM-08 · NFR: PRIV-01
+**As** Tom, a customer, **I want** to start chatting straight away, giving my details only if the business asks for them, **so that** I get help quickly and the agent knows who I am when it matters. Phase P2 · Size M (split CHT-02a, CHT-02b) · Depends on: CHT-01, IAM-08 · NFR: PRIV-01
 
 ```gherkin
-@CHT-02 @realtime
-Scenario: Visitor starts a chat
-  Given the pre-chat form requires name, email and message
-  When Tom submits valid values
-  Then a chat ticket is created with channel "chat" and Tom as requester
-  And Tom's first message appears in the transcript
+@CHT-02a @realtime
+Scenario: Visitor starts a chat with no pre-chat form
+  Given the pre-chat form is off, as it is by default
+  When Tom types "Where is my order?" in the widget and sends it
+  Then a conversation is started with an unnamed visitor and no ticket is created
+  And his message appears in the transcript
 
-@CHT-02 @ui
+@CHT-02a @realtime
+Scenario: Visitor starts a chat through the pre-chat form
+  Given Marco turned the pre-chat form on with name and email required
+  When Tom submits his name, "tom@example.com" and his question
+  Then a conversation is started with Tom as the visitor and no ticket is created
+  And Tom's question appears in the transcript
+
+@CHT-02a @ui
 Scenario Outline: Validation errors
-  Given the pre-chat form requires name, email and message
+  Given the pre-chat form is on with name and email required
   When Tom submits with <field> set to <value>
   Then he sees "<error>" next to the field
-  And no ticket is created
+  And no conversation is started
   Examples:
     | field   | value     | error                     |
     | email   | not-email | Enter a valid email       |
     | message | (blank)   | Tell us how we can help   |
 
-@CHT-02 @realtime
+@CHT-02a @realtime
 Scenario: Visitor starts a chat without an email
-  Given the pre-chat form has "Require email" turned off
+  Given the pre-chat form is on with email optional
   When Tom submits his name and message and leaves email blank
-  Then a chat ticket is created with channel "chat" and a new requester named Tom
+  Then a conversation is started with a new visitor named Tom
   And the agent sees that the chat cannot continue by email
 
-@CHT-02 @realtime @security
-Scenario Outline: Only a verified identity links a chat to an existing customer
-  Given a customer with email "tom@example.com" exists in the workspace
-  When a visitor starts a chat <how>
-  Then the chat <result>
-  And the widget shows none of the customer's other tickets
-  Examples:
-    | how                                                    | result                                                                            |
-    | signed in to the portal as tom@example.com             | is linked to the existing customer                                                |
-    | with the website's signed identity for tom@example.com | is linked to the existing customer                                                |
-    | typing "tom@example.com" without signing in            | gets a new, unverified requester, and the response is the same as for a new email |
-
-@CHT-02 @api @security
+@CHT-02a @api @security
 Scenario: Too many chats from one visitor
   Given 5 chats were started from the same IP address in the last minute
-  When the visitor submits the pre-chat form again
+  When the visitor starts another chat
   Then it is refused with 429 and "Too many requests. Try again in a minute."
-  And no ticket is created
+  And no conversation is started
 
-@CHT-02 @realtime @security
-Scenario: A matched email links only within this workspace
-  Given "tom@example.com" is a customer in workspace B but not in workspace A
-  When Tom starts a chat on workspace A's widget with that email
-  Then a new customer is created in workspace A
-  And nothing from workspace B is linked
-
-@CHT-02 @ui @a11y
+@CHT-02a @ui @a11y
 Scenario: Pre-chat form errors are announced
   Given I use a screen reader
   When I submit the form with an invalid email
   Then the error is announced and focus moves to the email field
+
+@CHT-02b @realtime @security
+Scenario Outline: Only a verified identity links a chat straight away
+  Given a customer with email "tom@example.com" exists in the workspace
+  When a visitor starts a chat <how>
+  Then the conversation <result>
+  And the widget shows none of the customer's tickets or earlier conversations
+  Examples:
+    | how                                                    | result                                                             |
+    | signed in to the portal as tom@example.com             | is linked to the existing customer                                 |
+    | with the website's signed identity for tom@example.com | is linked to the existing customer                                 |
+    | typing "tom@example.com" without signing in            | is not linked, and the response is the same as for a new email     |
+
+@CHT-02b @ui
+Scenario: The agent confirms a suggested match
+  Given Tom typed "tom@example.com", which belongs to the customer Tom Baker
+  And Aisha sees "This email belongs to Tom Baker. Link?" on the conversation
+  When Aisha confirms
+  Then the conversation is linked to Tom Baker
+  And Tom sees no change in the widget
+
+@CHT-02b @ui
+Scenario: The agent adds or corrects a visitor's details
+  Given Tom started a chat without giving his name or email
+  When Aisha enters "Tom" and "tom@example.com" on the conversation
+  Then the conversation shows Tom's name and email
+  And the chat can now continue by email
+
+@CHT-02b @ui
+Scenario: Earlier chats from the same browser are linked only by hand
+  Given Tom's browser had 2 earlier conversations that were never linked
+  When Aisha links the current conversation to Tom Baker
+  Then only the current conversation is linked
+  And she sees "2 earlier chats from this browser"
+  And she can link each of them after opening it
+
+@CHT-02b @realtime @security
+Scenario: A matched email links only within this workspace
+  Given "tom@example.com" is a customer in workspace B but not in workspace A
+  When Tom starts a chat on workspace A's widget with that email
+  Then no match is suggested in workspace A
+  And nothing from workspace B is linked
 ```
 
 **Definitions and values:**
 
 | Term or number | Value |
 | --- | --- |
-| Require email | Workspace setting, off by default. When on, email is a required field of the pre-chat form |
+| Pre-chat form | Workspace setting, off by default; admins choose the fields (name, email) and whether each is required (Mohsin, 10 Dec 2026). With the form off, the visitor types the first message straight away |
+| Unnamed visitor | A visitor who gave no name; agents see "Visitor" and a short number (proposed) |
 | Verified identity | The visitor is signed in to the customer portal, or the website passes the signed identity of IAM-08 |
-| Unverified requester | A requester created from what the visitor typed; it is never merged with an existing customer automatically. An agent can merge it after confirming who it is (decided at G0, Mohsin, 10 Dec 2026) |
+| Suggested match | The email the visitor typed, or the agent entered, belongs to an existing customer in the same workspace. The agent sees the suggestion and links only after confirming; nothing is linked or merged automatically. The visitor never sees the customer's record (Mohsin, 10 Dec 2026; replaces the "unverified requester" rule decided at G0) |
+| Earlier chats | Conversations started before from the same browser. Never linked automatically; the agent sees how many and links each by hand. Unlinked ones follow conversation retention (PRV) (Mohsin, 10 Dec 2026) |
+| Split | CHT-02a start a chat and the pre-chat form (6 scenarios, @CHT-02a); CHT-02b match and link (5, @CHT-02b) |
 
 **Rules:**
 
-- [ ] The privacy notice link is shown on the form; consent text is admin-editable (checked by: Playwright test).
+- [ ] The privacy notice link is shown in the widget before the first message, and on the pre-chat form when it is on; consent text is admin-editable (checked by: Playwright test).
 - [ ] Whether an email already belongs to a customer never changes the response, how long it takes, or what the widget shows (checked by: integration test, security review).
 
 #### CHT-03 Resume my chat after a page change
@@ -2850,7 +2966,7 @@ Scenario: The token is rotated when a chat resumes
 Scenario: A finished chat does not resume
   Given Tom's chat was ended by the agent
   When he reloads the page
-  Then the widget shows a new chat with an option to request the previous transcript by email
+  Then the widget shows a new chat and not the ended one
 ```
 
 **Definitions and values:**
@@ -2899,7 +3015,8 @@ Scenario: Nobody is available
   Given no agent in the group is online with free capacity
   When a chat has waited in the queue for 5 minutes
   Then the visitor is offered to leave a message
-  And the chat becomes an email follow-up ticket
+  And if he leaves one, a ticket is created with channel "chat_offline" as in CHT-08, linked to the conversation
+  And the conversation ends with reason "missed"
 
 @CHT-04b @ui
 Scenario: Queue position is shown
@@ -2924,7 +3041,7 @@ Scenario: Visitor leaves while queued
   Given Tom is waiting in the queue and his chat is offered to Aisha
   When he ends the chat before any agent accepts
   Then the offer is withdrawn from Aisha
-  And the ticket records "visitor left before answer"
+  And the conversation records "visitor left before answer"
 
 @CHT-04a @ui @a11y
 Scenario: Offer alerts are accessible
@@ -3027,7 +3144,7 @@ Scenario: New messages are announced politely
 Scenario: Upload an image
   Given Tom and Aisha are in chat 7
   When Tom attaches a 2 MB PNG
-  Then it is stored on the chat's ticket
+  Then it is stored on the conversation
   And both sides see a thumbnail once the scan passes
 
 @CHT-06 @api @security
@@ -3092,22 +3209,39 @@ Scenario: Transfer to a group
   And Tom sees "You're being connected to another agent"
 
 @CHT-07 @realtime
-Scenario Outline: End a chat
+Scenario Outline: A chat ends
   Given Aisha is chatting with Tom
-  When Aisha ends the chat <choice>
-  Then the transcript is saved to the ticket
-  And the ticket status is <status>
+  When <who> ends the chat
+  Then the conversation ends with reason "<reason>"
+  And Tom sees "This chat has ended. Write again to start a new one"
+  And Aisha's chat slot is freed and no ticket is created or changed
   Examples:
-    | choice                   | status  |
-    | without picking a status | Solved  |
-    | and picks Pending        | Pending |
+    | who   | reason           |
+    | Aisha | ended by agent   |
+    | Tom   | ended by visitor |
+
+@CHT-07 @worker
+Scenario: A chat ends when the visitor stays silent
+  Given the silence limit is 5 minutes
+  And Aisha's message is the last one in the chat
+  When Tom sends nothing for 5 minutes
+  Then the conversation ends with reason "ended after silence"
+  And Tom sees "This chat has ended. Write again to start a new one"
+  And Aisha's chat slot is freed
+
+@CHT-07 @realtime
+Scenario: An agent who has not replied is reminded
+  Given Tom's message is the last one in the chat
+  When Aisha has not replied for 2 minutes
+  Then Aisha sees an on-screen alert "Tom is waiting for your reply" until she replies
+  And the chat does not end
 
 @CHT-07 @realtime
 Scenario: Visitor leaves
   Given Tom closed the tab during an active chat
   When 10 minutes pass without Tom reconnecting
   Then the chat ends with reason "visitor left"
-  And the ticket stays Open for follow-up
+  And Aisha's chat slot is freed
 
 @CHT-07 @realtime
 Scenario: Transfer to a group with nobody available
@@ -3117,14 +3251,10 @@ Scenario: Transfer to a group with nobody available
   And the chat stays with her
 
 @CHT-07 @realtime @security
-Scenario Outline: Only agents can transfer or end a chat
+Scenario: Only agents can transfer a chat
   Given a visitor client in chat 7
-  When it sends a <request> request
+  When it sends a transfer request
   Then it is refused with 403 and the chat is unchanged
-  Examples:
-    | request          |
-    | transfer         |
-    | end-for-everyone |
 
 @CHT-07 @api @security
 Scenario Outline: Transfer cannot target another workspace
@@ -3142,7 +3272,10 @@ Scenario Outline: Transfer cannot target another workspace
 
 | Term or number | Value |
 | --- | --- |
-| Transcript email | Sent only when the visitor asks for it (PRD section 20 table, J2.6) |
+| Transcript email | Sent only when the admin setting is on and the visitor ticks "Email me a copy" (CHT-13) |
+| Silence limit | Workspace setting changed by admins; default 5 minutes (Mohsin, 10 Dec 2026; proposed range 1 to 60 minutes). Counts only the visitor's silence: it starts when an agent's message is the last one and restarts whenever the visitor writes. An agent's silence never ends a chat |
+| Agent reminder | When the visitor's message has waited 2 minutes (proposed) without an agent reply, the assigned agent sees an on-screen alert that stays until they reply (Mohsin, 10 Dec 2026) |
+| Coming back | A visitor who writes again after a chat ended starts a new conversation; the agent sees the earlier one in the chat panel (CHT-09) |
 
 #### CHT-08 Leave a message when the team is offline
 
@@ -3167,7 +3300,7 @@ Scenario: Offline message creates a ticket
 Scenario: Online hours but no agent free
   Given it is within business hours but no agent is Online
   When Tom opens the widget
-  Then he sees the offline form instead of the pre-chat form
+  Then he sees the offline form instead of a new chat
 
 @CHT-08 @ui
 Scenario Outline: Offline form validation
@@ -3201,7 +3334,7 @@ Scenario: Offline form is accessible
 
 #### CHT-09 Work chats in the agent workspace
 
-**As** Aisha, an agent, **I want** my active chats in a panel beside the ticket context, **so that** I can handle several chats with the customer's history in view. Size M · Depends on: CHT-05, WS-02
+**As** Aisha, an agent, **I want** my active chats in a panel beside the customer's context, **so that** I can handle several chats with the customer's history in view. Size M · Depends on: CHT-05, WS-02
 
 ```gherkin
 @CHT-09 @ui
@@ -3209,7 +3342,7 @@ Scenario: Chat panel
   Given Aisha has 2 active chats
   When she opens the chat panel
   Then she sees both as tabs with unread counts
-  And each tab shows the requester's previous tickets and the page URL they are on
+  And each tab shows the visitor's earlier conversations, the customer's tickets once linked, and the page URL they are on
 
 @CHT-09 @ui
 Scenario Outline: Macros and KB in chat
@@ -3236,17 +3369,22 @@ Scenario: Unread count clears when I read a chat
   Then its unread count clears
 
 @CHT-09 @ui
-Scenario: Agent-only macro text is not sent automatically
-  Given a macro with a public reply and an internal note
+Scenario Outline: A macro's ticket actions apply only to a ticket
+  Given a macro with a public reply, an internal note and a status change
+  And chat 7 <tickets>
   When Aisha applies it in chat 7
-  Then the note is added to the ticket as internal
-  And only the public part goes into the chat composer
+  Then only the public part goes into the chat composer
+  And <result>
+  Examples:
+    | tickets                   | result                                                                                                       |
+    | has no ticket             | the note and status change are not applied, and she sees "Ticket actions apply once this chat has a ticket" |
+    | was turned into ticket 42 | the note and status change are applied to ticket 42                                                          |
 
 @CHT-09 @ui @a11y
 Scenario: Chat tabs work with a keyboard and a screen reader
   Given Aisha uses only a keyboard and a screen reader
   When she moves between chat tabs
-  Then each tab announces the requester and its unread count
+  Then each tab announces the visitor's name and its unread count
 
 @CHT-09 @ui @security
 Scenario: Colleagues' chats are not in my panel
@@ -3254,6 +3392,12 @@ Scenario: Colleagues' chats are not in my panel
   When Aisha opens the chat panel
   Then chat 9 is not shown
 ```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Several tickets | If the chat was turned into more than one ticket, Aisha picks which one a macro's ticket actions apply to |
 
 #### CHT-10 Recover from a lost connection
 
@@ -3320,6 +3464,225 @@ Scenario: Unsent messages are sent on reconnect
 | Replay | From the last sequence number the client acknowledged, using Socket.IO connection state recovery, then a database read |
 
 **Agent notes:** Socket.IO Redis adapter; sticky sessions not required because state lives in Redis and Postgres.
+
+#### CHT-11 Turn a conversation into a ticket
+
+**As** Aisha, an agent, **I want** to turn a chat into a ticket once I have the customer's details, **so that** a request that needs follow-up gets a ticket's lifecycle, SLA and rules while quick questions stay light. Phase P2 · Size M · Depends on: CHT-05, CHT-06, TKT-01 · NFR: PRIV-01 · Related: CHT-02, PRV-01, PRV-02
+
+```gherkin
+@CHT-11 @api
+Scenario: Agent turns a chat into a ticket
+  Given Aisha is chatting with Tom, who gave the email "tom@example.com"
+  And the conversation has the tag "returns" and one clean attachment
+  When Aisha turns the conversation into a ticket
+  Then a ticket is created with channel "chat", Tom as requester and Aisha as assignee
+  And the ticket has the tag "returns" and the same attachment, which is not stored twice
+  And the whole transcript is on the ticket as one read-only internal note
+  And the ticket and the conversation link to each other
+  And a ticket event with source "agent" records the conversation it came from
+  And the chat with Tom continues
+
+@CHT-11 @ui
+Scenario: The customer's email is needed first
+  Given Aisha is chatting with a visitor who gave no email
+  When Aisha starts turning the conversation into a ticket
+  Then she is asked for the customer's name and email before the ticket is created
+
+@CHT-11 @api
+Scenario: One conversation can make several tickets
+  Given conversation 7 was turned into ticket 42
+  When Aisha turns conversation 7 into a second ticket
+  Then ticket 43 is created with its own transcript note
+  And conversation 7 links to tickets 42 and 43, and each ticket links back to it
+
+@CHT-11 @api
+Scenario: A ticket never turns back into a conversation
+  Given ticket 42 was created from conversation 7
+  When an agent asks to turn ticket 42 into a conversation
+  Then the request is refused with 404 and ticket 42 and conversation 7 are unchanged
+
+@CHT-11 @ui @security
+Scenario: The customer never sees the transcript note
+  Given ticket 42 was created from Tom's conversation
+  When Tom opens ticket 42 in the portal or receives a reply on it by email
+  Then the transcript note is not shown or sent
+
+@CHT-11 @api
+Scenario: A reply to a chat email becomes a linked ticket
+  Given Tom received an email about conversation 7, which was never turned into a ticket
+  When Tom replies to that email
+  Then a ticket is created with channel "email" and Tom as requester
+  And it links to conversation 7
+
+@CHT-11 @api @security
+Scenario Outline: Only agents of the workspace can turn a conversation into a ticket
+  Given conversation 7 belongs to workspace A
+  When <who> asks to turn it into a ticket
+  Then it is refused with <code> and no ticket is created
+  Examples:
+    | who                         | code |
+    | the visitor's widget client | 403  |
+    | an agent of workspace B     | 404  |
+
+@CHT-11 @ui @a11y
+Scenario: Turning a chat into a ticket works with a keyboard and a screen reader
+  Given Aisha uses only a keyboard and a screen reader
+  When she turns conversation 7 into a ticket
+  Then every field has a label, errors are announced, and the new ticket number is announced
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Transcript note | One internal note holding every message of the conversation up to the moment of conversion, with sender and time; read-only and never public (Mohsin, 10 Dec 2026) |
+| Shared attachment | A file from the conversation is linked to the ticket, not copied; it is kept while the conversation or any ticket still needs it |
+| Requester | The customer found or created from the email, as in CHT-02; an existing customer is linked only after the agent confirms the match |
+| Link | Shown on both sides: the ticket names its conversation, the conversation lists its tickets |
+
+**Rules:**
+
+- [ ] Ticket statuses, SLAs, triggers and automations apply to the ticket only, never to the conversation (checked by: integration test).
+- [ ] Every ticket made from a conversation, and every reply to a chat email, is linked to that conversation (checked by: API test).
+
+**Out of scope:** automatic conversion by rule; turning a ticket back into a conversation; adding a later chat to an existing ticket (possible later stories, Mohsin, 10 Dec 2026).
+
+#### CHT-12 Rate a chat
+
+**As** Tom, a visitor, **I want** to say how a chat went when it ends, **so that** the team knows how well it helped me. Phase P2 · Size M · Depends on: CHT-07 · NFR: PRIV-01, A11Y-01 · Related: RPT-01, PRV-01, PRV-02, PRV-03
+
+```gherkin
+@CHT-12 @ui
+Scenario Outline: Tom is asked to rate a chat that has ended
+  Given chat rating is on and Tom still has the widget open
+  When the chat ends with reason "<reason>"
+  Then Tom sees "How was this chat?" with the choices Great, Okay and Not good
+  And an optional comment box
+  Examples:
+    | reason              |
+    | ended by agent      |
+    | ended by visitor    |
+    | ended after silence |
+
+@CHT-12 @api
+Scenario: Tom's rating is kept on the conversation
+  Given Aisha's chat with Tom has ended
+  When Tom chooses "Not good" and writes "Took too long"
+  Then the rating and the comment are stored on the conversation and credited to Aisha
+  And Aisha sees them on the conversation
+
+@CHT-12 @api
+Scenario Outline: No rating is asked for when nobody can give one
+  Given chat rating is on
+  When a chat ends with reason "<reason>"
+  Then no rating is asked for
+  Examples:
+    | reason       |
+    | visitor left |
+    | missed       |
+
+@CHT-12 @ui
+Scenario: An admin switches chat rating off
+  Given Marco turned chat rating off
+  When Tom's chat ends
+  Then Tom is not asked to rate it
+
+@CHT-12 @api
+Scenario: A chat is rated once
+  Given Tom rated his chat "Great"
+  When his widget sends another rating for the same chat
+  Then it is refused with 409 and the first rating is kept
+
+@CHT-12 @api @security
+Scenario Outline: Only the chat's own visitor can rate it, and only its workspace can read it
+  Given conversation 7 belongs to workspace A and has ended
+  When <who> <does>
+  Then it is refused with <code>
+  Examples:
+    | who                                   | does                | code |
+    | a widget client from another chat    | sends a rating      | 403  |
+    | an agent of workspace B               | reads the rating    | 404  |
+
+@CHT-12 @ui @a11y
+Scenario: Rating works with a keyboard and a screen reader
+  Given Tom uses only a keyboard and a screen reader
+  When his chat ends
+  Then he can reach and choose each face, each face has a text name, and his choice is announced
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Chat rating | Workspace setting, on by default; admins can switch it off (Mohsin, 10 Dec 2026) |
+| Choices | Great, Okay, Not good, shown as three faces with text names |
+| Comment | Optional, up to 500 characters (proposed) |
+| Credited agent | The agent who had the chat when it ended |
+| Rating score | Share of Great minus share of Not good, for the workspace and per agent; shown in chat reports (RPT, being revised with the chat redesign) |
+| Asking later | Tom is asked only while the widget is open at the end; he is not asked again |
+
+**Rules:**
+
+- [ ] The comment is personal data: it is never logged, and it follows the conversation's retention, export and erasure (PRV-01, PRV-02, PRV-03) (checked by: integration test).
+- [ ] A rating never creates, changes or reopens a ticket or a conversation (checked by: API test).
+
+**Out of scope:** ratings for tickets (a possible later story covering tickets and chats with one method); rating by email after the chat; changing a rating (Mohsin, 10 Dec 2026).
+
+#### CHT-13 Get a copy of my chat by email
+
+**As** Tom, a visitor, **I want** a copy of my chat by email when the business offers it, **so that** I keep what the agent told me. Phase P2 · Size S · Depends on: CHT-07, EML-03 · NFR: PRIV-01 · Related: CHT-11, PRV-01
+
+```gherkin
+@CHT-13 @worker
+Scenario: Tom asks for a copy
+  Given Marco switched chat transcripts on
+  And Tom gave the email "tom@example.com" and ticked "Email me a copy"
+  When Aisha's chat with Tom ends
+  Then Tom receives the transcript at "tom@example.com" from the workspace's support address
+  And it holds every message Tom and the agents sent, with times, and no internal notes
+
+@CHT-13 @ui
+Scenario: Tom gave no email
+  Given Marco switched chat transcripts on and Tom gave no email
+  When Tom ticks "Email me a copy"
+  Then he is asked for his email address before the copy can be sent
+
+@CHT-13 @ui
+Scenario: Transcripts are off by default
+  Given Marco has not switched chat transcripts on
+  When Tom's chat ends
+  Then Tom is not offered a copy and nothing is sent
+
+@CHT-13 @worker
+Scenario: Nothing is sent for a chat no agent accepted
+  Given Tom ticked "Email me a copy"
+  When his chat ends with reason "missed"
+  Then no transcript is sent
+
+@CHT-13 @api @security
+Scenario: Copies are limited per address
+  Given 3 transcripts were sent to "tom@example.com" in the last 24 hours
+  When another chat asks for a copy to that address
+  Then no transcript is sent and the widget says "We couldn't send a copy this time"
+
+@CHT-13 @api @security
+Scenario: Only the chat's own visitor can ask for its copy
+  Given conversation 7 belongs to Tom
+  When a widget client from another chat asks for a copy of conversation 7
+  Then it is refused with 403 and nothing is sent
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Chat transcripts | Workspace setting, off by default (Mohsin, 10 Dec 2026) |
+| Limit | 3 transcripts per email address and per visitor in 24 hours (proposed) |
+| Replies | A reply to the transcript email becomes a new ticket linked to the conversation (CHT-11) |
+
+**Rules:**
+
+- [ ] The transcript email holds no internal notes, no AI drafts and no other conversation (checked by: integration test).
 
 ## 9. User stories: admin model and rule engine (ADM, RUL)
 
@@ -5253,15 +5616,24 @@ Scenario Outline: Agents cannot manage webhooks
 @INT-01a @unit @security
 Scenario: Signature can be verified by the receiver
   Given a delivery signed with the webhook's secret at time t
-  When the documented verification recipe recomputes HMAC-SHA256 of "t.body"
-  Then the signature matches, and the recipe rejects a timestamp older than 5 minutes
+  When a Standard Webhooks verifier recomputes HMAC-SHA256 of "id.t.body" with the secret
+  Then the signature matches, and the verifier rejects a timestamp older than 5 minutes
+
+@INT-01a @api @security
+Scenario: Rotate the signing secret without missing deliveries
+  Given Marco's webhook has signing secret S1
+  When he rotates the secret
+  Then a new secret S2 is shown once only
+  And for the next 24 hours every delivery is signed with both S1 and S2
+  And after 24 hours only S2 is used
 
 @INT-01b @worker
 Scenario: Signed delivery
   Given Marco's webhook is subscribed to ticket.created
   When a ticket is created
   Then a JSON POST with id, type, created_at, tenant_id and data is sent
-  And it carries X-Helpdesk-Event-Id and X-Helpdesk-Signature "t=<unix>,v1=<hex HMAC-SHA256 of t.body>"
+  And it carries the Standard Webhooks headers webhook-id, webhook-timestamp and webhook-signature "v1,<base64 HMAC-SHA256 of id.timestamp.body>"
+  And a helpdesk-attempt header with the attempt number, 1 for the first try
 
 @INT-01b @worker
 Scenario Outline: Retries
@@ -5280,6 +5652,12 @@ Scenario: Auto-disable
   When the 50th delivery fails
   Then the webhook is disabled and every admin is emailed
 
+@INT-01b @worker
+Scenario: An address that is gone for good disables the webhook at once
+  Given Marco's webhook endpoint returns 410 Gone
+  When a delivery is attempted
+  Then it is not retried, the webhook is disabled and every admin is emailed
+
 @INT-01b @api
 Scenario: Delivery log
   Given deliveries from the last 20 days
@@ -5290,13 +5668,26 @@ Scenario: Delivery log
 Scenario: Redelivery keeps the event ID
   Given an event whose delivery failed
   When Marco redelivers it
-  Then the payload carries the same X-Helpdesk-Event-Id so the receiver can de-duplicate
+  Then the payload carries the same webhook-id so the receiver can de-duplicate
 
 @INT-01b @worker @security
 Scenario: Events never cross workspaces
   Given workspace B has a webhook subscribed to ticket.created
   When a ticket is created in workspace A
   Then nothing is delivered to workspace B's webhook
+
+@INT-01b @worker @security
+Scenario Outline: Conversation events carry useful facts but no message text
+  Given Marco's webhook is subscribed to <event>
+  When <what happens>
+  Then a signed delivery is sent with the conversation's ID, its times, the agent and group, the linked customer's ID if it is linked, the end reason if it has ended, the rating choice if it is rated, and any linked ticket IDs
+  And it contains no message text, no rating comment and no visitor name or email
+  Examples:
+    | event                       | what happens                              |
+    | conversation.started        | Tom starts a chat                         |
+    | conversation.ended          | Tom's chat ends                           |
+    | conversation.ticket_created | Aisha turns Tom's chat into ticket 42     |
+    | conversation.rated          | Tom rates his chat "Great"                |
 ```
 
 **Definitions and values:**
@@ -5309,8 +5700,13 @@ Scenario: Events never cross workspaces
 | Auto-disable | after 50 consecutive failed deliveries |
 | Delivery log | 14 days; first 2 KB of each response |
 | Replay window | 5 minutes (documented for receivers) |
+| Format | The Standard Webhooks specification (standardwebhooks.com): headers webhook-id, webhook-timestamp, webhook-signature; secrets shown with the `whsec_` prefix, so receivers can use its ready-made verifiers (Mohsin, 10 Dec 2026) |
+| Secret rotation | Old and new secrets both sign for 24 hours |
+| Attempt header | helpdesk-attempt: 1 for the first try, counting up on each retry and redelivery |
+| Gone | A 410 Gone response disables the webhook at once, with no retries |
+| Order and duplicates | Deliveries can arrive out of order or more than once; the receiver guide says to de-duplicate by webhook-id and order by the event's created_at |
 
-**Rules:** the address check runs on save and again at delivery time (DNS rebinding); chat.message events are not sent by webhook in MVP.
+**Rules:** the address check runs on save and again at delivery time (DNS rebinding); conversation messages are not sent by webhook in MVP; sending message text is a possible later option, off by default, together with API keys in V1; conversation events need security review because they say who chatted and when (Mohsin, 10 Dec 2026).
 
 #### INT-02 Swap email providers without rewriting the app
 
@@ -5413,20 +5809,21 @@ Scenario: Slack connections belong to one workspace
 
 #### PRV-01 Give a customer a copy of their data
 
-**As** Marco, an admin (all admins hold privacy.manage in the MVP), **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, AI-01, PRV-04
+**As** Marco, an admin (all admins hold privacy.manage in the MVP), **I want** to export everything we hold about a person, **so that** we answer access requests under UK GDPR, EU GDPR and CCPA on time. Phase P6 · Size M · Depends on: TKT-01, CHT-05, CHT-11, AI-01, PRV-04
 
 ```gherkin
 @PRV-01 @worker @perf
 Scenario: Export
   Given Tom has 50 tickets, 20 chats and 30 attachments in workspace A
   When Marco exports Tom's data
-  Then within 5 minutes a JSON file is ready containing Tom's profile, linked identities, organisations, tickets he requested or was copied on with public comments, chat messages, an attachment list with links valid 24 hours, KB feedback, AI logs about his tickets and audit events about him
+  Then within 5 minutes a JSON file is ready containing Tom's profile, linked identities, organisations, tickets he requested or was copied on with public comments, every conversation linked to him with its messages and rating, the transcript notes made from those conversations (CHT-11), an attachment list including shared chat files with links valid 24 hours, KB feedback, AI logs about his tickets and audit events about him
 
 @PRV-01 @worker
 Scenario: Internal notes are excluded
   Given one of Tom's tickets has an internal note
   When Marco exports Tom's data
   Then the note is not in the export
+  And transcript notes made from Tom's conversations are the one kind of internal note included
 
 @PRV-01 @worker
 Scenario: Recorded
@@ -5513,6 +5910,14 @@ Scenario: Agents cannot erase
   Given Aisha is signed in as an agent
   When she tries to erase a customer
   Then she receives 403
+
+@PRV-02a @worker
+Scenario: Erasure covers conversations and their copies
+  Given Tom has 3 linked conversations, one turned into ticket 42 with a transcript note and a shared file he sent
+  When Marco erases Tom
+  Then Tom's messages in the conversations and in the transcript note become "[erased]"
+  And his rating comments and the files he sent are deleted
+  And the conversations keep their times, end reasons and rating choices for reports
 
 @PRV-02a @worker @security
 Scenario: Erasure stays inside the workspace
@@ -5610,6 +6015,84 @@ Scenario: Retention runs per workspace
 | --- | --- |
 | Allowed retention | off, or 6 to 120 months |
 | Run time | nightly, per workspace |
+
+#### PRV-06 Delete old conversations, automatically or by hand
+
+**As** Priya, the owner, **I want** conversations deleted after a period I choose, and anonymous ones sooner, **so that** we never keep chat data longer than we need. Phase P6 · Size M · Depends on: CHT-07, CHT-11, PRV-03, PRV-04 · Related: PRV-02
+
+```gherkin
+@PRV-06 @worker
+Scenario: Conversation retention runs
+  Given conversation retention is 12 months
+  When the nightly job runs
+  Then conversations that ended more than 12 months ago are hard-deleted with their messages, ratings and files no ticket needs
+  And the count is written to the audit log
+
+@PRV-06 @worker
+Scenario: Anonymous conversations go after 90 days
+  Given conversation retention is 120 months
+  And a conversation that was never linked to a customer ended 91 days ago
+  When the nightly job runs
+  Then that conversation is hard-deleted
+
+@PRV-06 @api
+Scenario Outline: Allowed values
+  Given Priya is signed in as the owner
+  When she sets conversation retention to <months>
+  Then the setting is <result>
+  Examples:
+    | months | result                                |
+    | 1      | saved                                 |
+    | 120    | saved                                 |
+    | off    | refused with "Choose 1 to 120 months" |
+    | 121    | refused with "Choose 1 to 120 months" |
+
+@PRV-06 @worker
+Scenario: Tickets keep their copies
+  Given conversation 7 was turned into ticket 42, which holds its transcript note and a shared file
+  When conversation 7 is deleted by retention
+  Then ticket 42 keeps its transcript note and the shared file
+  And they follow ticket retention (PRV-03)
+
+@PRV-06 @ui
+Scenario: An admin deletes one conversation
+  Given Marco opens ended conversation 7, which was turned into ticket 42
+  When he deletes it for good and confirms
+  Then conversation 7 and its messages, rating and files no ticket needs are deleted
+  And he was told "Ticket 42 keeps a copy of this transcript"
+  And the deletion is written to the audit log with who, when and which conversation
+
+@PRV-06 @api @security
+Scenario Outline: Only the right people can delete or change retention
+  Given <who> is signed in
+  When they try to <action>
+  Then they receive 403
+  Examples:
+    | who                | action                          |
+    | Marco, an admin    | change conversation retention   |
+    | Aisha, an agent    | delete a conversation           |
+
+@PRV-06 @worker
+Scenario: Conversations still going are never deleted
+  Given a conversation that has not ended
+  When the nightly job runs
+  Then it is kept
+
+@PRV-06 @worker @security
+Scenario: Retention runs per workspace
+  Given workspace A has conversation retention 1 month and workspace B 12 months
+  When the nightly job runs
+  Then only workspace A's conversations that ended more than 1 month ago are deleted
+```
+
+**Definitions and values:**
+
+| Term or number | Value |
+| --- | --- |
+| Conversation retention | Owner setting, 1 to 120 months, default 12, cannot be switched off; counted from when the conversation ended (Mohsin, 10 Dec 2026) |
+| Anonymous rule | Conversations never linked to a customer are deleted 90 days after they ended, whatever the setting (fixed) |
+| Ticket copies | Transcript notes and shared files in tickets follow ticket retention (PRV-03) |
+| Deleting by hand | Admins can permanently delete one ended conversation, for example when an erasure request names an anonymous visitor's chat; agents cannot |
 
 #### PRV-04 Keep a tamper-proof audit log
 
@@ -5735,14 +6218,14 @@ Scenario: A visitor token works for one workspace only
 
 #### RPT-01 See how support is performing
 
-**As** Priya, the owner, **I want** a dashboard of volumes, response times and SLA results, **so that** I can see whether we're keeping up and where to act. Phase P6 · Size L (split RPT-01a daily aggregates, RPT-01b dashboard UI) · Depends on: TKT-02, SLA-01, CHT-05, KB-05 · Definitions: section 19
+**As** Priya, the owner, **I want** a dashboard of volumes, response times and SLA results, **so that** I can see whether we're keeping up and where to act. Phase P6 · Size L (split RPT-01a daily aggregates, RPT-01b dashboard UI) · Depends on: TKT-02, SLA-01, CHT-05, CHT-07, CHT-11, CHT-12, KB-05 · Definitions: section 19
 
 ```gherkin
 @RPT-01a @worker
 Scenario: Daily figures are aggregated
   Given 30 days of tickets, chats and KB activity
   When the aggregation job runs
-  Then daily tables hold tickets created, tickets solved (solved by automation separately), backlog by status and group, median and p90 first reply and full resolution time, SLA attainment per metric, chats started, median chat wait, KB views, deflections and failed searches, each as section 19 defines it
+  Then daily tables hold tickets created, tickets solved (solved by automation separately), backlog by status and group, median and p90 first reply and full resolution time, SLA attainment per metric, the conversation figures (conversations started, missed, wait time, first reply time, duration, ended after silence, turned into tickets, per agent, chat rating score), KB views, deflections and failed searches, each as section 19 defines it
 
 @RPT-01a @worker
 Scenario: Timezone
@@ -5767,6 +6250,14 @@ Scenario: Filters
   Given tickets in groups Billing and Sales on email and chat
   When Priya filters by group Billing and channel email
   Then every figure reflects only Billing email tickets
+
+@RPT-01b @ui
+Scenario: Conversations and tickets are reported apart
+  Given 10 conversations, 3 of which were turned into tickets, and 5 tickets from email
+  When Priya opens the dashboard
+  Then the conversation figures show 10 conversations and 3 turned into tickets (30%)
+  And the ticket figures show 8 tickets created, 3 from chat and 5 from email
+  And no figure adds conversations and tickets together
 
 @RPT-01b @ui @perf
 Scenario: Speed
@@ -5885,13 +6376,13 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 | organization / organization\_domain | id, tenant\_id, name, tier, tags\[\], notes / organization\_id, domain | Domain unique per tenant. |
 | ticket | id, tenant\_id, number, subject, status, status\_category, priority, type, due\_at, requester\_id, submitter\_id, assignee\_id, group\_id, organization\_id, channel, via, tags\[\], locale, created\_at, updated\_at, solved\_at, closed\_at, follow\_up\_of\_id, is\_demo | Indexes on (tenant\_id, status, group\_id), (tenant\_id, assignee\_id, status), GIN on tags. |
 | ticket\_event | id, tenant\_id, ticket\_id, actor\_id, source, changes jsonb (field, from, to), comment\_id, created\_at | Append-only: no UPDATE or DELETE grants except the erasure role. |
-| comment | id, tenant\_id, ticket\_id, author\_id, public, body\_md, body\_html, channel, ai\_assisted, chat\_seq, client\_msg\_id, created\_at | Chat messages are comments with `chat_seq`; unique (ticket\_id, client\_msg\_id). |
+| comment | id, tenant\_id, ticket\_id, author\_id, public, body\_md, body\_html, channel, ai\_assisted, chat\_seq, client\_msg\_id, created\_at | Chat messages are comments with `chat_seq`; unique (ticket\_id, client\_msg\_id). Being revised with the chat redesign (section 8). |
 | attachment | id, tenant\_id, comment\_id or article\_id, filename, content\_type, size, storage\_key, scan\_status (pending, clean, infected) | Downloadable only when clean. |
 | ticket\_field / ticket\_field\_value | id, tenant\_id, key, type, title, options jsonb, flags, position, archived\_at / ticket\_id, field\_id, value\_text, value\_num, value\_date, value\_bool, value\_options\[\] | One typed column used per field type. |
 | ticket\_cc | ticket\_id, user\_id |  |
 | ticket\_metrics | ticket\_id, reopens, agent\_replies, assignee\_stations, group\_stations, first\_reply\_at, first\_resolved\_at, full\_resolution\_minutes | Maintained in the event transaction. |
 | ticket\_sla\_timer | id, ticket\_id, metric, target\_minutes, business\_hours, started\_at, paused\_intervals jsonb, due\_at, fulfilled\_at, breached\_at | One row per metric instance. |
-| chat\_session | id, tenant\_id, ticket\_id, visitor\_token\_hash, state (queued, active, ended, visitor\_left), queued\_at, assigned\_at, ended\_at, last\_seq | 1:1 with a chat ticket. |
+| chat\_session | id, tenant\_id, ticket\_id, visitor\_token\_hash, state (queued, active, ended, visitor\_left), queued\_at, assigned\_at, ended\_at, last\_seq | Being revised (chat redesign, 10 Dec 2026): a conversation is not a ticket and links to zero or more tickets (section 8, CHT-11); see the ADR 0010, 0012 and 0013 revision. |
 | view / macro / trigger / automation | id, tenant\_id, title, active, position, visibility (all, groups\[\], user\_id), conditions jsonb, actions jsonb (+ columns, sort for views) | Condition and action JSON validated by shared Zod schemas. |
 | automation\_fire | automation\_id, ticket\_id, matched\_state\_hash, fired\_at | Primary key (automation\_id, ticket\_id, matched\_state\_hash). |
 | sla\_policy / schedule / holiday | id, tenant\_id, targets jsonb / weekly\_intervals jsonb, timezone / schedule\_id, date, name | One active policy and schedule in MVP. |
@@ -5927,7 +6418,7 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 
 | Resource | Endpoints | Notes |
 | --- | --- | --- |
-| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). |
+| Tickets | `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/{id}`, `POST /tickets/bulk_update`, `POST /tickets/{id}/duplicate_of` | PATCH accepts a `comment` object; applies triggers before responding. DELETE is a soft delete (TKT-09). A ticket made from a conversation names it (CHT-11). |
 | Deleted tickets | `GET /deleted_tickets`, `POST /deleted_tickets/{id}/restore`, `DELETE /deleted_tickets/{id}` | DELETE removes for good (`ticket.delete_permanently`). |
 | Ticket events | `GET /tickets/{id}/events` | Read-only audit trail. |
 | Comments | `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments` | `public` flag. Staff only: customers read and reply through `/requests`. |
@@ -5944,7 +6435,8 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 | Macros | `GET/POST /macros`, `PATCH/DELETE /macros/{id}`, `GET /tickets/{id}/macros/{macro_id}/apply` | Apply returns the preview, never saves. |
 | Triggers, automations | `GET/POST /triggers`, `PATCH/DELETE /triggers/{id}`, `PUT /triggers/reorder`; same for `/automations`, plus `POST /automations/preview` |  |
 | SLA policy, schedule | `GET/PUT /sla_policy`, `GET/PUT /schedule`, `GET /tickets/{id}/sla` |  |
-| Chat | `POST /chat/sessions` (widget), `GET /chat/sessions/{id}/messages?after_seq=`, `POST /chat/sessions/{id}/messages`, `POST /chat/sessions/{id}/transfer`, `POST /chat/sessions/{id}/end`, `PUT /agents/me/presence` | Realtime via Socket.IO (section 16); REST is the fallback and the source of truth. |
+| Conversations | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` | Read-only in the MVP: list and read with the transcript; staff only. Writing from outside (sending, ending, converting) is a possible later story (Mohsin, 10 Dec 2026). Paths are proposed; final names come with the ADR 0010 and 0012 revision. |
+| Chat | `POST /chat/sessions` (widget), `GET /chat/sessions/{id}/messages?after_seq=`, `POST /chat/sessions/{id}/messages`, `POST /chat/sessions/{id}/transfer`, `POST /chat/sessions/{id}/end`, `PUT /agents/me/presence` | Realtime via Socket.IO (section 16); REST is the fallback and the source of truth. Being revised with the chat redesign (section 8). |
 | Help centre | `/help_center/categories`, `/sections`, `/articles`, `/articles/{id}/translations/{locale}`, `/articles/{id}/revisions`, `POST /articles/{id}/revisions/{rev}/restore`, `GET /help_center/search?query=&locale=`, `POST /articles/{id}/feedback` | Public GETs need no auth for public sections. |
 | AI | `POST /tickets/{id}/ai/draft` (SSE stream), `POST /tickets/{id}/ai/summary`, `GET /tickets/{id}/ai/suggestions` |  |
 | Webhooks | `GET/POST /webhooks`, `PATCH/DELETE /webhooks/{id}`, `GET /webhooks/{id}/deliveries`, `POST /webhooks/{id}/deliveries/{d}/redeliver`, `POST /webhooks/{id}/test` |  |
@@ -5955,11 +6447,13 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 
 Published to the outbox, delivered to webhooks, Slack, notifications and the realtime layer. Names are `resource.action`.
 
-`ticket.created`, `ticket.updated` (with `changes`), `ticket.comment_added` (public flag), `ticket.status_changed`, `ticket.assigned`, `ticket.solved`, `ticket.reopened`, `sla.warning`, `sla.breached`, `chat.started`, `chat.agent_joined`, `chat.message_created`, `chat.ended`, `user.created`, `user.updated`, `user.erased`, `organization.created`, `organization.updated`, `kb.article_published`, `webhook.disabled`.
+`ticket.created`, `ticket.updated` (with `changes`), `ticket.comment_added` (public flag), `ticket.status_changed`, `ticket.assigned`, `ticket.solved`, `ticket.reopened`, `sla.warning`, `sla.breached`, `conversation.started`, `conversation.agent_joined`, `conversation.message_created`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated`, `user.created`, `user.updated`, `user.erased`, `organization.created`, `organization.updated`, `kb.article_published`, `webhook.disabled`.
 
-Webhooks receive all except `chat.message_created` (too chatty; V1 option).
+Webhooks receive all except `conversation.agent_joined` and `conversation.message_created`: the four conversation events sent are `conversation.started`, `conversation.ended`, `conversation.ticket_created` and `conversation.rated`, without message text, rating comments or visitor names and emails (INT-01). Deliveries follow the Standard Webhooks format. Message events are too chatty (V1 option).
 
 ## 16. Real-time chat architecture
+
+> Being revised (chat redesign, Mohsin, 10 Dec 2026): conversations are separate from tickets (section 8). The architect's revision of ADR 0010, 0012 and 0013 updates this section.
 
 Socket.IO runs inside the Fastify API process, with the Redis adapter so more than one API instance can run later. Postgres is the source of truth: a message is acknowledged only after it is committed, and every client can rebuild its state from REST.
 
@@ -5979,7 +6473,7 @@ Clients hold one socket each; the API commits to Postgres, then fans out through
 3. After commit, server acks the sender `{ client_msg_id, seq, created_at }` and emits `chat:message` to room `chat:<id>` via Redis.
 4. Receivers render by `seq`; on a gap (received seq greater than last seen + 1) they call `GET /chat/sessions/{id}/messages?after_seq=` before rendering.
 5. Receivers emit `chat:seen { seq }`; the server stores the highest seen seq per side and relays it.
-6. Triggers run on the update after commit (asynchronously for chat messages so they never delay delivery).
+6. Triggers, automations and SLAs apply to tickets only, never to conversations (Mohsin, 10 Dec 2026).
 
 ### Routing (CHT-04)
 
@@ -6005,7 +6499,7 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 
 | Capability | End user | Agent | Admin | Owner |
 | --- | --- | --- | --- | --- |
-| `ticket.create` | Own (portal, email, chat) | Yes | Yes | Yes |
+| `ticket.create` | Own (portal, email, offline chat form) | Yes | Yes | Yes |
 | `ticket.read` | Own | Scoped | All | All |
 | `ticket.update` (status, priority, assignee, fields) | No | Scoped | All | All |
 | `ticket.comment.public` | Own | Scoped | All | All |
@@ -6017,6 +6511,10 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `email.suspended.manage` (view, recover, delete suspended email) | No | No | Yes | Yes |
 | `user.reset_2fa` | No | No | Agents only | Yes |
 | `chat.accept` / `chat.transfer` | No | Yes | Yes | Yes |
+| `conversation.read` (open and ended chats, transcripts; a colleague's chat read-only, WS-09) | Own current chat only | Scoped | All | All |
+| `conversation.note` (internal note on a chat) | No | Scoped | All | All |
+| `conversation.ticket_create` (turn a chat into a ticket, CHT-11) | No | Scoped | All | All |
+| `conversation.delete` (permanently delete one ended chat, PRV-06) | No | No | Yes | Yes |
 | `user.read` (end users) | Self | Yes | Yes | Yes |
 | `user.update_self` (own name, language, time zone) | Self | Self | Self | Self |
 | `user.create_end_user` / edit end user | No | Yes | Yes | Yes |
@@ -6037,7 +6535,7 @@ Roles are bundles of the capabilities below (IAM-05). "Scoped" means limited by 
 | `reports.view` | No | Own and group stats | Yes | Yes |
 | `audit.view` | No | No | Yes | Yes |
 | `privacy.manage` (export, erase) | Request only (by contacting support) | No | Yes | Yes |
-| `tenant.settings` (access mode, retention, locales, demo data) | No | No | Yes, except retention | Yes |
+| `tenant.settings` (access mode, ticket and conversation retention, locales, demo data) | No | No | Yes, except retention | Yes |
 | `tenant.transfer_ownership` / delete tenant | No | No | No | Yes |
 
 **Security Lead note:** admins can erase data but not change retention or delete the tenant; those stay with the owner so one compromised admin account cannot destroy everything. Product would like admins to have retention; Security wins for MVP.
@@ -6111,7 +6609,7 @@ Targets assume the Mac mini M4 host with a seeded tenant of 100k tickets, 1M com
 
 ## 19. Analytics and reporting: metric definitions
 
-Every metric is computed from `ticket_event`, `ticket_metrics` and `ticket_sla_timer`, in the tenant timezone, and documented in the UI tooltip with the definition below.
+Ticket metrics are computed from `ticket_event`, `ticket_metrics` and `ticket_sla_timer`, and conversation metrics from the conversation records (section 14, being revised), in the tenant timezone, and documented in the UI tooltip with the definition below.
 
 | Metric | Definition | Business or calendar hours |
 | --- | --- | --- |
@@ -6124,8 +6622,18 @@ Every metric is computed from `ticket_event`, `ticket_metrics` and `ticket_sla_t
 | SLA attainment | Achieved targets / (achieved + breached) per metric, for targets that ended in range | As configured |
 | One-touch resolution | Solved tickets with exactly one public agent reply / all solved | n/a |
 | Reopen rate | Solved tickets with `reopens` above zero / all solved | n/a |
-| Chats started, chat wait time | Chats created; median of `assigned_at - queued_at` for chats that were assigned | Calendar |
-| Missed chats | Chats that converted to offline or ended before assignment / chats started | n/a |
+| Conversations started | Conversations with a start time in range | n/a |
+| Missed conversations | Conversations that ended with reason "missed" (nobody accepted) / conversations started | n/a |
+| Chat wait time | Median and p90 of the time from the visitor's first message to an agent accepting, for accepted conversations | Calendar |
+| Chat first reply time | Median and p90 of the time from accepting to the agent's first message | Calendar |
+| Chat duration | Median of the time from accepting to the end | Calendar |
+| Ended after silence | Conversations that ended with reason "ended after silence" / conversations accepted | n/a |
+| Turned into tickets | Conversations with at least one ticket made from them (CHT-11): count, and share of conversations accepted | n/a |
+| Conversations per agent | Accepted conversations credited to each agent (the agent who had the chat when it ended) | n/a |
+| Chat rating score | Share of Great minus share of Not good among rated conversations (CHT-12), for the workspace and per agent | n/a |
+| Tickets by channel | Tickets created, split by channel (email, web form, chat, chat_offline, API); a ticket made from a conversation has channel chat | n/a |
+
+Conversation and ticket figures are never added together: there is no combined total in the MVP, so a chat that became a ticket is never counted twice (Mohsin, 10 Dec 2026; a combined "contacts" figure is a possible later story).
 | KB article views, helpful rate | Unique sessions per article per day; Yes / (Yes + No) | n/a |
 | Deflections | Web form sessions where a suggested article was opened and no ticket was submitted within 30 minutes | n/a |
 | Failed searches | Help centre searches with zero results, top 20 terms | n/a |
@@ -6160,7 +6668,7 @@ Low-fidelity wireframes of all 29 MVP screens were checked against this PRD. Moh
 | Portal language versus English-only UI | The portal stays English only. Preferred language drives article locale, AI draft language and the requester-language rule condition | WEB-04 |
 | Agent reporting | Agents see their own figures and their groups' figures, as the permissions matrix says | RPT-01, section 19 |
 | Drag-only reordering fails WCAG 2.2 SC 2.5.7 | Every drag also works with Move up and Move down buttons | A11Y-06, ADM-04, RUL-03, KB-01 |
-| Chat transcript | Sent by email only when the customer asks | J2.6, CHT-07 |
+| Chat transcript | Admin setting, off by default; when on, sent by email only when the visitor ticks "Email me a copy" (Mohsin, 10 Dec 2026) | J2.6, CHT-13 |
 | AI budget | 2,000,000 tokens is the default and the platform cap; admins can lower it | AI-01 |
 | privacy.manage | Held by every admin in the MVP | PRV-01, PRV-02 |
 | Agent ticket scope | All, My groups, or Assigned to me ("their organisation" removed) | IAM-06 |
@@ -6191,7 +6699,7 @@ Every story in sections 5 to 13 was checked against Appendix A for a success pat
 | A second clone of a rule is named "(copy 2)" | ADM-06 |
 | A missing placeholder value renders blank; a public message never renders an internal note | RUL-06 |
 | A chat ended by the agent does not resume on reload | CHT-03 |
-| A macro used in chat adds its internal note to the ticket; only the public text goes into the chat composer | CHT-09 |
+| A macro used in chat puts only its public text in the composer; its ticket actions apply only once the chat has a ticket (Mohsin, 10 Dec 2026) | CHT-09 |
 | A correctly signed but unreadable inbound email is kept for an admin to inspect | INT-02 |
 | If an audit event cannot be written, the audited action is rolled back | PRV-04 |
 | Help centre search queries are limited to 200 characters; article feedback comments to 1,000 | KB-05, KB-07 |

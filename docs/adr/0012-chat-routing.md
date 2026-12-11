@@ -1,6 +1,8 @@
 # ADR 0012: The chat queue and every offer are rows in Postgres, an agent gets a chat only by accepting an offer, and every routing step is one transaction on one chat
 
-- Status: Proposed. Accepted when Mohsin signs gate G0.
+- Status: **Superseded by ADR 0015** (ARCH-05, #212, 10 Dec 2026: a conversation is its own
+  record, not a ticket). Every rule that still holds is restated there for conversations. Do not
+  build from this file; it is kept for the record and nothing is deleted.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114), run 3 of 4. Builds on ADR 0006 (event log, outbox, lock order),
   ADR 0008 sections 10 and 11 (event payloads), ADR 0009 (rooms), ADR 0010 (the outbox split,
@@ -92,6 +94,8 @@ cheap. Revisit on the signals under "Revisit when".
 | C. Work it out from `assigned_at` | No change. | Wrong after a re-queue: a chat that had an agent and then timed out in the queue looks like one the agent ended. |
 
 ## Decision
+
+> **Superseded by ADR 0015 sections 1 to 15 (ARCH-05).** Kept for the record.
 
 ### 1. What a chat's routing state is
 
@@ -449,6 +453,8 @@ in this PR.
 
 ## How it is tested (fitness checks)
 
+> **Superseded by ADR 0015 fitness table (ARCH-05).** Kept for the record.
+
 Socket tests are `*.realtime.test.ts` (two API processes and the worker, Testcontainers, a fake
 clock) unless marked. Each row is added to the named story's acceptance criteria by the
 orchestrator.
@@ -475,6 +481,8 @@ orchestrator.
 
 ## Follow-ups this decision causes
 
+> **Superseded by ADR 0015 follow-ups (ARCH-05).** Kept for the record.
+
 | What | Story |
 | --- | --- |
 | How a chat gets its group (question 6) | CHT-02 |
@@ -498,6 +506,8 @@ orchestrator.
   offers in a row.
 
 ## Questions Mohsin checks at G0
+
+> **Superseded by ADR 0015 questions; these are not asked (ARCH-05).** Kept for the record.
 
 1. **The queue and the offers are in Postgres,** not in Redis with a Lua script as PRD section
    16 says, because the assignment is a Postgres change anyway and two stores would have to be

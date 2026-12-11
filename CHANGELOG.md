@@ -19,6 +19,9 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-02a Developers have one published API contract. It covers all 139 MVP operations and generates
   an OpenAPI 3.1 document and a typed client, and CI fails if they fall out of date. Every signed-in
   operation is staff-only unless it is on the public list. (Issue #12, PR #166)
+- INFRA-05 See the build's spend in depth. Mohsin can open the "Build spend" dashboard in Grafana to see
+  spend by phase, agent, model and effort, their combinations, a forecast and the Fable cap, and it
+  updates itself when the budget or phase files change. (Issue #190, PR #194)
 
 ### Changed
 
