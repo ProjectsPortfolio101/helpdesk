@@ -19,7 +19,7 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-02a | #12 | Zod API contract, generated OpenAPI, named public list | | Merged (PR #166, 10 Dec 2026; 3 fix rounds) |
 | ARCH-02b | #114 | Real-time chat design | | Merged (PR #186, `f1672f5`, 10 Dec 2026): ADRs 0009 to 0013, two diagrams; one fix round; code review, QA, security approve; Mohsin approved (G2) |
 | ARCH-03 | #207 | Shared inbox and agent chat screens (designer) | #209 | Draft; its visual decisions move into ARCH-04; its section 13 (what the architect needs) feeds ARCH-05 |
-| ARCH-04a | #214 | Mood board for the visual direction (designer) | #222 | Draft; Mohsin chose direction A and Inter (decisions 14, 15); widget brand colour open |
+| ARCH-04a | #214 | Mood board for the visual direction (designer) | #222 | Merged 11 Dec 2026 (Mohsin); direction A and Inter chosen (decisions 14, 15); brand colour reach in PRD #224 |
 | ARCH-04b | #215 | DESIGN.md version one (designer) | #221 | Draft; decisions D1, D6, D7 open |
 | ARCH-04c | to create | Six key screens (designer) | | After ARCH-04b is approved |
 | ARCH-05 | #212 | Chat architecture around conversations: ADR 0014 to 0016 new; 0010, 0012, 0013 superseded; 0006, 0008, 0009, 0011 amended; `docs/architecture/` (architect) | #219 | One fix round; at `e7f948e` code review, QA and security approve; waiting for Mohsin (G2) and the choices below |
