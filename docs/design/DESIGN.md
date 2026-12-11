@@ -136,6 +136,8 @@ components:               # the one home of every colour and size composition (d
   toast: { bg: "{colors.foreground}", fg: "{colors.background}", radius: "{rounded.base}", shadow: "{shadows.floating}" }
   switch: { width: "{sizes.switch-width}", height: "{sizes.switch-height}", on: "{colors.primary}", off: "{colors.input}", thumb: "{colors.card}", radius: "{rounded.full}" }
   row-selected: { bg: "{colors.accent}", border: "1px {colors.selected-border}", bar: "{sizes.state-bar} {colors.primary}, start edge" }
+  rail: { bg: "{colors.card}", border: "1px {colors.border}, end edge", width: "{sizes.rail}" }
+  bottom-bar: { bg: "{colors.card}", border: "1px {colors.border}, top edge", height: "{sizes.bottom-bar}" }
   rail-item: { fg: "{colors.muted-foreground}", size: "{sizes.target-touch}", radius: "{rounded.base}" }
   rail-item-current: { bg: "{colors.accent}", fg: "{colors.accent-foreground}", bar: "{sizes.state-bar} {colors.primary}, start edge" }
   focus: { outline: "{sizes.focus-ring} {colors.ring}", offset: "{sizes.focus-offset}" }
@@ -271,6 +273,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `color-status-map` | MUST | A status uses the badge entry with its meaning: Open uses `components.badge-positive`; Pending and Solved use `components.badge-neutral`; Due soon and Waiting use `components.badge-warning`; Overdue uses `components.badge-danger`. A status not listed here uses `components.badge-neutral` until a proposal maps it. |
 | `color-text` | MUST | Running text is `foreground`. Secondary text, labels, metadata and placeholders are `muted-foreground`. Any other text colour comes from a `components.*` entry. NEVER introduce a lighter neutral for text. |
 | `color-surfaces` | MUST | The app canvas is `background`. Content sits on `card` surfaces with a `border`. Customer messages sit on `muted` (`components.message-customer`). |
+| `color-surfaces-workspace` | MUST | In the agent workspace `background` shows only between and around the regions. The rail is `components.rail` and the bottom bar is `components.bottom-bar`: each is `card` with a line in `border` on the edge that faces the content, and neither has a radius. The inbox list is one `components.card` that fills its region, with its header, filters and rows inside it. The open item is one `components.card` that fills its region below the tabs of `comp-item-tabs`, which sit on `background`; the thread and the reply box are inside that card. Shown as a region (`layout-fold-xl`), the customer panel has no surface of its own: its cards (`layout-customer-panel`) sit on `background`, one `spacing.workspace-gap` apart; opened as a side sheet, they sit on the `popover` of the sheet. NEVER give a region another surface. |
 | `color-field-border` | MUST | The boundary of a control a person types in or switches (input, select, textarea, outline button, switch when off) is `input`. Card borders and dividers are `border`. NEVER use `border` as the only boundary of a control. WCAG 1.4.11. |
 | `color-pairs` | MUST | Text and icons are set only in a pair listed in the contrast table below. A pair that is not in the table is not allowed until it is added by a proposal with its computed ratio. The one pair the table cannot hold is text on a tenant's brand colour, which is not a token: `widget-brand-contrast` sets it. |
 | `color-no-opacity-shades` | NEVER | Make a new shade by putting opacity on a colour token (`bg-primary/10`, `text-foreground/60`, `outline-ring/50`). The contrast table no longer applies to the result. The one exception is the generated hover, pressed and disabled classes that `comp-generated-source` leaves in place. |
@@ -280,7 +283,7 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | Token | Role | Sits on, or carries |
 | --- | --- | --- |
 | `background` | App canvas; the track of segmented tabs | carries `foreground`, `muted-foreground` |
-| `card` | Content surface; inputs; the selected tab; the thumb of a switch | carries `card-foreground`, `muted-foreground`, `primary` |
+| `card` | Content surface; the rail and the bottom bar; inputs; the selected tab; the thumb of a switch | carries `card-foreground`, `muted-foreground`, `primary` |
 | `card-foreground`, `popover-foreground` | Text on `card` and on `popover`; each refers to `foreground` | on its own surface |
 | `popover` | Menus, popovers, dialogs, side sheets | carries `popover-foreground`, `muted-foreground` |
 | `muted` | Customer messages; table headers; the information alert bar | carries `foreground`, `muted-foreground` |
