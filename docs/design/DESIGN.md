@@ -330,6 +330,10 @@ first, neutral surfaces, one accent, comfortable spacing (decision 14).
 | `warning`, `warning-foreground` | Warning badge and alert bar | always as this pair |
 | `warning-dot` | The dot of the warning badge | on `warning` only; never text |
 | `danger-soft`, `danger-soft-foreground` | Danger badge and error alert bar | always as this pair |
+| `pending`, `pending-foreground` | Pending badge | always as this pair |
+| `pending-dot` | The dot of the pending badge | on `pending` only; never text |
+| `waiting`, `waiting-foreground` | Waiting badge | always as this pair |
+| `waiting-dot` | The dot of the waiting badge | on `waiting` only; never text |
 | `note`, `note-border` | Internal notes | carries `foreground`, `muted-foreground` |
 
 ### Contrast table (part of `color-pairs`)
