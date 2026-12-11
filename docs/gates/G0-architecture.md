@@ -20,9 +20,11 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-02b | #114 | Real-time chat design | | Merged (PR #186, `f1672f5`, 10 Dec 2026): ADRs 0009 to 0013, two diagrams; one fix round; code review, QA, security approve; Mohsin approved (G2) |
 | ARCH-03 | #207 | Shared inbox and agent chat screens (designer) | #209 | Draft; its visual decisions move into ARCH-04; its section 13 (what the architect needs) feeds ARCH-05 |
 | ARCH-04a | #214 | Mood board for the visual direction (designer) | #222 | Merged 11 Dec 2026 (Mohsin); direction A and Inter chosen (decisions 14, 15); brand colour reach in PRD #224 |
-| ARCH-04b | #215 | DESIGN.md version one (designer) | #221 | Draft; decisions D1, D6, D7 open |
-| ARCH-04c | to create | Six key screens (designer) | | After ARCH-04b is approved |
-| ARCH-05 | #212 | Chat architecture around conversations: ADR 0014 to 0016 new; 0010, 0012, 0013 superseded; 0006, 0008, 0009, 0011 amended; `docs/architecture/` (architect) | #219 | One fix round; at `e7f948e` code review, QA and security approve; waiting for Mohsin (G2) and the choices below |
+| ARCH-04b | #215 | DESIGN.md version one (designer) | #221 | Code review and QA approve at `67d06fd` (11 Dec 2026, three fix rounds; decisions 18 and 21 to 27); waiting for Mohsin to merge, which waits for GitHub to reinstate the bot account |
+| ARCH-04c | to create | Six key screens (designer) | | Story drafted (`.plan/stories/ARCH-04c.md`); issue creation queued until the bot account is reinstated; starts after ARCH-04b merges |
+| INFRA-05b | | Budget gate and spend follow-ups (devops) | | Merged |
+| INFRA-07 | #217 | Budget warnings before the money runs out (devops) | #223 | Merged 11 Dec 2026 (gate); 85 of 85 static and 43 of 43 Prometheus checks |
+| ARCH-05 | #212 | Chat architecture around conversations: ADR 0014 to 0016 new; 0010, 0012, 0013 superseded; 0006, 0008, 0009, 0011 amended; `docs/architecture/` (architect) | #219 | Merged (Mohsin, G2); code review, QA and security approved at `e7f948e`; Mohsin's answers below |
 
 ## Questions Mohsin checks
 
@@ -759,9 +761,14 @@ that goes with accepting.
 
 ## Demo script (Mac mini)
 
-_Filled when INFRA-02a and ARCH-01a merge:_ clean clone, `pnpm install`, `pnpm stack:up`, migrate,
-run the leak test, open the "Build spend" dashboard, run a backup and a restore, open a PR and watch
-`verify` go green.
+On the Mac mini, about 20 minutes, in this order:
+
+1. Clean clone, `pnpm install`, `docker compose up -d`; every service reports healthy.
+2. `pnpm db:migrate && pnpm db:seed:demo`; run the two-tenant leak test (`pnpm test --filter @helpdesk/db -- -t "@ARCH-01a"`): no row crosses tenants.
+3. Open Grafana's "Build spend" dashboard: phase spend, per agent and model, and the budget warning alerts from INFRA-07.
+4. Run a backup and a restore (INFRA-02a), and show the encrypted file under `BACKUP_DIR`.
+5. Open a PR from a story branch and watch `verify`, gitleaks and CodeQL go green; run `scripts/merge-gate.sh` on a PR that is not ready and read its plain refusal.
+6. Walk the design: DESIGN.md version one (decisions 14 to 27) and the ARCH-04c screens; the ADRs 0002 to 0016 index in `docs/adr/`.
 
 ## Scenarios passed against planned
 
@@ -775,6 +782,12 @@ run the leak test, open the "Build spend" dashboard, run a backup and a restore,
 | ARCH-01c | 11 (6 scenarios, 1 outline with 5 examples) | 11 of 11 (PR #171; 56 lint and 89 integration tests) |
 | ARCH-02a | 10 (5 scenarios, 1 outline with 5 examples) | 10 of 10 (PR #166; 158 unit and 9 integration tests) |
 | ARCH-02b | 9 Checkable rules (design only) | 9 of 9, confirmed by QA at `094dae6` |
+| ARCH-05 | Design review (ADRs 0014 to 0016) | Approved by code review, QA and security at `e7f948e` (PR #219) |
+| ARCH-04a | Review criteria (design only) | All met; code review and QA approve (PR #222) |
+| ARCH-04b | 4 review criteria (design only) | 4 of 4, QA at `67d06fd`: 153 rules, 35 colour tokens, every ratio recomputed (PR #221, not yet merged) |
+| INFRA-07 | Story scenarios | All pass (PR #223): 85 static, 43 Prometheus checks |
+| ARCH-03 | Design review | Pending: alignment to DESIGN.md version one (action #238) |
+| ARCH-04c | Design review | Pending: story to create |
 
 ## Decisions taken during step 1
 
@@ -804,7 +817,22 @@ None. P0 has nothing in the PRD cut order.
 
 ## Budget used
 
-_From the Grafana "Build spend" dashboard at signing time._ P0 budget $180, Fable cap $90 (option A, pending Mohsin's meta PR).
+_Updated from the Build spend dashboard on 11 Dec 2026; refresh at signing time._ P0 budget $1,200 and Fable cap $800 (decision 20). Used: $550 (46%); Fable $250 (31% of its cap).
+
+| Agent | Model | Spent |
+| --- | --- | --- |
+| orchestrator | Opus | $184.35 (+ $2.50 Haiku) |
+| architect | Fable | $178.09 (+ $12.98 Opus) |
+| product-designer | Fable | $71.50 |
+| security-reviewer | Opus | $28.45 |
+| test-engineer | Sonnet | $27.28 |
+| devops-engineer | Sonnet | $20.21 |
+| code-reviewer | Sonnet | $12.83 |
+| backend-dev | Sonnet | $6.41 |
+| product-researcher | Sonnet | $3.75 |
+| realtime-dev, frontend-dev, ai-engineer, docs-writer | mixed | $2.18 |
+
+The orchestrator's share is 34%, above P0 step 1's 30% and too high for a coordinator (open risk 9).
 
 ## Open risks
 
@@ -828,3 +856,14 @@ _From the Grafana "Build spend" dashboard at signing time._ P0 budget $180, Fabl
    `pg_execute_server_program`; a backup before any destructive down migration.
 7. The `tenant_id` match inside a migration's template block has no automated check; only review
    (checklist in the migration template) catches a statement that mixes tenants (G0 question 7).
+8. GitHub flagged the `portfolio101-bot` account on 11 Dec 2026, probably after 15 issues were
+   created within a minute; everything it created is hidden from everyone else (PRs #221, #209, #142,
+   story and action issues). Mohsin asked GitHub Support for reinstatement. GitHub writes are paused
+   and queued in `.plan/pending-github/` (run.sh spaces writes 30 s apart). Merging #221 and
+   starting ARCH-04c wait on it.
+9. The orchestrator's share of P0 spend is 34%. Mitigation: briefs that point to files instead of
+   pasting them, delegation of drafting (story refinement went to backend-dev), no re-reading.
+10. Accepted design trade-off (decision 26): under tritanopia the closest status pairs are
+    Pending and Solved (ΔE 19.5) and Open and Pending (23.0); the badge words always tell them apart.
+11. The hardening v2 (PR #230) was merged before its re-review; a post-merge review is running.
+    Any finding becomes a `meta:` PR for Mohsin.
