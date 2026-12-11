@@ -286,6 +286,7 @@ Copied from the PR description on 11 Dec 2026; the master wording is at the end 
 - R12 (11 Dec 2026): A, chat stays open to anyone in Restricted mode; the admin screen says plainly that Restricted does not cover chat (one TEN-05 line in the PRD PR).
 - R13 (11 Dec 2026): A, an internal note appears on other agents' screens within 2 seconds (p95); no direct emit.
 - O1 to O9, O11 to O13 (11 Dec 2026): accepted as recommended, as one block: O1 A (five end reasons; 'left before answer' = pressed leave while waiting), O2 B (second figure for every unanswered end), O3 A, O4 A, O5 A, O6 A, O7 A, O8 A, O9 keep the /agent/ prefix, O11 A (conversation.link), O12 A, O13 A. O10 falls away (R6 B). PRD lines for O1, O2, O4, O6, O11, O13 go in the ARCH-05 PRD PR.
+- Accept together, all 25 (11 Dec 2026): accepted as one block (ADR 0014 items 1 to 8, ADR 0015 items 1 to 7, ADR 0016 items 1 to 7, ADR 0008 W1 and W2, ADR 0009 the 20-chat watch cap). All ARCH-05 questions are now answered.
 
 Old group B1, B3 and B4 (the merge) no longer exist: there is no merge. B2, B6, B7 are asked again unchanged (R1 to R3 below); B5 is R11; B8 is R4; B9 moves to RPT-01. The wording and options are at the end of each ADR.
 
