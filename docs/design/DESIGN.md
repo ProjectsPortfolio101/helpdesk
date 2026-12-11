@@ -350,6 +350,8 @@ proposal that changes a hex carries this table recomputed.
 | `destructive` | `card` / `background` / `muted` | 6.47 / 5.91 / 6.18 | 4.5 | Field error text |
 | `warning-foreground` | `warning` | 6.37 | 4.5 | Warning badge and alert bar |
 | `danger-soft-foreground` | `danger-soft` | 6.80 | 4.5 | Danger badge, error alert bar |
+| `pending-foreground` | `pending` | 7.15 | 4.5 | Pending badge |
+| `waiting-foreground` | `waiting` | 8.62 | 4.5 | Waiting badge |
 | `background` | `foreground` | 16.30 | 4.5 | Tooltip, toast |
 | `input` | `card` / `background` / `muted` | 3.36 / 3.07 / 3.22 | 3 | Control boundary, switch when off, outline of the selected tab |
 | `card` | `primary` / `input` | 5.48 / 3.36 | 3 | The thumb of a switch, on and off |
@@ -357,6 +359,8 @@ proposal that changes a hex carries this table recomputed.
 | `secondary-dot` | `secondary` | 4.34 | 3 | The dot of the neutral badge |
 | `warning-dot` | `warning` | 3.06 | 3 | The dot of the warning badge |
 | `destructive` | `danger-soft` | 5.30 | 3 | The dot of the danger badge |
+| `pending-dot` | `pending` | 4.24 | 3 | The dot of the pending badge |
+| `waiting-dot` | `waiting` | 6.79 | 3 | The dot of the waiting badge |
 
 Fills that do **not** reach 3:1 and so can never be the thing that shows a state
 (`a11y-state-indicator`): `accent` on `card` 1.05, `selected-border` on `card` 1.28, `card` on
