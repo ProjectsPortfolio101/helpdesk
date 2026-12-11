@@ -6,9 +6,11 @@ Proposal, 11 Dec 2026 (ARCH-04b, issue #215). Owner: product-designer. Status: *
 
 ## 1. Every colour in the product
 
-![All 26 colour tokens of DESIGN.md 1.0, grouped by job](palette.png)
+![The 26 colour tokens DESIGN.md 1.0 had when this was proposed, before the dot tokens, grouped by job](palette.png)
 
-26 tokens, 19 different colours, every pair that carries text at 4.5:1 or better.
+26 tokens, 19 different colours, every pair that carries text at 4.5:1 or better. The picture was made before the
+dot tokens and is not redrawn. `DESIGN.md` 1.0 now has 35 colour tokens and 28 different colours: these 26, the three
+dot colours of decision 22, and the six colours of the Pending and Waiting badges (decision 26).
 
 ## 2. Status symbols, three ways
 
