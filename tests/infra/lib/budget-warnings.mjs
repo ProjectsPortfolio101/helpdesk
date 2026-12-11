@@ -418,3 +418,77 @@ export async function until(check, what, ms = 20_000) {
     await sleep(200);
   }
 }
+
+/**
+ * Starts the real `otel-lgtm` service of docker-compose.yml (image, environment and bind mounts exactly as
+ * the compose file defines them) in a throwaway compose project, with a random host port for Grafana and
+ * no named volume, so it never touches the developer's running stack, its data or its ports. The compose
+ * file is read through `docker compose config` with an empty env file and dummy passwords, so no `.env`
+ * is read. Returns `{ base, stop() }` where `base` is Grafana's URL. Needs Docker and about 2.5 GB.
+ */
+export async function startGrafanaFromCompose(root) {
+  const dir = mkdtempSync(join(tmpdir(), 'infra07-grafana-'));
+  const project = `infra07-${process.pid}-${Date.now()}`;
+  const emptyEnv = join(dir, 'empty.env');
+  writeFileSync(emptyEnv, '');
+  // Every variable the compose file marks as required gets a throwaway value, so no .env is needed.
+  const required = [
+    ...readFileSync(join(root, 'docker-compose.yml'), 'utf8').matchAll(/\$\{(\w+):?\?/g),
+  ];
+  const env = {
+    ...process.env,
+    ...Object.fromEntries(required.map((m) => [m[1], 'throwaway-value'])),
+  };
+  const base = [
+    'compose',
+    '--env-file',
+    emptyEnv,
+    '-p',
+    project,
+    '-f',
+    join(root, 'docker-compose.yml'),
+  ];
+  const run = (args) => {
+    const r = spawnSync('docker', [...base, ...args], { encoding: 'utf8', env, cwd: root });
+    if (r.status !== 0) {
+      throw new Error(
+        `docker compose ${args[0]} failed: ${(r.stderr || r.stdout).trim().slice(-600)}`,
+      );
+    }
+    return r.stdout;
+  };
+  const cfg = JSON.parse(run(['config', '--format', 'json']));
+  const binds = cfg.services['otel-lgtm'].volumes.filter((v) => v.type === 'bind');
+  const override = join(dir, 'override.yml');
+  writeFileSync(
+    override,
+    [
+      'services:',
+      '  otel-lgtm:',
+      '    ports: !override',
+      "      - '127.0.0.1::3000'",
+      '    volumes: !override',
+      ...binds.map((v) => `      - '${v.source}:${v.target}${v.read_only ? ':ro' : ''}'`),
+      '',
+    ].join('\n'),
+  );
+  base.push('-f', override);
+  const stop = () => {
+    spawnSync('docker', [...base, 'down', '--remove-orphans'], { env, cwd: root });
+    rmSync(dir, { recursive: true, force: true });
+  };
+  try {
+    run(['up', '-d', '--no-deps', 'otel-lgtm']);
+    const port = run(['port', 'otel-lgtm', '3000']).trim().split(':').pop();
+    const url = `http://127.0.0.1:${port}`;
+    await until(
+      async () => (await fetch(`${url}/api/health`)).ok,
+      'Grafana to answer /api/health',
+      150_000,
+    );
+    return { base: url, stop };
+  } catch (e) {
+    stop();
+    throw e;
+  }
+}
