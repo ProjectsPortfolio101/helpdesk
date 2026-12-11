@@ -752,15 +752,15 @@ the proposal of 10 Dec 2026 (`proposals/2026-12-10-design-md-v1.md`) or in the r
 1.0, and were settled before version 1.0 took force. They are listed so that a citation in a
 review can be followed, and they are never reused (`doc-ids-stable`).
 
-| Retired ID | What it was | Settled by |
-| --- | --- | --- |
-| `doc-pending-direction` | The rule for values that were waiting for the visual direction | Decision 14: direction A confirms the values of version 0.1 |
-| `gap-direction` | The visual direction had not been chosen | Decision 14 |
-| `gap-rail-third-name` | The name of the third rail item | Decision 17; `nav-rail-order` |
-| `gap-theme-utilities` | `theme.css` had no utilities for the type scale and the sizes, and a focus outline at half opacity | Decision 18; "`theme.css` follows this file" |
-| `gap-widget-font` | Whether the widget may load the product's type family | Decision 15; `widget-font` |
-| `gap-widget-actions` | The colour of the widget's main button and of the visitor's own messages | Decision 16; `widget-brand` |
-| `gap-brand-low-contrast` | Whether a brand colour that fails the contrast check can be saved | Decision 16; `widget-brand-contrast`. What remains is `gap-customer-header-brand` |
-| `gap-brand-text-dark` | The dark choice of text on a tenant's brand colour had no token | Decision 21; `widget-brand-contrast` and the token `brand-foreground-dark` |
-| `gap-widget-agent-message` | Which neutral surface an agent's message sits on in the widget | Decision 14, board A; `widget-surfaces` |
-| `gap-badge-neutral-text` | The words of the neutral badge were stronger than board A of the mood board draws them, and no token had been chosen for them | Decision 23; `components.badge-neutral` |
+| Retired ID | What it was | Settled by | Removed in version |
+| --- | --- | --- | --- |
+| `doc-pending-direction` | The rule for values that were waiting for the visual direction | Decision 14: direction A confirms the values of version 0.1 | 1.0 |
+| `gap-direction` | The visual direction had not been chosen | Decision 14 | 1.0 |
+| `gap-rail-third-name` | The name of the third rail item | Decision 17; `nav-rail-order` | 1.0 |
+| `gap-theme-utilities` | `theme.css` had no utilities for the type scale and the sizes, and a focus outline at half opacity | Decision 18; "`theme.css` follows this file" | 1.0 |
+| `gap-widget-font` | Whether the widget may load the product's type family | Decision 15; `widget-font` | 1.0 |
+| `gap-widget-actions` | The colour of the widget's main button and of the visitor's own messages | Decision 16; `widget-brand` | 1.0 |
+| `gap-brand-low-contrast` | Whether a brand colour that fails the contrast check can be saved | Decision 16; `widget-brand-contrast`. What remains is `gap-customer-header-brand` | 1.0 |
+| `gap-brand-text-dark` | The dark choice of text on a tenant's brand colour had no token | Decision 21; `widget-brand-contrast` and the token `brand-foreground-dark` | 1.0 |
+| `gap-widget-agent-message` | Which neutral surface an agent's message sits on in the widget | Decision 14, board A; `widget-surfaces` | 1.0 |
+| `gap-badge-neutral-text` | The words of the neutral badge were stronger than board A of the mood board draws them, and no token had been chosen for them | Decision 23; `components.badge-neutral` | 1.0 |
