@@ -36,7 +36,7 @@ The milestones and labels already exist. Do these steps once, signed in as **you
 
 1. Go to <https://github.com/orgs/ProjectsPortfolio101/projects> and click **New project**.
 2. Choose the **Board** template, name it `Helpdesk build`, and click **Create project**.
-3. Note the number at the end of the URL (`.../projects/1`). If it is not `1`, add
+3. Note the number at the end of the URL (`.../projects/2`). If it is not `2`, add
    `export BOARD_NUMBER=<number>` to `~/.zshrc` on the Mac mini.
 4. Top right **⋯ → Settings**: set visibility to **Public** if you want it on your portfolio
    (the repo is public), or leave it Private.
