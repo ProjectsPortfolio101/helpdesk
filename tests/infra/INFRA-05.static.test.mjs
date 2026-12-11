@@ -103,8 +103,8 @@ describe(`${ids.headline} (@unit)`, () => {
     const statusBottom = Math.max(...status.map((p) => p.gridPos.y + p.gridPos.h));
     const aboveHeadline = dataPanels(d).filter((p) => p.gridPos.y < minHeadlineY);
     assert.deepEqual(
-      aboveHeadline.map((p) => p.title).sort(),
-      status.map((p) => p.title).sort(),
+      aboveHeadline.map((p) => p.title).sort((a, b) => a.localeCompare(b)),
+      status.map((p) => p.title).sort((a, b) => a.localeCompare(b)),
       'only the two status panels may sit above the headline strip',
     );
     assert.ok(
