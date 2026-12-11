@@ -23,7 +23,7 @@ string, the PRD wins and this file follows it.
 | Internal note | Text only agents see, in a chat or a ticket | "Internal note", "Add note" | Private message, whisper, comment |
 | Macro | A saved reply an agent inserts (RUL-02) | "Macros" | Canned response, snippet |
 | Article | A knowledge base article | "Articles" | Doc, FAQ |
-| Knowledge base | The place agents manage articles. "Help centre" is the customer-facing site | Rail item (pending decision D1) | Docs |
+| Knowledge base | The place agents manage articles. "Help centre" is the customer-facing site | Rail item (`nav-rail-order`) | Docs |
 | Online, Away, Offline | The agent's own status (WS-05) | Status control, always as a word beside the dot | Available, busy, invisible |
 | Lost connection | The visitor's browser is not connected right now (ADR 0011) | Fact "Visitor: Lost connection" | Offline (that is an agent status), disconnected, gone |
 | Reconnecting | The agent's own app has lost its live connection (WS-01) | "Reconnecting…" | Offline, error |
@@ -48,5 +48,5 @@ Aisha and Marco). Never show "transcript" to a visitor or "copy" as the name of 
 (ARCH-04b, 10 Dec 2026). The subject line of that email is not fixed by the PRD; it is settled in
 the CHT-13 screen spec.
 
-Not decided here: the name of the rail item where agents manage articles ("Knowledge base" or
-"Help centre") is decision D1 for Mohsin; the row above assumes "Knowledge base" until he answers.
+Decided: the rail item where agents manage articles is "Knowledge base" (decision 17, 11 Dec 2026;
+`nav-rail-order` in DESIGN.md). "Help centre" is only ever the customer-facing site.
