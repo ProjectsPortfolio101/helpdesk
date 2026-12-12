@@ -3,7 +3,254 @@
 - Status: Proposed. Accepted when Mohsin signs gate G0.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02c (#112). Closes the "auth spike" condition in ADR 0001.
+- **Amended by ARCH-06 (11 Dec 2026):** one person table (`"user"`), no `membership`, our own
+  tokens and two-factor, the unverified-owner rule. Accepted by Mohsin on 11 Dec 2026 (D1 (a),
+  D4 (a)); effective when the amendment merges. See "Amendment" below. Lines it replaces are
+  marked **Superseded (ARCH-06)** where they stand.
 - Longer than one page on purpose: the spike code is deleted, so this file carries its evidence.
+
+## Amendment (ARCH-06, 11 Dec 2026): one person table, our own tokens and two-factor, unverified accounts
+
+Accepted by Mohsin on 11 Dec 2026 (decisions D1 (a) and D4 (a), and defaults 1 to 14 of the step 2
+plan); effective when this amendment merges. Longer than a page on purpose: it is the brief for
+INFRA-10, TEN-01, IAM-01, IAM-02, IAM-05 and IAM-07 and their splits. Option A of this ADR (Better
+Auth 1.7.29, per-workspace rows, RLS underneath) stands. What changes is how much Better Auth
+does: password sign-in, session cookies and session lookup now, social sign-in in V1. Tokens,
+two-factor, deactivation and the unverified-account rule are our own code.
+
+**What this amendment records.** The step 2 answers are numbered A1 to A9 in the architect's plan
+of 11 Dec 2026. The rules here are numbered K1 to K12 so that no label is used twice across the
+ADRs (ADR 0006 already has rules A1 to A5).
+
+| Step 2 answer | Rules here | Also in |
+| --- | --- | --- |
+| A1: auth tables, no `auth_user`, no `membership`, our own two-factor | K1 to K4, K7, the stop rule | |
+| A2: links, credentials and sessions | K5, K6, K8 | ADR 0008 E1 |
+| A4: how "deactivated" is stored | K9, K10 | ADR 0009 amendment |
+| A8: unverified accounts, with decision D4 (a) | K11, K12 | ADR 0008 E4 |
+| A9: one transaction per use case, not per request | K6 | ADR 0008 E3 |
+
+**Findings.** F1: migration `0003_identity.sql` already has `"user"` with `role` (checked, four
+values, no default), `email`, `is_verified`, primary key `(tenant_id, id)` and
+`UNIQUE (tenant_id, email)`, and says the auth tables "will reference `"user"` (tenant_id, id)"
+(read in the file). F2: the spike's schema kept recovery codes as one text column `backup_codes`
+and `verified` defaulted to true (read in commit `2c80ab0`, Better Auth 1.7.29). F3: the plugin
+signals a wrong code by throwing, and `withTenant` rolls back on a throw, so the plugin's failure
+counter would be lost (inferred from decision 4 and `packages/db/src/tenant.ts`; not run). F4:
+`withTenant` refuses nesting (read in `tenant.ts`), so a transaction "opened for the current
+request" breaks on the first use case that opens its own. F5: no migration defines
+`app_tenant_id()`; migrations `0001` to `0014` write the expression of ADR 0002 in full (searched
+`packages/db/migrations/`, 12 Dec 2026).
+
+**Options.**
+
+| Decision | Option | For | Against |
+| --- | --- | --- | --- |
+| Sign-in data (D1) | (a) Map Better Auth onto `"user"`, no `membership`, our own two-factor (chosen) | One row per person, one home for the role; recovery codes hashed one per row; a lock that survives a refused request | About 1.5 dev-days more of our own code; one more key; a rotation runbook |
+| | (b) This ADR as first written: `auth_user`, `membership`, the two-factor plugin | Least code of ours | Two rows per person kept in step by hand; two homes for the role; F2 and F3 |
+| | (c) Drop Better Auth now | No upgrade risk | A stack change with no spike behind it. Kept as the fallback behind the stop rule |
+| Email links | Our own single-use hashed tokens (chosen) | Single use, stored hashed, sent by POST: Mohsin's G0 condition | One table and about 80 lines of ours |
+| | Better Auth's verification and reset | No code of ours | Reported as opened by GET and not single use. I could not verify either against 1.7.29 (check `node_modules/better-auth/dist` once INFRA-10 installs it); the choice does not depend on it |
+| Unverified owner (D4) | (a) Admin area for 24 hours, nothing public until verified (chosen) | Matches the PRD scenario; meets the G0 condition "verified before the help centre is public" | A guard and a workspace flag to build |
+| | (b) Held at once, like customers | Simplest | The PRD's 24-hour scenario would mean nothing; needs a PRD edit |
+| | (c) Full use for 24 hours, public pages included | Fastest start | Fails the G0 condition |
+
+**Superseded in this ADR.** Each line below is also marked where it stands. Nothing else changes.
+
+| Where | Said | Now |
+| --- | --- | --- |
+| Decision 1 | `auth_user` has `tenant_id` and `UNIQUE (tenant_id, email)` | K1: the person table is `"user"`. The rule itself (one account per person per workspace, email never unique globally) stands |
+| Decision 2 | an agent is an account plus a `membership` row | K2: the role is `"user".role`. The rest of decision 2 stands (no organisation plugin; a person at two workspaces has two accounts) |
+| Decision 3 | six tables including `auth_user`, `auth_two_factor` as the plugin's table, `membership`; `DEFAULT app_tenant_id()` | K4: the table list and the expression of ADR 0002 written in full. The RLS rules of decision 3 stand |
+| Decision 4 | Better Auth runs inside "the transaction opened for the current request", found through `AsyncLocalStorage` | K6: the caller's `tx`, passed through the port. No request-wide transaction. The rest of decision 4 stands (tenant from the host first; the API role is `NOSUPERUSER NOBYPASSRLS`) |
+| "How SEC-03 is met", TOTP row, and "Gap against the PRD wording" | the plugin's cipher (XChaCha20-Poly1305) | K7: our own AES-256-GCM. There is no gap left against SEC-03 |
+| "Where the code lives" | `schema.sql` and `schema.ts` owned by ARCH-01a; the tenant-bound database by TEN-01; `auth.ts` and its helpers by IAM-01, IAM-02; `withTenant` in `packages/services`; `requireCapability()` loads the `membership` role | INFRA-10 owns the first three; `withTenant` is `@helpdesk/db/tenant` (ADR 0002); `requireCapability()` (IAM-05) reads `"user".role` from the principal (K9) |
+| "What later stories build on" | the TEN-01, IAM-01, IAM-02 and IAM-07 lines | K3, K5, K7, K9, K10 |
+| Consequences, "Our glue" | three pieces, re-tested on every upgrade | Re-tested on every upgrade: the three pieces and the port (K6). We own four pieces, not three: the fourth is two-factor (K7), which does not touch Better Auth |
+| Consequences, G4 | "The `secrets` list" | The cookie-signing key and the two-factor key list (K7), both from a secrets manager |
+| Fitness check 1 | the 5 spike tests ported by TEN-01 and IAM-01 to IAM-03 | INFRA-10 ports test 1 and the tripwires. The two TOTP tests exercised the plugin and are replaced by IAM-02a's row below. The two linking tests port with IAM-03 (V1) |
+| Fitness check 2 | "TEN-01 must add the check" | INFRA-03 adds it |
+| "Not proven by the spike" | the list | the list at the end of this amendment |
+| Questions 2, 3 and 6 | as asked on 9 Dec 2026 | what 11 Dec 2026 changed is at the end of this amendment |
+
+**Rules (K1 to K12).**
+
+- **K1. One person table.** Better Auth's user model is mapped onto the existing `"user"` table
+  (`emailVerified` maps to `is_verified`). There is no `auth_user` table.
+- **K2. One home for the role.** There is no `membership` table. The role is `"user".role`
+  (`end_user`, `agent`, `admin`, `owner`). A customer is `end_user`; staff is any other value.
+- **K3. Better Auth never inserts a person.** Its own sign-up is switched off. Our use cases
+  insert the `"user"` row: TEN-01 (signup), IAM-07 (accepting an invitation), the ordinary
+  create-user use case (ADR 0016), WEB-05 later. `"user".role` has no default, so a stray insert
+  fails closed.
+- **K4. Auth tables.** Raw SQL, never Drizzle features. Each has
+  `tenant_id uuid NOT NULL DEFAULT nullif(current_setting('app.tenant_id', true), '')::uuid`
+  (the expression of ADR 0002, written in full; `app_tenant_id()` is not created, F5), primary key
+  `(tenant_id, id)`, a composite foreign key `(tenant_id, user_id)` to `"user"` wherever it has a
+  `user_id`, RLS enabled and forced, the exact ADR 0002 policy with `USING` and `WITH CHECK`, a
+  comment on the table and on the policy, a line in `TENANT_TABLES` and a row in
+  `seedTwoTenants()`.
+
+  | Table | What it holds | Built by |
+  | --- | --- | --- |
+  | `auth_session` | Better Auth's sessions; the token is stored as its SHA-256 (the wrapper of this ADR) | INFRA-10 |
+  | `auth_account` | Better Auth's credential rows (the argon2id password hash; provider links in V1) | INFRA-10 |
+  | `auth_verification` | Better Auth's own scratch table. The library and V1 social sign-in need it; no MVP flow writes it | INFRA-10 |
+  | `auth_token` | Our single-use tokens (K5) | INFRA-10 |
+  | `"user".deactivated_at timestamptz NULL` | K9 | INFRA-10 |
+  | `auth_two_factor`, `auth_recovery_code` | K7 | IAM-02a |
+  | `invitation` | One row per invitation, with `token_hash`; no person exists until it is accepted (K10) | IAM-07 |
+
+- **K5. Our own tokens.** Email verification, password reset and the pending second step of
+  sign-in use `auth_token (tenant_id, id, user_id, purpose, token_hash, expires_at, used_at,
+  created_at)`, `UNIQUE (tenant_id, token_hash)`. `purpose` is `email_verification` (24 hours),
+  `password_reset` (60 minutes, PRD IAM-01) or `two_factor_pending` (5 minutes). An invitation's
+  token is `invitation.token_hash` (7 days, PRD IAM-07).
+  1. A token is 32 random bytes, base64url. Only its SHA-256 (hex) is stored.
+  2. It is claimed by one statement:
+     `UPDATE auth_token SET used_at = $now WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $now RETURNING user_id`.
+     `$now` comes from an injected clock, never from SQL `now()`.
+  3. Issuing a token deletes that person's unused tokens of the same purpose, so a resend kills
+     the older link.
+  4. A link carries the token in the URL fragment (`#token=`); the page sends it by POST. The
+     host is built from the stored `tenant.subdomain` and `APP_BASE_DOMAIN`, never from a request
+     header.
+  5. Better Auth's `emailVerification`, `sendResetPassword` and `requireEmailVerification` stay
+     unset.
+- **K6. One port, and no request-wide transaction.** `packages/services/src/identity/auth-port.ts`
+  defines the port (types only). `apps/api/src/auth/auth-port.ts` implements it.
+  `apps/api/src/auth/**` is the only place that imports `better-auth`.
+
+  ```ts
+  export interface AuthPort {
+    checkPassword(tx: TenantTx, email: string, password: string): Promise<{ userId: string } | null>;
+    setPassword(tx: TenantTx, userId: string, newPassword: string): Promise<void>;
+    createSession(tx: TenantTx, userId: string, meta: { userAgent?: string }): Promise<SessionCookie>;
+  }
+  ```
+
+  Every method takes the caller's `tx` and binds Better Auth's database to it for that call.
+  `checkPassword` runs a dummy argon2id check for an unknown email. A fourth method needs a
+  change to this ADR. **There is no transaction per request:** the `tenant-context` plugin only
+  resolves the tenant ID; the session hook runs one short `withTenant` to load the principal;
+  the use case opens its own `withTenant`. A backoff delay or a password hash never holds a
+  database connection. `packages/services/src/identity/` also holds `issueAuthToken`,
+  `claimAuthToken`, `revokeSessions` and `findActivePrincipal`.
+- **K7. Two-factor is our own code and tables** (IAM-02a). The Better Auth two-factor plugin is
+  not enabled. `auth_two_factor`: the secret under AES-256-GCM from `node:crypto`, a key version,
+  `verified` default false, `last_used_step`, `failed_count`, `locked_until`.
+  `auth_recovery_code`: one row per code, a keyed hash, `used_at`. The code check is RFC 6238
+  with `node:crypto`; no new dependency. `last_used_step` makes a code single use (PRD IAM-02,
+  "A code cannot be used twice"). Five wrong codes lock the second step for 15 minutes (PRD
+  IAM-02), and the counter is committed although the request is refused. The two-factor key list and the cookie-signing key are
+  separate settings; `config/env.ts` refuses to start if they are equal.
+- **K8. Ending sessions.** `revokeSessions(tx, userId, reason)` is a plain
+  `DELETE FROM auth_session WHERE user_id = $1` returning the count. It is safe because the
+  cookie cache is off (decision 5) and no secondary storage is set, so every request reads the
+  row.
+- **K9. Deactivated.** `"user".deactivated_at`; `active` on the wire is `deactivated_at IS NULL`.
+  IAM-07 deactivates by setting the column and calling `revokeSessions` in the same transaction.
+  One repository function, `findActivePrincipal(tx, userId)`, is used by the session hook, by
+  sign-in and by the socket handshake (ADR 0009); it returns nothing for a deactivated person.
+  No principal means 401 with the same body as "no cookie". `can()` is never called, and the
+  capability matrix has no "deactivated" input. Sign-in for a deactivated person gives the
+  generic failure; a reset request sends nothing. The role, group memberships and tickets are
+  kept.
+- **K10. Invitations.** An account is created when an invitation is accepted, not when it is
+  sent. An invitation accepted by a deactivated person, or by an existing customer, updates that
+  person's row: role set, `deactivated_at` cleared, a new password, sessions ended, two-factor
+  rows deleted. Inviting an existing customer is **subject to the security reviewer's
+  confirmation** (below).
+- **K11. Unverified accounts.** Sign-in gives an unverified account a normal session.
+  `SessionUser` gains `email_verified`. A pure rule,
+  `isHeldForVerification({ role, isVerified, createdAt, now, graceHours })` in
+  `packages/domain/src/auth/`, says whether the session is held. A held session gets 403
+  `email_verification_required` on every session operation except those the contract marks
+  `allowed_while_unverified`: `getSession`, `signOut`, `resendVerificationEmail`. Default deny: a
+  new operation is held unless marked. The ARCH-02c review asked for `requireEmailVerification`;
+  the PRD scenario (the owner signs in and sees only verify-email) cannot pass with it, so the
+  security reviewer confirms on the INFRA-10 or TEN-01 PR that this guard protects equally.
+- **K12. Who is held, and when (D4 (a)).**
+
+  | Who | Rule |
+  | --- | --- |
+  | Owner, email not verified | May sign in and use the admin area for 24 hours after signup. After 24 hours only the verify screen is available (K11) |
+  | The owner's workspace | **Nothing public works until the owner's email is verified**, whatever the hour: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies and is returned by the host lookup; each public surface checks it. TEN-01 builds the column and the lookup; each later public story adds its check |
+  | Customer (`end_user`) | Held at once: grace 0 (WEB-05) |
+  | Invited agent or admin | Never held: the invitation token proves the mailbox |
+
+**Stop rule (INFRA-10).** INFRA-10 writes three proofs before anything else: (P1) Better Auth
+signs in a `"user"` row through the mapping under RLS; (P2) a password set through the port signs
+in; (P3) a session can be created for a known person without a password (needed after the
+second step and after accepting an invitation). If any proof needs an undocumented Better Auth
+internal, the dev agent stops and the orchestrator calls the architect. A new ADR then proposes
+dropping Better Auth for option B (our own sessions), and takes effect only when Mohsin signs
+it. Nobody works around a failed proof.
+
+**Defaults that wait for the security reviewer.** Both are accepted (defaults 3 and 10) and are
+subject to the security reviewer's confirmation on the PR of the story named: the subdomain
+look-alike rule, as proposed in TEN-01; and invitations to an existing customer (K10), in IAM-07.
+If the reviewer refuses either, the story stops and the orchestrator asks Mohsin.
+
+**Forecast.** Prevents two rows per person drifting apart, a second home for the role, recovery
+codes that can be read back, a removed agent signing in again as a customer, and a public help
+centre run from an unproven mailbox. Cost of changing later: the table shapes (K1, K2, K4) are a
+**one-way door** once real accounts exist; the transaction rule (K6) is expensive after the
+first ten routes; the port's methods, the token module, K9 and the grace numbers are cheap. Cost
+now: about 1.5 dev-days more of our own code than the plugin route, one more key (the two-factor
+key list) and a rotation runbook. G4: nothing here blocks the move. Sessions and tokens are rows
+and there is no per-process state; both keys come from a secrets manager. Revisit when a Better
+Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
+
+**How it is tested.** Time uses the fake clock of `packages/testing`, never a real wait.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| The same email at workspaces A and B is two `"user"` rows; each signs in with its own password; A's session reads and updates nothing of B (the spike's test 1, ported) | INFRA-10 | a sign-in at B succeeds with A's password, or a row crosses |
+| Two-tenant leak test for each new table: B's context reads and changes none of A's rows; with no tenant set, reads return nothing and an insert is refused (`42501`) | INFRA-10, IAM-02a, IAM-07 | any row crosses, or a write succeeds with no tenant |
+| The catalog has no table named `auth_user` or `membership`; the built Better Auth options have sign-up off, no two-factor plugin, cookie cache off, no secondary storage, and none of `emailVerification`, `sendResetPassword`, `requireEmailVerification` | INFRA-10 | a table appears, or an option changes on an upgrade |
+| P1, P2 and P3, as three integration tests written first | INFRA-10 | any cannot pass with a documented API |
+| Tokens: reset works at 59 min and is refused at 61 min; verification works at 23 h 59 min and is refused at 24 h 01 min; two parallel claims give exactly one success; a second issue makes the first link fail; a token issued at A and claimed at B returns nothing, changes nothing at B and leaves A's token unclaimed | INFRA-10 | a used, expired or foreign token is accepted |
+| No raw token in `auth_token`, `outbox_event`, `audit_event` or a captured log line after a verification, a reset and an invitation | INFRA-09, IAM-01b, IAM-07 | the raw value is found anywhere |
+| After `revokeSessions` the next request with the old cookie is 401; the same person's account at B stays signed in | INFRA-10 | a deleted session opens a request, or B's session ends |
+| With a pool of one connection, a sign-in held in its backoff (injected sleep) does not block a second request | IAM-01a | the second request waits |
+| RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
+| A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
+| After `deactivateUser`: sign-in gives the generic error, a reset sends no mail, the old cookie is 401, six open tickets are unchanged | IAM-07 | any side door opens |
+| `isHeldForVerification`: owner open at 23 h 59 min and held at 24 h 01 min; customer held at 0; an invited agent never | TEN-01 | the boundary moves |
+| A held owner gets 403 on every session operation not marked `allowed_while_unverified`, generated from the contract; an unverified owner at A changes nothing for B | TEN-01 | an unmarked operation answers |
+| The host lookup reports a workspace not active until its owner verifies | TEN-01 | a public surface is served before verification |
+| Only `apps/api/src/auth/**` imports `better-auth` | INFRA-03 | any other file imports it |
+
+**Not proven by the spike: the list now.** Owned, each with a check above: email verification,
+password reset, lockout, recovery codes, TOTP code reuse, invitations. Still open: session
+expiry (IAM-01a), key rotation (IAM-02b), admin reset of a second factor (IAM-02), argon2id cost
+under load, rate limits (SEC-08, INFRA-11), the Socket.IO handshake (ADR 0009), the V1 linking
+items, and a customer's session on staff operations (403 by the audience check of ADR 0008
+section 5, tested by IAM-05; there is no `membership` to be missing).
+
+**Follow-ups this amendment causes.**
+
+| Follow-up | Where it goes |
+| --- | --- |
+| PRD section 14: `user` still lists `password_hash` and `totp_secret_enc`; `session` lists `ip_hash` and `revoked_at` (K8 deletes the row); `deactivated_at`, `tenant.activated_at` and the tables of K4 are not listed | Mohsin's step 2 PRD pull request (decision D2). Not settled here |
+| How `tenant.activated_at` is written: the API role has no UPDATE on `tenant` (migration `0002`) | TEN-01, under ADR 0002 |
+| Enqueue `access.revoked` from `revokeSessions`, so a deactivated agent's socket drops | the realtime enabler before the first socket story (ADR 0009) |
+| Public routes check `tenant.activated_at` | the first KB, web form, widget and inbound email stories |
+| G4 checklist: the cookie-signing key and the two-factor key list come from a secrets manager; invitation rows are purged | G4 gate file |
+
+**Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
+except where a line below says otherwise.
+
+1. Question 2 (one account per person per workspace): **unchanged**, and now on one `"user"` row
+   with the role on it (D1 (a)).
+2. Question 3 (SEC-03 cipher): **no longer a choice.** Two-factor secrets use our own
+   AES-256-GCM (K7), which SEC-03 names.
+3. Question 6 (the "Not proven" list): **the list and its owners are the paragraph above.**
+   TOTP code reuse is IAM-02a's.
+4. "We own the three glue pieces" (9 Dec 2026): **now four.** The fourth is two-factor (D1 (a)).
+5. New: what an owner can do before verifying their email: **D4 (a)** (K12).
+6. New: if INFRA-10 fails a proof, a new ADR proposes dropping Better Auth (the stop rule).
 
 ## Context
 
@@ -24,21 +271,21 @@ so this was not a given. If it failed, the fallback was our own thin layer.
 
 Use **option A**. Pin `better-auth` and `@better-auth/drizzle-adapter` to exactly `1.7.29`.
 
-1. **One account per person per workspace, for customers and agents alike.** `auth_user` has
+1. **Superseded (ARCH-06, K1: the table is `"user"`; the rule stands).** **One account per person per workspace, for customers and agents alike.** `auth_user` has
    `tenant_id` and `UNIQUE (tenant_id, email)`. Email is never unique globally.
-2. **An agent is an account plus a row in our own `membership` table** (`tenant_id`, `user_id`,
+2. **Superseded (ARCH-06, K2: no `membership`; the role is `"user".role`; the rest stands).** **An agent is an account plus a row in our own `membership` table** (`tenant_id`, `user_id`,
    `role` in `owner`, `admin`, `agent`). A customer has no membership row. Better Auth's
    organisation plugin is **not** used: it assumes global users. "Organisation" in ADR 0001 means
    the tenant. A person who works at two workspaces has two accounts, each with its own password
    and TOTP.
-3. **Better Auth never sees `tenant_id`.** Every auth table (`auth_user`, `auth_session`,
+3. **Superseded (ARCH-06, K4: the table list and `app_tenant_id()`; the RLS rules stand).** **Better Auth never sees `tenant_id`.** Every auth table (`auth_user`, `auth_session`,
    `auth_account`, `auth_verification`, `auth_two_factor`, `membership`) has
    `tenant_id uuid NOT NULL DEFAULT app_tenant_id()`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and
    one policy with both `USING` and `WITH CHECK (tenant_id = app_tenant_id())`. `app_tenant_id()`
    returns `NULLIF(current_setting('app.tenant_id', true), '')::uuid`, so an unset tenant reads
    nothing and writes fail. Child tables use composite foreign keys `(tenant_id, user_id)`, so a
    row can never point across tenants. All of this is raw SQL in a migration, not Drizzle.
-4. **Better Auth runs inside the request's tenant transaction.** Its Drizzle adapter is given a
+4. **Superseded (ARCH-06, K6: no transaction per request; the caller's `tx` through the port; the last two sentences stand).** **Better Auth runs inside the request's tenant transaction.** Its Drizzle adapter is given a
    tenant-bound database object that forwards every call to the transaction opened for the
    current request (found through `AsyncLocalStorage`) and throws if there is none. The tenant
    comes from the request host, before any auth code runs. The API connects as a role that is
@@ -51,10 +298,10 @@ Use **option A**. Pin `better-auth` and `@better-auth/drizzle-adapter` to exactl
 | Requirement | How | Checked in the spike by |
 | --- | --- | --- |
 | Passwords argon2id | `emailAndPassword.password.hash` and `verify` replaced with `node:crypto` `argon2` (`argon2id`, 19 MiB, 2 passes, 1 lane, 16-byte salt, PHC string). Better Auth's default is scrypt. | 8 of 8 stored passwords start `$argon2id$v=19$` |
-| TOTP secrets encrypted at rest | Better Auth's two-factor plugin encrypts the secret with a key derived from the versioned `secrets` option, read from the environment. | 2 of 2 stored secrets are `$ba$1$...` ciphertext that decrypts to the working secret |
+| **Superseded (ARCH-06, K7: our own AES-256-GCM).** TOTP secrets encrypted at rest | Better Auth's two-factor plugin encrypts the secret with a key derived from the versioned `secrets` option, read from the environment. | 2 of 2 stored secrets are `$ba$1$...` ciphertext that decrypts to the working secret |
 | Session tokens stored hashed | Better Auth 1.7.29 stores them in plain text and we found no option to change it. A wrapper around the adapter replaces `session.token` with its SHA-256 hash on every write and lookup. | 8 of 8 stored tokens are 64 hex characters; 0 raw tokens found in the database |
 
-**Gap against the PRD wording.** SEC-03 says AES-256-GCM. Better Auth 1.7.29 uses
+**Superseded (ARCH-06, K7: no gap is left).** **Gap against the PRD wording.** SEC-03 says AES-256-GCM. Better Auth 1.7.29 uses
 XChaCha20-Poly1305 with a 256-bit key (read in `dist/crypto/index.mjs`). Both are authenticated
 encryption of equal strength. Recommendation: Mohsin amends SEC-03 to "AES-256-GCM or
 XChaCha20-Poly1305". The alternative is our own AES-256-GCM storage for the secret (about 1 day).
@@ -76,38 +323,40 @@ Capability checks are **pure functions** in `packages/domain/src/permissions/`.
 
 | Spike file | Production home | Owner story |
 | --- | --- | --- |
-| `auth.ts` (Better Auth options), `session-token-hash.ts`, `crypto.ts` (argon2id) | `apps/api/src/auth/` | IAM-01, IAM-02 |
-| `tenant-db.ts`: `withTenant` | the tenant transaction in `packages/services` | ARCH-01a |
-| `tenant-db.ts`: tenant-bound database for the adapter | `apps/api/src/auth/` | TEN-01 |
-| `schema.sql` (tables, RLS, role grants) | `packages/db/migrations/` raw SQL | ARCH-01a |
-| `schema.ts` (Drizzle tables, no `tenant_id` property) | `packages/db/src/schema/` | ARCH-01a |
-| membership check after sign-in | `requireCapability()` in `apps/api/src/auth/` loads the `membership` role and passes it to a pure function in `packages/domain/src/permissions/` (role and capability in, boolean out, no I/O) | IAM-05 |
+| **Superseded (ARCH-06, owner: INFRA-10).** `auth.ts` (Better Auth options), `session-token-hash.ts`, `crypto.ts` (argon2id) | `apps/api/src/auth/` | IAM-01, IAM-02 |
+| **Superseded (ARCH-06, home: `@helpdesk/db/tenant`, ADR 0002).** `tenant-db.ts`: `withTenant` | the tenant transaction in `packages/services` | ARCH-01a |
+| **Superseded (ARCH-06, owner: INFRA-10; bound per call, K6).** `tenant-db.ts`: tenant-bound database for the adapter | `apps/api/src/auth/` | TEN-01 |
+| **Superseded (ARCH-06, owner: INFRA-10; tables: K4).** `schema.sql` (tables, RLS, role grants) | `packages/db/migrations/` raw SQL | ARCH-01a |
+| **Superseded (ARCH-06, owner: INFRA-10).** `schema.ts` (Drizzle tables, no `tenant_id` property) | `packages/db/src/schema/` | ARCH-01a |
+| **Superseded (ARCH-06, K2, K9: reads `"user".role` from the principal).** membership check after sign-in | `requireCapability()` in `apps/api/src/auth/` loads the `membership` role and passes it to a pure function in `packages/domain/src/permissions/` (role and capability in, boolean out, no I/O) | IAM-05 |
 | `mock-google.ts`, the tripwires in `harness.ts` | `packages/testing` | test-engineer |
 
 ### What later stories build on
 
-- **TEN-01** creates the tenant, the first `auth_user` and its `owner` membership in one tenant transaction.
-- **IAM-01** uses Better Auth email sign-in and reset. "A session from one workspace does not open another" is the RLS behaviour proven here: the session row is invisible, so the request is signed out.
-- **IAM-02** uses the two-factor plugin with lockout of 5 wrong codes for 15 minutes (configured in the spike, not tested).
+- **Superseded (ARCH-06, K3: the first `"user"` row with role `owner`).** **TEN-01** creates the tenant, the first `auth_user` and its `owner` membership in one tenant transaction.
+- **Superseded (ARCH-06, K5: reset uses our own tokens; the rest stands).** **IAM-01** uses Better Auth email sign-in and reset. "A session from one workspace does not open another" is the RLS behaviour proven here: the session row is invisible, so the request is signed out.
+- **Superseded (ARCH-06, K7).** **IAM-02** uses the two-factor plugin with lockout of 5 wrong codes for 15 minutes (configured in the spike, not tested).
 - **IAM-03** follows the linking policy above; `auth_account` is the PRD's `identity_link`.
-- **IAM-07** invites by creating an `auth_user` plus `membership` in the inviter's tenant, and deactivates by deleting the membership and the user's sessions.
+- **Superseded (ARCH-06, K9, K10).** **IAM-07** invites by creating an `auth_user` plus `membership` in the inviter's tenant, and deactivates by deleting the membership and the user's sessions.
 
 ## Consequences
 
 - **Forecast.** Prevents one workspace reading or taking over another's accounts, and a second auth rewrite. Cost to change later: the per-tenant account model is a one-way door once real users exist; swapping Better Auth for option B behind `apps/api/src/auth/` is expensive but possible because the tables are ours. Revisit if a Better Auth release breaks the wrapper or tenant-bound database twice, or if customers ask for one login across workspaces.
-- **Our glue, re-tested on every upgrade:** the tenant-bound database, the hashed-token wrapper, the argon2id functions. Renovate must not auto-merge `better-auth`.
+- **Superseded (ARCH-06, K6, K7: also the port; we own four pieces).** **Our glue, re-tested on every upgrade:** the tenant-bound database, the hashed-token wrapper, the argon2id functions. Renovate must not auto-merge `better-auth`.
 - **Limit of the wrapper:** a session read by anything other than its token returns the hash. IAM-04 (list and end sessions) must work by session id.
 - **Release age.** 1.7.29 was published 28 Nov 2026, 11 days before the spike, so it meets the 7-day `minimumReleaseAge`. 1.7.30 (7 Dec 2026) does not until 14 Dec; do not use it before then.
 - **Node.** `crypto.argon2` needs Node 24 or later. The project runs Node 26 (ADR 0001); Node 22 fails.
-- **G4 cloud move:** nothing here blocks it. Sessions are in Postgres and there is no per-process state. The `secrets` list can be loaded from a secrets manager at boot. SEC-08 rate limits must be kept in Valkey so they hold across more than one API instance.
+- **G4 cloud move:** nothing here blocks it. Sessions are in Postgres and there is no per-process state. The `secrets` list can be loaded from a secrets manager at boot (**superseded, ARCH-06:** the cookie-signing key and the two-factor key list, K7). SEC-08 rate limits must be kept in Valkey so they hold across more than one API instance.
 
 ## How it is tested (fitness checks)
 
-1. The 5 spike tests and the tripwires are ported to `apps/api/src/auth/*.integration.test.ts` by TEN-01 and IAM-01 to IAM-03, and run in `pnpm verify`.
-2. A boundary rule fails the build if anything outside `apps/api/src/auth/` imports `better-auth`. `repo-structure.md` states the rule, but no script or lint rule on `main` enforces it yet (checked 9 Dec 2026). The story that first adds `better-auth` to `apps/api` (TEN-01) must add the check to `scripts/check-boundaries.mjs`.
+1. **Superseded (ARCH-06, INFRA-10 ports test 1 and the tripwires; IAM-02a replaces the two TOTP tests; the linking tests port with IAM-03).** The 5 spike tests and the tripwires are ported to `apps/api/src/auth/*.integration.test.ts` by TEN-01 and IAM-01 to IAM-03, and run in `pnpm verify`.
+2. A boundary rule fails the build if anything outside `apps/api/src/auth/` imports `better-auth`. `repo-structure.md` states the rule, but no script or lint rule on `main` enforces it yet (checked 9 Dec 2026). The story that first adds `better-auth` to `apps/api` (TEN-01) must add the check to `scripts/check-boundaries.mjs`. **Superseded (ARCH-06):** INFRA-03 adds the check.
 3. TEN-02's tests fail if an `auth_*` table lacks a forced policy or the API role can bypass RLS.
 
 ## Not proven by the spike
+
+> **Superseded by ARCH-06 (see the amendment at the top of this file):** the list as it now stands, with the story that owns each item, is at the end of the amendment. The lines below are the spike's record of 9 Dec 2026.
 
 - Finding the tenant from the request host before sign-in (the spike asked each tenant in turn), and creating a tenant as the app role (the spike used the migrator). ARCH-01a and TEN-01 own both.
 - The refusal "this account has no membership here" for a customer using agent sign-in in the same workspace. The wrong-workspace test was refused earlier, as an unknown email.
@@ -176,6 +425,8 @@ stdout | auth-spike.integration.test.ts
 | Linking a Google account needs a signed-in session | Callback with a matching email and no session, then a forged session: no link. Same callback with the customer's session: linked by subject. A signed-in user presenting another user's email: link landed on the session user only. | pass (2 tests) |
 
 ## Questions Mohsin checks at G0
+
+> **Amended by ARCH-06 (see the amendment at the top of this file):** what 11 Dec 2026 changed in the answers to questions 2, 3 and 6 is recorded there (D1 (a)). The questions below are kept as they were asked.
 
 1. Do you accept Better Auth 1.7.29 with the three pieces of our own glue, over the fallback?
 2. Do you accept that agents, like customers, have one account per workspace, so a person at two workspaces signs in separately with a separate TOTP?
