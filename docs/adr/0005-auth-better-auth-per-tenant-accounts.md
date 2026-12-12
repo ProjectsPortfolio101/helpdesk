@@ -19,8 +19,9 @@ does: password sign-in, session cookies and session lookup now, social sign-in i
 two-factor, deactivation and the unverified-account rule are our own code.
 
 **What this amendment records.** The step 2 answers are numbered A1 to A9 in the architect's plan
-of 11 Dec 2026. The rules here are numbered K1 to K12 so that no label is used twice across the
-ADRs (ADR 0006 already has rules A1 to A5).
+of 11 Dec 2026; Mohsin's decisions on it are in `docs/planning/step2-decisions.md` on `plan/P0`.
+The rules here are numbered K1 to K12 so that no label is used twice across the ADRs (ADR 0006
+already has rules A1 to A5). The stories build from the rules, not from the plan.
 
 | Step 2 answer | Rules here | Also in |
 | --- | --- | --- |
@@ -366,6 +367,8 @@ Capability checks are **pure functions** in `packages/domain/src/permissions/`.
 - Rate limits (SEC-08), argon2id cost under load, and the Socket.IO handshake (ARCH-02b).
 
 ## Evidence
+
+> **Read with the ARCH-06 amendment at the top of this file:** this section records the spike as it ran on 9 Dec 2026, with `auth_user`, a `membership` table and Better Auth's two-factor plugin. It is the evidence for option A, not the design: the design is rules K1 to K12.
 
 Evidence commit (last commit containing `spikes/auth/`): `2c80ab0cc86396531b09f706d217190e2b7ee97f` on
 `story/ARCH-02c-auth-spike`. Node 26.14.0, pnpm 12.26.0, `postgres:18.7-alpine`, 9 Dec 2026. The test file

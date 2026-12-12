@@ -66,7 +66,7 @@ Rules added (A1 to A5):
 
 Accepted by Mohsin on 11 Dec 2026 with the step 2 plan; effective when this amendment merges.
 It records the step 2 answers the architect's plan of 11 Dec 2026 numbers A3 (system emails)
-and A6 (jobs and tenants). Those are the plan's numbers, **not** rules A3 and A5 of the ARCH-05
+and A6 (jobs and tenants); the decision log is `docs/planning/step2-decisions.md` on `plan/P0`. Those are the plan's numbers, **not** rules A3 and A5 of the ARCH-05
 amendment above; the rules here are J1 to J6. Nothing in this ADR is superseded: section 4 gains
 the rules below, and section 6 gains an owner (INFRA-09 builds `enqueueOutboxEvent`,
 `drainOutbox`, the relay and `sendEmail`).
@@ -131,7 +131,7 @@ when a system job needs a query across workspaces that `forEachTenant` cannot ex
 
 | Check | Story | Fails when |
 | --- | --- | --- |
-| Spec lint: every `auth.*` type is in `WEBHOOK_EXCLUDED_EVENT_TYPES`; subscribing a webhook to one is a 400 | INFRA-09 | an `auth.*` type can be subscribed to |
+| Spec lint: every `auth.*` type is in `WEBHOOK_EXCLUDED_EVENT_TYPES`; `WebhookEventType` refuses each of them | INFRA-09 | an `auth.*` type can be subscribed to |
 | No raw token in `outbox_event`, `audit_event` or a captured log line after each system email | INFRA-09, IAM-01b, IAM-07 | the raw value is found |
 | The job run twice for one event leaves at most one working link | INFRA-09 | both links work |
 | A job for workspace A carrying an event ID of workspace B finds no row and sends nothing | INFRA-09 | a mail is sent |

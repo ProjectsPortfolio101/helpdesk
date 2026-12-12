@@ -45,6 +45,9 @@ older than 30 days.
 
 Follow-ups: the G0 gate file's G4 line still names `AUDIT_IP_HASH_KEY` (orchestrator); the gate
 note gave the column drop to IAM-01, and the step 2 plan moved it to INFRA-12 with the helper.
+The audit action `membership.role_changed` (section 1, and `auditActions` in the contract) keeps
+its name: it names an action, not a table, and ADR 0005 as amended has no `membership` table.
+Whether to rename it is a contract change for IAM-07's refinement, not decided here.
 
 ## Context
 
