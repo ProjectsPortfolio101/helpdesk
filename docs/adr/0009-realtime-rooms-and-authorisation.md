@@ -3,6 +3,9 @@
 - Status: Proposed. Accepted when Mohsin signs gate G0.
 - **Amended by ARCH-05 (#212, 10 Dec 2026):** rooms and join rights for conversations, the
   read-only colleague and a cap on watched chats. See "Amendment" below.
+- **Amended by ARCH-06 (11 Dec 2026):** the staff principal is read from `"user".role` through
+  `findActivePrincipal` (no `membership` table), and the `/staff` handshake rate limit moves to
+  CHT-05a. Effective when the amendment merges. See the second "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114). Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter,
   connection state recovery), ADR 0002 (tenancy), ADR 0005 (sessions), ADR 0007 (audit) and
@@ -97,6 +100,27 @@ with a `FakeClock`; no test waits 60 seconds.
 **Question Mohsin checks at G0 (added, accept together):** an agent can keep up to 20
 colleagues' chats open to read at once; the 21st asks them to close one. The designer proposed
 20. Accept?
+
+## Amendment (ARCH-06, 11 Dec 2026): the staff principal without `membership`; who builds the `/staff` rate limit
+
+Accepted by Mohsin on 11 Dec 2026 with the step 2 plan; effective when this amendment merges.
+ADR 0005 as amended has no `membership` table and no transaction per request, and stores
+"deactivated" on the person's row. This ADR's design stands; five lines are brought in step, and
+each is marked where it stands.
+
+| Where | Said | Now |
+| --- | --- | --- |
+| Section 3, step 3 | "Inside the tenant transaction for that workspace ... (ADR 0005 item 4)" | One short `withTenant` for that workspace, calling the same function as the REST session hook. ADR 0005 item 4 is superseded by ADR 0005 K6 |
+| Section 3, step 4 | "The user must have a `membership` row (owner, admin or agent)" | `findActivePrincipal` (ADR 0005 K9) must return a person whose `"user".role` is `owner`, `admin` or `agent`. A customer's session is refused, as before. A deactivated person has no principal |
+| Section 7, re-validation (a) | "the user is active and has a membership" | `findActivePrincipal` still returns a staff role |
+| Section 7, the kick for "a deactivated agent (IAM-07)" | how the kick is raised was left to ADR 0010 section 8 | Unchanged, with one owner named: the realtime enabler before the first socket story adds the `access.revoked` enqueue to `revokeSessions` (ADR 0005 K8). Until then the 60-second bound is the guarantee |
+| Follow-ups, handshake rate limits | "CHT-01 (`/visitor`), IAM-05 (`/staff`)" | CHT-01 (`/visitor`), **CHT-05a (`/staff`)**: it is realtime-lane code, and no socket exists when IAM-05 merges |
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| `/staff` handshake: a deactivated agent with a live session row is refused `unauthorized`; a customer's session is refused; the same email at workspace B, active there, connects and joins only B's rooms | the first story that attaches Socket.IO | a deactivated person or a customer connects, or B is affected by A |
+
+Forecast: prevents the socket server keeping its own idea of who is staff. Cheap to change.
 
 ## Context
 
@@ -255,10 +279,10 @@ In this order; any failure is `unauthorized`:
 2. The `Origin` header must equal the workspace's own origin (scheme and host; `https`
    everywhere except local development). A missing `Origin` is refused. The cookie is sent by
    the browser on its own, so this is the cross-site check that the CSRF header is for REST.
-3. Inside the tenant transaction for that workspace, read the session from the request's cookie
+3. **Superseded in part (ARCH-06):** one short `withTenant`; "ADR 0005 item 4" is now ADR 0005 K6. Inside the tenant transaction for that workspace, read the session from the request's cookie
    with the same function the REST `session` hook calls in `apps/api/src/auth/` (ADR 0005 item
    4). A cookie from another workspace finds no row under RLS.
-4. The user must have a `membership` row (owner, admin or agent). A customer's session is refused.
+4. **Superseded (ARCH-06):** `findActivePrincipal` must return a person whose `"user".role` is `owner`, `admin` or `agent` (ADR 0005 K2, K9). The user must have a `membership` row (owner, admin or agent). A customer's session is refused.
 5. Set the context and join the rooms of section 5.
 
 Never read from `auth`, the query string or any header: a workspace, a user ID or a role.
@@ -374,7 +398,7 @@ A right can end three ways; each has a bound.
 - **Re-validation.** Every socket has one timer. Every 60 seconds, and at `expiresAt` if that is
   sooner, it runs `revalidate(tx, context, rooms)` in one tenant transaction: (a) the principal is
   still good, with the same checks as the handshake steps that read the database (staff: the
-  session row exists and has not expired, the user is active and has a membership; visitor:
+  session row exists and has not expired, the user is active and has a membership (**superseded, ARCH-06:** `findActivePrincipal` still returns a staff role); visitor:
   `expiresAt` has not passed, the chat is `queued` or `active`, its credentials have not ended
   and `socket.data.gen` passes the generation check of section 9); (b) each watched room still
   passes `authoriseJoin`. If (a) fails the socket is disconnected. For each room that fails (b)
@@ -398,7 +422,9 @@ A right can end three ways; each has a bound.
   a chat's credentials. Routes and use cases cannot import the realtime code
   (`repo-structure.md`), so how the kick travels from the use case that ends the right to the
   socket server is part of the outbox split in ADR 0010 (section 8). Until that path exists, the
-  60-second bound is the guarantee.
+  60-second bound is the guarantee. **Added by ARCH-06:** for a deactivated agent, the realtime
+  enabler before the first socket story adds the `access.revoked` enqueue to `revokeSessions`
+  (ADR 0005 K8).
 - **Always `disconnect(true)`.** A disconnect by the server is not recoverable: Socket.IO stores
   no session for it, so a kicked socket cannot come back through section 8.
 - **Writes are checked by the use case as well.** A handler that changes data calls a use case
@@ -649,7 +675,7 @@ is added to the named story's acceptance criteria by the orchestrator.
 | Lint rule `no-direct-room-access` | devops-engineer, with the first socket story |
 | Renovate: no auto-merge for `socket.io` and `@socket.io/redis-streams-adapter` | devops-engineer |
 | What the agent sees when a chat's credentials end | CHT-03 |
-| Handshake rate limits per IP address and per workspace (SEC-08): numbers | CHT-01 (`/visitor`), IAM-05 (`/staff`) |
+| Handshake rate limits per IP address and per workspace (SEC-08): numbers | CHT-01 (`/visitor`), IAM-05 (`/staff`) (**superseded, ARCH-06:** CHT-05a builds the `/staff` limit) |
 | How the kick reaches the socket server | ADR 0010 section 8 |
 
 ## Revisit when

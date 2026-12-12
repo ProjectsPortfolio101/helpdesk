@@ -5,6 +5,8 @@
 - Story: ARCH-01a (#11). Builds on ADR 0001. TEN-02 (#14) builds the API side on this.
 - Amended by ARCH-01c (#162), 9 Dec 2026: section "Migrations under forced RLS" (needs security
   review), and the tenant table count (41 since ARCH-01b).
+- Amended by ARCH-06, 11 Dec 2026: one testing note in "How it is tested", the API leak test
+  generated from the contract. Nothing else in this ADR changes.
 - Longer than one page on purpose: it carries the table lists and the PRD differences.
 
 ## Context
@@ -133,6 +135,40 @@ All in `packages/db/src`, run by `pnpm verify` against Postgres 18 in Testcontai
   forced RLS" below.
 - **Not covered here:** `withTenant` and `connectDatabase` have no committed test. TEN-02 (#14)
   must add them (nesting, bad ID, setting gone after commit, guard refuses the owner).
+
+### Testing note added by ARCH-06 (11 Dec 2026): the API leak test is generated from the contract
+
+Accepted by Mohsin on 11 Dec 2026 (default 14 of the step 2 plan, which numbers this answer A7);
+effective when this note merges. The tests above prove isolation in the database. This note says
+how TEN-02 proves it through the API before any record route is shipped.
+
+1. The API leak test is generated from the contract and from the app's own route list (Fastify
+   `onRoute`). It fails when a mounted operation with a record ID in its path has no case and
+   is not on a frozen exemption list.
+2. At TEN-02's merge no record route is shipped. The test therefore registers **real contract
+   operations** (for example `getTicket`) with handlers defined in `packages/testing`, through
+   the real `registerContract` and the real plugin chain, reading the real table through
+   `withTenant`. The path, the schema and the capability are real; only the handler is test code.
+3. A test asserts that `buildApp()` with production options mounts none of those handlers.
+4. Each case seeds two workspaces, acts as B on B's host with A's record ID, and expects the
+   404 of ADR 0008 E2 (row 5), byte-identical to an unknown ID, with A's rows unchanged.
+
+**What this does not prove:** at TEN-02's merge the scenario is proven for the plugin chain and
+the database, not for a shipped ticket route, because none exists. The first shipped record
+routes arrive in P0 with IAM-07 (users, invitations) and join the test with no edit; "ticket 42"
+on shipped code is proven by TKT-01a in P1.
+
+Options: test-only handlers on real contract operations (chosen); wait for the first shipped
+route (TEN-02 could not prove its own scenario at merge); one hand-written test per route (a
+new route is forgotten). Forecast: prevents a record route shipping with no cross-tenant test.
+Cheap to change: the generator is test code.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| The generated leak test covers every mounted operation with a record ID | TEN-02 | an operation has no case and is not exempt, or B receives any data of A, or a row of A changes |
+| `buildApp()` in production mode mounts no test handler | TEN-02 | a test handler is reachable |
+| The shipped user and invitation routes pass the same test | IAM-07 | the 404 differs from an unknown ID on a shipped route |
+| The shipped ticket routes pass the same test | TKT-01a | as above |
 
 ## Revisit when
 

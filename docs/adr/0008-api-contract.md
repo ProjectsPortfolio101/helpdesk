@@ -143,12 +143,14 @@ that describes a schema to a caller who has no right to the operation.
   | --- | --- | --- |
   | 1 | Unknown host | 404, before any auth code |
   | 2 | A session operation with no session visible in this workspace. This includes **another workspace's cookie sent to this host** (RLS hides the row) and a deactivated person (ADR 0005 K9) | 401, the body identical to "no cookie" |
-  | 3 | A held session (E4), a missing CSRF header, the wrong audience, a missing capability | 403 |
+  | 3 | A held session (E4), the wrong audience, a missing capability | 403 |
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
   | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
   | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
 
-  Where 429 sits is not fixed here; INFRA-11 states it for each limit.
+  A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
+  code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 sits is not
+  fixed here; INFRA-11 states it for each limit.
 - **E3. Auth hooks run before body validation.** Tenant context, session (or the visitor token:
   section 5 has one auth hook that reads `access.kind`), verification hold, CSRF and capability
   run as `onRequest` hooks, in that order, before the body is parsed. None of them reads the
