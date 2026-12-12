@@ -1,7 +1,12 @@
 # Tenancy sequence: from a request to a row (ARCH-01a, ADR 0002)
 
-One request, one transaction, one tenant. TEN-02 (#14) builds the API side of this; the database
-side exists after ARCH-01a.
+One use case, one transaction, one tenant. A request opens at most two transactions, one after
+the other and never nested: the session hook's short one, then the use case's (ADR 0005 K6).
+TEN-02 (#14) builds the API side of this; the database side exists after ARCH-01a.
+
+Changed by ARCH-06 (11 December 2026): steps 2 and 4 to 6, the step numbers in the last
+paragraph, and the 401 line below. Before, one line read "auth preHandler" and the heading read
+"One request, one transaction, one tenant".
 
 ```mermaid
 sequenceDiagram
@@ -13,10 +18,12 @@ sequenceDiagram
   participant P as Postgres 18
 
   C->>A: HTTPS request, Host acme.<domain>
-  A->>P: SELECT id FROM tenant WHERE subdomain = 'acme'
-  Note right of P: tenant is the one global table.<br/>No tenant context is needed to read it.
+  A->>P: host lookup: tenant id for subdomain 'acme'
+  Note right of P: tenant is the one global table. Today a SELECT without tenant context.<br/>Once TEN-01 merges, a SECURITY DEFINER lookup (G0), which also says<br/>whether the workspace is active (ADR 0005 K12).
   P-->>A: tenant id (or none: 404)
-  A->>A: auth preHandler: the session belongs to this tenant (ADR 0005)
+  A->>D: session hook (onRequest): one short withTenant loads the principal (ADR 0005 K6, K9)
+  D-->>A: principal (or none: 401, the same as no cookie)
+  A->>A: verification hold, CSRF, capability (onRequest, before the body is parsed, ADR 0008 E3)
   A->>U: handler calls the use case with tenant id and user
   U->>D: withTenant(tenantId, fn)
   D->>P: BEGIN
@@ -37,7 +44,11 @@ What happens when a step is skipped:
   compares with NULL, and every tenant-owned table returns zero rows and accepts no write.
 - **Wrong tenant ID in a query** (for example an ID from another workspace in the URL): RLS hides
   the row, so the API answers 404.
+- **Another workspace's cookie** (step 4): the session row is invisible under RLS, so the
+  answer is 401, the same as no cookie (ADR 0008 E2).
 - **A role that could skip RLS**: `connectDatabase()` refuses to start the process.
 
-The worker follows steps 6 to 12 with the tenant ID from the job payload, as role
-`helpdesk_worker`. A job for all tenants reads the `tenant` list and runs one `withTenant` each.
+The worker follows steps 8 to 14 with the tenant ID from the job payload, as role
+`helpdesk_worker`. The tenant-job wrapper refuses a job with no tenant ID before its handler runs
+(ADR 0006 J5). A job for all tenants is a system job: `forEachTenant` reads the `tenant` list and
+runs one `withTenant` each (ADR 0006 J6).
