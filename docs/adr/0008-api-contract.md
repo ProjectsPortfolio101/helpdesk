@@ -108,6 +108,10 @@ effective when this amendment merges. It records the step 2 answers the architec
 decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
 here are E1 to E7; the sign-in rules they point to are K1 to K12 in ADR 0005.
 
+**Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
+twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
+mark in E4 (the answer to the orchestrator's question on the gate slot), with one fitness row.
+
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
 that describes a schema to a caller who has no right to the operation.
@@ -144,7 +148,7 @@ that describes a schema to a caller who has no right to the operation.
   | --- | --- | --- |
   | 1 | Unknown host | 404, before any auth code |
   | 2 | A session operation with no session visible in this workspace. This includes **another workspace's cookie sent to this host** (RLS hides the row) and a deactivated person (ADR 0005 K9) | 401, the body identical to "no cookie" |
-  | 3 | A held session (E4), the wrong audience, a missing capability | 403 |
+  | 3 | A held session (E4: email verification required, then two-factor enrolment required), the wrong audience, a missing capability | 403. When more than one applies, the first hook in E3's order answers |
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
   | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
   | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
@@ -153,16 +157,30 @@ that describes a schema to a caller who has no right to the operation.
   code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 sits is not
   fixed here; INFRA-11 states it for each limit.
 - **E3. Auth hooks run before body validation.** Tenant context, session (or the visitor token:
-  section 5 has one auth hook that reads `access.kind`), verification hold, CSRF and capability
-  run as `onRequest` hooks, in that order, before the body is parsed. None of them reads the
-  body. A provider webhook is not one of them: it is verified on the raw bytes in
+  section 5 has one auth hook that reads `access.kind`), verification hold, two-factor gate,
+  CSRF and capability run as `onRequest` hooks, in that order, before the body is parsed: six
+  slots. TEN-02 registers the order; the slots are filled by TEN-02 (tenant context), IAM-01a
+  (session), TEN-01 (verification hold), IAM-02a (two-factor gate), IAM-05b (CSRF) and IAM-05
+  (capability). None of them reads the body. A provider webhook is not one of them: it is verified on the raw bytes in
   `preValidation` (finding M2, unchanged). **One transaction per use case, none per request**
   (ADR 0005 K6): `tenant-context` only resolves the tenant ID; the session hook runs one short
   `withTenant` to load the principal; the use case opens its own.
-- **E4. Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
-  marked `allowed_while_unverified`; every unmarked one answers 403
-  `email_verification_required` to a held session (ADR 0005 K11 and K12). Marked: `getSession`,
-  `signOut` and the resend operation of E5.
+- **E4. Held sessions: two marks, both default deny.**
+  1. **Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
+     marked `allowed_while_unverified`; every unmarked one answers 403
+     `email_verification_required` to a held session (ADR 0005 K11 and K12). Marked:
+     `getSession`, `signOut` and the resend operation of E5.
+  2. **Two-factor enrolment (IAM-02a).** A session operation may be marked
+     `allowed_without_two_factor`; every unmarked one answers 403
+     `two_factor_enrolment_required` (a problem type IAM-02a adds) when the signed-in person is
+     staff and has no confirmed second factor (`SessionUser.two_factor_enabled` is false).
+     **The gate acts on the person's role, not on the operation's audience:** staff means
+     `"user".role` is not `end_user`, so a staff person is gated on an operation of any
+     audience, and a customer is never gated. Marked, exactly five: `getSession`, `signOut`,
+     `resendVerificationEmail`, `startTwoFactorEnrolment`, `confirmTwoFactor`. A new operation
+     is gated unless marked; a spec-lint rule keeps the mark to those five, so a sixth is a
+     change to this ADR. No flag, header or setting turns the gate off. The gate reads the
+     principal the session hook loaded and opens no transaction.
 - **E5. New operations wait for their PRD section 15 row** (Mohsin's step 2 PRD pull request,
   decision D2); each is then added by the story that serves it. Twelve are new:
   `POST /auth/verify_email`, `POST /auth/verify_email/resend`, `POST /auth/sign_in/recovery_code`,
@@ -180,7 +198,8 @@ that describes a schema to a caller who has no right to the operation.
 **Forecast.** Prevents the three failures above. Cost of changing later: E1 and E2 are cheap;
 E3 is expensive after the first ten routes, because every handler and test then assumes the
 order. Cost now: none in money or operations; a check that needs the body must live in the use
-case. G4: nothing here blocks the move.
+case. The two marks of E4 are cheap to change (one flag on an operation and one lint list) and
+fail closed: an operation nobody marked is refused, not exposed. G4: nothing here blocks the move.
 
 | Check | Story | Fails when |
 | --- | --- | --- |
@@ -188,6 +207,7 @@ case. G4: nothing here blocks the move.
 | B's session on B's host with A's record ID: 404, byte-identical to an unknown ID; A's rows are unchanged; A's own request succeeds | TEN-02 (the generated leak test, ADR 0002), IAM-05, and the enabler story of ADR 0014 section 17 for conversation operations | the status or the body differs, or A's row changes |
 | An agent's malformed body to an admin operation is 403, not 400 | IAM-05 | the answer is 400 |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
+| A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-05 | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
 
