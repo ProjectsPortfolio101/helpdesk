@@ -106,6 +106,23 @@ row; a job running with no tenant, or with every tenant at once.
   email. IAM-01a adds the failures notice, IAM-01b the reset, IAM-07 the invitation. Email
   wording lives in `packages/email/src/templates/`, because `email` may not import `i18n`
   (`repo-structure.md`, dependency table).
+
+  Two routing rules (corrected 13 Dec 2026 with decision D13; this ADR was silent on an event
+  no queue consumes):
+  1. **A listed type with no route is done, never dead.** When the relay drains an event whose
+     type is in `OUTBOX_EVENT_TYPES` and no queue is interested in it, it marks the row done on
+     that first pass (`status = 'sent'`, `published_at` set, `attempts + 1`, as for a
+     handed-over row) and adds no job. The row never becomes `dead` and is never retried. A
+     route added later does not replay rows already marked done.
+  2. **A type outside the list is refused at enqueue.** `enqueueOutboxEvent` throws before it
+     inserts anything, so the caller's transaction rolls back. Section 4's hand-over rule
+     (unknown `type`: retried, then `dead`) stands as the backstop for a row that reached the
+     table another way.
+
+  So from step 2 every use case that inserts a person, or changes a listed `UserChangedField`,
+  enqueues `user.created` or `user.updated` in its transaction (TEN-01 signup and
+  verification, IAM-07), before any webhook consumer exists (INT-01a). Cost: a few outbox rows
+  nobody reads, kept 14 days (section 5).
 - **J5. A tenant job cannot run without a tenant.** A job is declared in code as a tenant job
   or a system job. A tenant job is `(tx, data)`: the wrapper checks that `data.tenantId` is a
   UUID, opens `withTenant` and passes only `tx`. A missing, empty or malformed tenant ID throws
@@ -140,6 +157,7 @@ when a system job needs a query across workspaces that `forEachTenant` cannot ex
 | A job for A reads none of B's rows by ID, and an insert labelled B is refused (`42501`) | TEN-02 | either succeeds |
 | `SYSTEM_JOBS` equals the registered system jobs | TEN-02, INFRA-09 | a system job exists outside the list |
 | In a sweep, A's drain throws and B is still drained | INFRA-09 | B's events wait |
+| An event of a listed type with no route is `sent` after one drain, with no job in any queue, and is not `dead` after any number of sweeps (fake clock); `enqueueOutboxEvent` with a type outside `OUTBOX_EVENT_TYPES` throws and no row is inserted; A's drain leaves B's unrouted event untouched | INFRA-09 | the row is retried or becomes `dead`, a job is added, an unlisted type is stored, or B's row changes |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026 with the step 2 plan).** Sign-in
 emails (verify your address, reset your password, the failed sign-in notice, an invitation) are
