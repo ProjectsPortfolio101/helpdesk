@@ -34,6 +34,17 @@ function checkPair(source, copy) {
   }
 }
 
+/**
+ * Returns the text with one space inserted before the FIRST line break only. This row is about the
+ * first line, so every later line break must stay unchanged; slice rather than replace makes that
+ * intent explicit (a string replace of '\n' reads like a missed global replace).
+ */
+function withSpaceBeforeFirstNewline(bytes) {
+  const text = bytes.toString('utf8');
+  const first = text.indexOf('\n');
+  return `${text.slice(0, first)} ${text.slice(first)}`;
+}
+
 describe('@INFRA-03 Theme tokens cannot drift (@unit)', () => {
   test('@INFRA-03 control: an identical copy passes check-tokens', () => {
     const { status, output } = checkPair(realTokens, realTokens);
@@ -48,10 +59,7 @@ describe('@INFRA-03 Theme tokens cannot drift (@unit)', () => {
     ['one missing trailing newline', realTokens.subarray(0, realTokens.length - 1)],
     ['CRLF line endings', Buffer.from(realTokens.toString('utf8').replaceAll('\n', '\r\n'))],
     ['a byte order mark', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), realTokens])],
-    [
-      'a trailing space on the first line',
-      Buffer.from(realTokens.toString('utf8').replace('\n', ' \n')),
-    ],
+    ['a trailing space on the first line', Buffer.from(withSpaceBeforeFirstNewline(realTokens))],
     ['an empty file', Buffer.alloc(0)],
   ];
 
