@@ -124,6 +124,16 @@ function stepsOf(jobLines) {
   return steps;
 }
 
+/** The text of a step's `run:` value, comments left out (the lines come from `readLines`), or null. */
+function stepRun(step) {
+  const i = step.findIndex((l) => l.indent === 8 && l.text.startsWith('run:'));
+  if (i === -1) return null;
+  const inline = step[i].text.slice('run:'.length).trim();
+  const out = /^[|>][+-]?$/.test(inline) ? [] : [inline];
+  for (let j = i + 1; j < step.length && step[j].indent > 8; j++) out.push(step[j].text);
+  return out.join('\n');
+}
+
 /** A step's `with:` value for one key, without quotes, or null. */
 function stepWith(step, key) {
   const value = inlineValue(childrenOf(step, 'with', 8) ?? [], key, 10);
@@ -247,6 +257,34 @@ function targetCheckoutProblems(text) {
       problems.push(`line ${l.number}: pull_request_target with a checkout of the PR head`);
     }
   });
+  return problems;
+}
+
+/**
+ * Problems with a piped command that could fail unnoticed. GitHub runs a plain `run:` with `sh -e`, where a
+ * pipeline succeeds when its LAST command does; `shell: bash` adds pipefail. So every step whose run text
+ * has a pipe needs `shell: bash`, or a first line `set -euo pipefail` (or `set -o pipefail`). A "|" inside
+ * quotes (a jq filter) and "||" are not pipes.
+ */
+function pipefailProblems(text) {
+  const problems = [];
+  for (const [id, jobLines] of Object.entries(jobsOf(readLines(text)))) {
+    for (const step of stepsOf(jobLines)) {
+      const run = stepRun(step);
+      if (run === null) continue;
+      const unquoted = run
+        .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '')
+        .split('||')
+        .join('');
+      if (!unquoted.includes('|')) continue;
+      const shell = (inlineValue(step, 'shell', 8) ?? '').replace(/^['"]|['"]$/g, '');
+      const first = run.trimStart().split('\n')[0];
+      if (shell === 'bash' || /^set(\s+-[a-z]+)*\s+-[a-z]*o\s+pipefail\b/.test(first)) continue;
+      problems.push(
+        `job ${id} line ${step[0].number}: a step pipes but has neither "shell: bash" nor a first line "set -euo pipefail", so a failure before the pipe is lost`,
+      );
+    }
+  }
   return problems;
 }
 
@@ -402,6 +440,7 @@ function prPolicyProblems(text) {
     }
   }
   problems.push(...tokenProblems(lines, jobs));
+  problems.push(...pipefailProblems(text));
   for (const [id, jobLines] of Object.entries(jobs)) {
     if (
       id !== 'security-label' &&
@@ -464,9 +503,16 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
       /job pr-policy line \d+: the token is on a step that does not call gh api/,
       /job security-label has no step that calls gh api with the token/,
       /workflow-level env:, so every step sees it/,
+      /a step pipes but has neither/,
     ]) {
       assert.match(problems, expected, `checker missed: ${expected}\nreported:\n${problems}`);
     }
+  });
+
+  test('@INFRA-14a a piped step needs shell: bash or set -euo pipefail; quoted pipes and || are not pipes', () => {
+    const problems = pipefailProblems(fixture('bad-pipe-no-pipefail.yml'));
+    assert.equal(problems.length, 3, problems.join('\n'));
+    assert.deepEqual(pipefailProblems(fixture('ok-pipefail.yml')), []);
   });
 
   test('@INFRA-14a pull_request_target with a head checkout is reported, without a checkout it is not', () => {
