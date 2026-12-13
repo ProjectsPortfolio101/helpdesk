@@ -97,6 +97,8 @@ describe('@INFRA-14a The script and the merge gate read a PR body the same way (
     'a keyword before the closing line': 'Resolves #9\n\nCloses #123\n\n| Scenario | Test |\n',
     'a keyword after the closing line': 'Closes #123\nfixes #5\n\n| Scenario | Test |\n',
     'TBD beside a valid closing line': 'Closes #123\n\n| Scenario | Test |\nTBD\n',
+    'lowercase todo and tbd words (the gate is case-sensitive)':
+      'Closes #123\n\n| Scenario | Test |\nA todo list and a tbd note\n',
     'no keyword at all': 'Nothing to see\n| Scenario | Test |\n',
     'a closing line with a trailing CR': 'Closes #123\r\n\r\n| Scenario | Test |\r\n',
   };
