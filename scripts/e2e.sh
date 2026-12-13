@@ -2,9 +2,9 @@
 # Runs the Playwright suites for `pnpm test:e2e` and `pnpm test:axe` (INFRA-01; A11Y-05).
 # Usage: scripts/e2e.sh e2e|axe
 #
-# Playwright is added by the first story that writes an e2e test (test-engineer lane, with
-# e2e/playwright.config.ts). Until that config exists there is nothing to run, so the step passes
-# explicitly instead of failing on "no tests"; it starts biting the moment the config lands.
+# Playwright and axe arrive with INFRA-02b, together with e2e/playwright.config.ts. Until that config
+# exists there is nothing to run, so the step passes explicitly instead of failing on "no tests"; it
+# starts biting the moment the config lands.
 # axe tests are tagged @axe; e2e runs everything else. Both skip when nothing relevant is affected
 # by the change (compared against the PR merge base), which keeps PR runs fast.
 set -eu
@@ -13,13 +13,13 @@ kind="${1:?usage: e2e.sh e2e|axe}"
 config="e2e/playwright.config.ts"
 
 if [ ! -f "$config" ]; then
-  echo "No $config yet: ${kind} step wired, 0 tests (passes until the first e2e story lands)."
+  echo "No $config yet: ${kind} step wired, 0 tests (skipped until INFRA-02b adds Playwright)."
   exit 0
 fi
 
-# Decide whether this change can affect e2e. Run when (a) a workspace is affected per turbo, or
-# (b) the e2e tests or Playwright config themselves changed: e2e/ is not a workspace, so turbo cannot
-# see edits there. Any doubt (no base to compare with, push to main) means run everything.
+# Decide whether this change can affect e2e. Run when a workspace is affected per turbo. e2e/ and
+# evals/ are workspaces (INFRA-03), so turbo sees an edit to a spec or to the Playwright config in
+# e2e/ as well. Any doubt (no base to compare with, push to main) means run everything.
 # turbo errors are not hidden: a turbo failure fails this step (set -e + pipefail).
 set -o pipefail
 
@@ -30,20 +30,15 @@ base_ref="${TURBO_SCM_BASE:-}"
 run=""
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then
   run="push build: running everything"
-elif ! merge_base="$(git merge-base HEAD "$base_ref" 2>/dev/null)"; then
+elif ! git merge-base HEAD "$base_ref" >/dev/null 2>&1; then
   run="no merge base with ${base_ref}: running everything"
 else
-  changed_e2e="$(git diff --name-only "$merge_base" -- e2e playwright.config.ts 'playwright.config.*' | head -n 1)"
-  if [ -n "$changed_e2e" ]; then
-    run="e2e files changed versus ${base_ref} (${changed_e2e})"
-  else
-    affected_json="$(pnpm exec turbo ls --affected --output=json)"
-    affected="$(printf '%s' "$affected_json" | node -e '
-      let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-        console.log(JSON.parse(s).packages.count);
-      });')"
-    if [ "$affected" != "0" ]; then run="${affected} workspace(s) affected"; fi
-  fi
+  affected_json="$(pnpm exec turbo ls --affected --output=json)"
+  affected="$(printf '%s' "$affected_json" | node -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      console.log(JSON.parse(s).packages.count);
+    });')"
+  if [ "$affected" != "0" ]; then run="${affected} workspace(s) affected"; fi
 fi
 
 if [ -z "$run" ]; then
