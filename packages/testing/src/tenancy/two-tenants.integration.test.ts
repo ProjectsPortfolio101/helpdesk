@@ -332,7 +332,7 @@ describe('@INFRA-15 the leak check still fails when row-level security is wrong'
     },
     {
       fixture: 'open_policy_fixture',
-      message: /open_policy_fixture/,
+      message: /open_policy_fixture.*can read 1 row\(s\) of another tenant/,
       build: async (a, b) => {
         await admin(
           `CREATE TABLE public.open_policy_fixture (id serial PRIMARY KEY, tenant_id uuid NOT NULL)`,

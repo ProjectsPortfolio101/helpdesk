@@ -53,7 +53,7 @@ Scenario Outline: The leak check still fails when row-level security is wrong
   Examples:
     | fixture             | message                                          |
     | leaky_fixture       | leaky_fixture.*can read 1 row\(s\) of another tenant |
-    | open_policy_fixture | open_policy_fixture                              |
+    | open_policy_fixture | open_policy_fixture.*can read 1 row\(s\) of another tenant |
     | empty_fixture       | empty_fixture.*no row                            |
 ```
 
