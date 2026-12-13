@@ -50,8 +50,11 @@ branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 if has 'git[[:space:]]([^|;&]*[[:space:]])?push([[:space:]]|$)|git[[:space:]]+push'; then
   # main or master as a whole word: not part of a longer name (docs/main-notes, main.md), but a quote, a
   # backtick or a bracket next to it still counts (a push written inside bash -c "...").
-  has '(^|[^[:alnum:]_.-])(main|master)([^[:alnum:]_.-]|$)' && block "push to main is not allowed; push your story branch"
-  has '(--force|--force-with-lease|[[:space:]]-[A-Za-z]*f[A-Za-z]*([[:space:]]|$)|[[:space:]]\+[A-Za-z])' && block "force push is not allowed"
+  # The messages say what triggered the block, because the match is on the whole line: an agent that is
+  # pushing its own story branch (after chaining a fetch, a merge of origin/main or a `tail -f`) must read
+  # "run the push alone", not "push to main is not allowed", or it will think it did something forbidden and loop.
+  has '(^|[^[:alnum:]_.-])(main|master)([^[:alnum:]_.-]|$)' && block "this command line has a push and also the word main or master, so it is refused. To push your own story branch, run the push on its own line with nothing else in the command (git push -u origin story/<ID>-<slug>). Pushing to main itself is not allowed"
+  has '(--force|--force-with-lease|[[:space:]]-[A-Za-z]*f[A-Za-z]*([[:space:]]|$)|[[:space:]]\+[A-Za-z])' && block "this command line has a push and also a force flag (--force, a -f in any word, or a + before a name), so it is refused. A normal push needs none of them: run the push on its own line (git push -u origin story/<ID>-<slug>). Force pushes are not allowed"
   has '[[:space:]]--(all|mirror)([[:space:]]|$)' && block "push --all and --mirror are not allowed; push your story branch"
   [ "$branch" = "main" ] && block "you are on main; switch to story/<ID>-<slug>"
 fi
