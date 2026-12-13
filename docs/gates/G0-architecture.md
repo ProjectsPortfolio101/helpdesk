@@ -1,10 +1,39 @@
-# G0: Architecture (draft)
+# G0: Architecture
 
-Status: **draft, not ready to sign.** The orchestrator fills each section as the P0 step 1 stories
-merge. Do not sign until this line says "ready to sign".
+Status: **ready to sign** (orchestrator, 13 Dec 2026). Every question below is answered, every step 1
+design story that the build stands on is merged and reviewed, and the step 2 decisions are in the PRD
+(#256) and the ADRs (#258). Read "Before you sign" first.
 
 Gate rule: no P0 step 2 story (TEN-01, TEN-02, IAM-01, IAM-02, IAM-05, IAM-07, INFRA-02b) starts
 until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2026.
+
+## Before you sign (13 Dec 2026)
+
+What signing approves: the architecture the build stands on. That is tenancy and RLS (ADR 0002), IDs
+and files (0003, 0004), sign-in and sessions (0005), the event log, outbox and audit (0006, 0007),
+the API contract (0008), real time and conversations (0009, 0011, 0014 to 0016), the live chat
+redesign, and the step 2 decisions D1 to D14 (`docs/planning/step2-decisions.md`).
+
+The live chat redesign is settled for this gate. Research, the 27 product decisions, the PRD change
+(#201), the ADR revision (ARCH-05, #219, G2) and every ARCH-05 question (11 Dec 2026) are done.
+
+What stays open after signing, and why it does not block the gate:
+
+- **Screen design.** DESIGN.md version one (ARCH-04b, #221) is approved and waits only for the bot
+  account to be reinstated so it can be merged. The six key screens (ARCH-04c, #250) start after it.
+  Both must be finished before the first shared-inbox or chat screen is built (P1 and P2). Step 2
+  screens use the account cards (ARCH-04d).
+- **P2 refinement items** from the redesign: the CHT-02b scenario (R5), one TEN-05 line (R12), and a
+  follow-up migration replacing the "chat = ticket" groundwork. They are refined at P2 start.
+- **Step 2 readiness.** Five enabler stories (INFRA-09 to INFRA-12, ARCH-04d) are still to refine
+  and file, and the follow-ups from the ARCH-06 reviews go into the twelve refined stories. The
+  orchestrator does this before the first wave.
+- **Budget and schedule** (open risks 12 and 13): P0 runs about three and a half weeks over the
+  two weeks planned, and the P1 to P6 budgets predate P0's real costs.
+
+How to sign: commit a copy of this file named `G0-architecture-SIGNED.md` on `main` with your name,
+the date and "Approved" (or "Approved with changes: ..."), as `docs/gates/README.md` says. The
+orchestrator gives the click-by-click steps.
 
 ## What is reviewed
 
@@ -21,7 +50,9 @@ until `docs/gates/G0-architecture-SIGNED.md` is on `main`. Target date: 20 Dec 2
 | ARCH-03 | #207 | Shared inbox and agent chat screens (designer) | #209 | Draft; its visual decisions move into ARCH-04; its section 13 (what the architect needs) feeds ARCH-05 |
 | ARCH-04a | #214 | Mood board for the visual direction (designer) | #222 | Merged 11 Dec 2026 (Mohsin); direction A and Inter chosen (decisions 14, 15); brand colour reach in PRD #224 |
 | ARCH-04b | #215 | DESIGN.md version one (designer) | #221 | Code review and QA approve at `67d06fd` (11 Dec 2026, three fix rounds; decisions 18 and 21 to 27); waiting for Mohsin to merge, which waits for GitHub to reinstate the bot account |
-| ARCH-04c | to create | Six key screens (designer) | | Story drafted (`.plan/stories/ARCH-04c.md`); issue creation queued until the bot account is reinstated; starts after ARCH-04b merges |
+| ARCH-04c | #250 | Six key screens (designer) | | Issue created 13 Dec 2026 (from Mohsin's account); starts after ARCH-04b merges; not needed for this gate (see "Before you sign") |
+| ARCH-06 | #257 | Step 2 decisions in the ADRs (architect) | #258 | Merged 13 Dec 2026 (`cc49329`, head `2cdf94f`): two review rounds; code review and security approve at the head; Mohsin merged (G2) |
+| PRD step 2 | | D2, D8, D10, D11 in the PRD (orchestrator) | #256 | Merged 13 Dec 2026 (`7165585`) by Mohsin |
 | INFRA-05b | | Budget gate and spend follow-ups (devops) | | Merged |
 | INFRA-07 | #217 | Budget warnings before the money runs out (devops) | #223 | Merged 11 Dec 2026 (gate); 85 of 85 static and 43 of 43 Prometheus checks |
 | ARCH-05 | #212 | Chat architecture around conversations: ADR 0014 to 0016 new; 0010, 0012, 0013 superseded; 0006, 0008, 0009, 0011 amended; `docs/architecture/` (architect) | #219 | Merged (Mohsin, G2); code review, QA and security approved at `e7f948e`; Mohsin's answers below |
@@ -61,7 +92,7 @@ Answered by Mohsin on 9 Dec 2026 (PR #150 merged):
 ### ARCH-01b: event log, outbox and audit
 
 From ADRs 0006 and 0007 (design run of 9 Dec 2026, branch `story/ARCH-01b-event-log-outbox-audit`).
-Not yet answered; asked one at a time.
+All answered (see each item).
 
 ADR 0006, ticket event log and outbox:
 - [x] Changes made by a customer have no `source` value: add `end_user` to the CLAUDE.md list
@@ -311,8 +342,8 @@ Old group B1, B3 and B4 (the merge) no longer exist: there is no merge. B2, B6, 
 | R5 | May an agent link a chat to a customer while it is still going? (ADR 0016 Q8) | A yes. The label stays "typed", and while the chat is open and the email is unverified the agent sees a standing line "Not verified: don't share account details" (now part of the design, ADR 0016 R13). B only after it ended: no ticket for an existing customer until the chat is over | Architect: A, because CHT-11 needs it. Security reviewer: A is safe only with that standing warning |
 | R6 | How long a browser is remembered (ADR 0016 Q9). The identifier is now made only when a browser first chats, never on a page view, and its life is fixed: coming back does not extend it | A 90 days from the first chat: agents see that browser's chats of the last 90 days; needs a sentence in the widget and the privacy notice. B 24 hours from the first chat: only same-day chats show | Architect: A, with the "no consent banner" claim checked before G4 (I could not verify it). Security reviewer: B unless legal advice backs A; A for demo data only |
 | R7 | Who may link a chat and edit a visitor's details (ADR 0016 Q10) | A any agent who can see it; B admins only | A |
-| R8 | May an agent take a waiting chat by hand? (ADR 0015 Q9; open with Mohsin) | A no; B yes with a free slot | A for the MVP; B stays possible |
-| R9 | Inbox order (ADR 0015 Q11; open with Mohsin) | grouped above tickets; mixed by latest activity | grouped; both work |
+| R8 | May an agent take a waiting chat by hand? (ADR 0015 Q9; answered 11 Dec 2026: A) | A no; B yes with a free slot | A for the MVP; B stays possible |
+| R9 | Inbox order (ADR 0015 Q11; answered 11 Dec 2026) | grouped above tickets; mixed by latest activity | grouped; both work |
 | R10 | "Assigned to me" scope for chats (ADR 0015 Q10) | A own chats, plus the offer card only (name, queue, first line) of a chat being offered; the conversation opens at the accept. B also their groups' waiting chats | A |
 | R11 | Erasing a customer also erases unlinked chats that typed their address, or had their copy sent to it (ADR 0016 Q11) | A yes; a chat linked to someone else that only sent its copy there loses that address and nothing more. B no: only linked chats, the rest go within 90 days | Architect: A. Security reviewer: A, with the copy address included (it is) |
 | R12 | What "Restricted" access mode means for chat (ADR 0016 Q12). TEN-05's story says "on any channel"; its scenarios do not cover chat | A chat stays open to anyone; the admin screen must say chat is not covered. B Restricted applies to chat: a verified identity or a typed email on an allowed domain, checked from the typed address and the lists only, never by looking up a customer; a visitor who fails sees the offline form | Architect: A, the smaller change. Security reviewer: leans B, to match "any channel" |
@@ -678,7 +709,7 @@ and sources: `.plan/research/compare-*.md` (orchestrator's local copy).
   back to; that is not a move away from tickets. Person record for an anonymous chatter: four of
   five create one at once (Zendesk messaging user, Freshdesk "Visitor", Intercom lead, Salesforce
   messaging end user); HubSpot waits for an email.
-- Full table and sources: `.plan/research/chat-models.md`. Decision pending with Mohsin.
+- Full table and sources: `.plan/research/chat-models.md`. Decided by the live chat redesign (10 Dec 2026, section above).
 
 #### Group A: accept together (50)
 
@@ -768,7 +799,7 @@ On the Mac mini, about 20 minutes, in this order:
 3. Open Grafana's "Build spend" dashboard: phase spend, per agent and model, and the budget warning alerts from INFRA-07.
 4. Run a backup and a restore (INFRA-02a), and show the encrypted file under `BACKUP_DIR`.
 5. Open a PR from a story branch and watch `verify`, gitleaks and CodeQL go green; run `scripts/merge-gate.sh` on a PR that is not ready and read its plain refusal.
-6. Walk the design: DESIGN.md version one (decisions 14 to 27) and the ARCH-04c screens; the ADRs 0002 to 0016 index in `docs/adr/`.
+6. Walk the design: DESIGN.md version one (decisions 14 to 27; PR #221, approved, merge waits on the bot account) and the ADRs 0002 to 0016 index in `docs/adr/`. The ARCH-04c screens are shown at G1-P0.
 
 ## Scenarios passed against planned
 
@@ -787,7 +818,8 @@ On the Mac mini, about 20 minutes, in this order:
 | ARCH-04b | 4 review criteria (design only) | 4 of 4, QA at `67d06fd`: 153 rules, 35 colour tokens, every ratio recomputed (PR #221, not yet merged) |
 | INFRA-07 | Story scenarios | All pass (PR #223): 85 static, 43 Prometheus checks |
 | ARCH-03 | Design review | Pending: alignment to DESIGN.md version one (action #238) |
-| ARCH-04c | Design review | Pending: story to create |
+| ARCH-04c | Design review | After G0: issue #250, starts after #221 merges |
+| ARCH-06 | Design review (ADR amendments) | Approved by code review and security at `2cdf94f` after one fix round (PR #258) |
 
 ## Decisions taken during step 1
 
@@ -811,28 +843,38 @@ On the Mac mini, about 20 minutes, in this order:
 - 9 Dec 2026: ARCH-01c (#162) added to P0 (Mohsin, G0 question 1, option A): migrations under
   forced RLS, from ARCH-01b security finding A. Closes open risk 5 when merged.
 
+- 11 to 13 Dec 2026: step 2 decisions D1 to D14 (`docs/planning/step2-decisions.md`), among them
+  one person row with our own two-factor (D1), sessions deleted with the audit log as the trail
+  (D8, D9), the admin's second-factor reset as a POST (D10), a separate recovery-code key (D12),
+  user events enqueued from step 2 (D13). P0 budget raised to $1,450 (D3).
+- 13 Dec 2026: while the bot account is restricted, GitHub writes run from Mohsin's account through
+  the queue he runs; PRs he opened are merged with his admin override after the agents' reviews.
+
 ## Cuts
 
 None. P0 has nothing in the PRD cut order.
 
 ## Budget used
 
-_Updated from the Build spend dashboard on 11 Dec 2026; refresh at signing time._ P0 budget $1,200 and Fable cap $800 (decision 20). Used: $550 (46%); Fable $250 (31% of its cap).
+_From the Build spend dashboard on 13 Dec 2026, plus $7.34 of architect work and about $8 of orchestrator
+work the dashboard did not record (a headless run, and a session that could not publish its spend)._
+P0 budget $1,450, Fable cap $800. Used: about $656 (45%); Fable about $284 (36% of its cap).
 
 | Agent | Model | Spent |
 | --- | --- | --- |
-| orchestrator | Opus | $184.35 (+ $2.50 Haiku) |
-| architect | Fable | $178.09 (+ $12.98 Opus) |
+| orchestrator | Opus | $226.52 (+ about $8 unrecorded, + $2.57 Haiku) |
+| architect | Fable | $205.56 (+ $7.34 unrecorded, + $12.98 Opus) |
 | product-designer | Fable | $71.50 |
-| security-reviewer | Opus | $28.45 |
+| security-reviewer | Opus | $30.82 |
 | test-engineer | Sonnet | $27.28 |
-| devops-engineer | Sonnet | $20.21 |
-| code-reviewer | Sonnet | $12.83 |
-| backend-dev | Sonnet | $6.41 |
+| devops-engineer | Sonnet | $24.64 |
+| code-reviewer | Sonnet | $17.68 |
+| backend-dev | Sonnet | $15.21 |
 | product-researcher | Sonnet | $3.75 |
 | realtime-dev, frontend-dev, ai-engineer, docs-writer | mixed | $2.18 |
 
-The orchestrator's share is 34%, above P0 step 1's 30% and too high for a coordinator (open risk 9).
+The orchestrator's share is about 36%, too high for a coordinator (open risk 9). The step 2 forecast is
+$467 to $910, most likely $690, against about $794 left.
 
 ## Open risks
 
@@ -859,11 +901,20 @@ The orchestrator's share is 34%, above P0 step 1's 30% and too high for a coordi
 8. GitHub flagged the `portfolio101-bot` account on 11 Dec 2026, probably after 15 issues were
    created within a minute; everything it created is hidden from everyone else (PRs #221, #209, #142,
    story and action issues). Mohsin asked GitHub Support for reinstatement. GitHub writes are paused
-   and queued in `.plan/pending-github/` (run.sh spaces writes 30 s apart). Merging #221 and
-   starting ARCH-04c wait on it.
-9. The orchestrator's share of P0 spend is 34%. Mitigation: briefs that point to files instead of
+   and queued in `.plan/pending-github/` (run.sh spaces writes 30 s apart). Since 13 Dec 2026 Mohsin
+   runs that queue from his own account; merging #221 and starting ARCH-04c still wait on the bot.
+9. The orchestrator's share of P0 spend is about 36%. Mitigation: briefs that point to files instead of
    pasting them, delegation of drafting (story refinement went to backend-dev), no re-reading.
 10. Accepted design trade-off (decision 26): under tritanopia the closest status pairs are
     Pending and Solved (ΔE 19.5) and Open and Pending (23.0); the badge words always tell them apart.
-11. The hardening v2 (PR #230) was merged before its re-review; a post-merge review is running.
-    Any finding becomes a `meta:` PR for Mohsin.
+11. The hardening v2 (PR #230) was merged before its re-review. Closed: the post-merge review's
+    findings were fixed in hardening v3 and v4 (#251, #255), both merged.
+12. Schedule: P0 was planned as two weeks from 8 Dec 2026. With G0 on 20 Dec, step 2 (16.5 working
+    days) ends around 13 Jan 2027, about three and a half weeks late; the MVP moves from early to late
+    March unless later phases go faster or scope is cut.
+13. Budget: the P1 to P6 budgets ($670 in total) were set before P0's real costs, about $25 to $45 a
+    story plus the orchestrator's share. At that rate P1 alone (about 32 stories) needs well over
+    $1,000. The orchestrator brings Mohsin a P1 forecast and options before P1 starts.
+14. Spend telemetry: only the Claude Code process that holds port 9464 publishes its spend, so a
+    second session (for example the desktop app) leaves the dashboard short and stops the budget gate.
+    Mitigation: one session at a time until the telemetry set-up changes (Mohsin's settings).
