@@ -19,6 +19,9 @@ All notable changes to this project are recorded here. The format follows
   spend by phase, agent, model and effort, their combinations, a forecast and the Fable cap, and it
   updates itself when the budget or phase files change. (Issue #190, PR #194)
 - INFRA-07 Warn Mohsin before the build budget runs out. Grafana shows a warning at 80% and a stop at 100% of the phase budget and of the spend cap on the Fable model, and it opens on the "Build spend" dashboard, which shows each status; alerts appear in Grafana only, with no email or chat message yet. (Issue #217, PR #223)
+- INFRA-03 Developers have the agreed repo layout. The e2e and evals workspaces, shared test helpers,
+  and checks that refuse forbidden imports and drifted design tokens now run in `pnpm verify`. (Issue
+  #260, PR #261)
 
 ### Changed
 
@@ -47,6 +50,14 @@ All notable changes to this project are recorded here. The format follows
   work (ADRs 0009 to 0013). (Issue #114, PR #186)
 - ARCH-05 Redesign the chat around conversations. Nothing changes for users yet: a chat is now a conversation that creates no ticket until someone turns it into one, as set out in ADRs 0014 to 0016. (Issue #212, PR #219)
 - ARCH-04a Choose the visual direction with four mood boards. Nothing changes for users yet: Mohsin chose direction A, calm and refined, with the Inter font; the boards are in `docs/design/moodboard`. (Issue #214, PR #222)
+- ARCH-06 The step 2 decisions are written into the architecture decision records. Nothing changes
+  for users yet: ADRs 0002 and 0006 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
+  the audit log and the API contract will work. (Issue #257, PR #258)
+- Mohsin's step 2 decisions on sign-in, two-factor sign-in and invitations are in the product
+  requirements document. Nothing changes for users yet, and the repo copy remains the only master.
+  (PR #256)
+- G0 is signed. Mohsin signed the architecture gate on 13 Dec 2026, so implementation may start.
+  Nothing changes for users yet. (PR #259)
 
 ### Cut
 
