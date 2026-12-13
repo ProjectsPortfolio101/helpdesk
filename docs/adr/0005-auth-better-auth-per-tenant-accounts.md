@@ -262,8 +262,11 @@ finding 5).** The hold on a workspace is default deny, like the two holds on a s
 
 **The tenant functions (K12, TEN-01).** From TEN-01 the app roles no longer read or write the
 global `tenant` table directly (the G0 condition on ADR 0002 question 1); five `SECURITY DEFINER`
-functions do it, each with `EXECUTE` revoked from PUBLIC and granted to the named roles only.
-ADR 0002 ("The `tenant` table is reached only through five functions") holds the full rule.
+functions do it, each with `EXECUTE` revoked from PUBLIC and granted to the named roles only,
+`SET search_path = pg_catalog, pg_temp` (the temporary schema named, and last) and the
+table written as `public.tenant` in its body (corrected 13 Dec 2026, security review of
+PR #258, finding 2). ADR 0002 ("The `tenant` table is reached only through five functions")
+holds the full rule.
 
 | Function | Returns, and what it refuses | Granted to |
 | --- | --- | --- |

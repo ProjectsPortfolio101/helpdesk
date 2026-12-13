@@ -184,9 +184,24 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
 1. TEN-01's migration revokes `SELECT, INSERT` on `tenant` from `helpdesk_api` and `SELECT`
    from `helpdesk_worker`. After it, neither app role can read or write `tenant` directly.
 2. Five functions take their place. Each is `SECURITY DEFINER` (it runs with its owner's
-   rights, not the caller's), has `SET search_path = pg_catalog, public`, is owned by the
-   migrator, reads or writes only the global `tenant` table, and has `EXECUTE` revoked from
-   PUBLIC and granted to the roles named here only.
+   rights, not the caller's), has `SET search_path = pg_catalog, pg_temp`, is owned by
+   the migrator, reads or writes only the global `tenant` table, and has `EXECUTE` revoked from
+   PUBLIC and granted to the roles named here only. Two rules close the temporary schema
+   (corrected 13 Dec 2026, security review of PR #258, finding 2):
+   - **`pg_temp` is named, and named last.** A path that leaves it out is the unsafe form:
+     Postgres then searches the session's temporary schema first for table names, before
+     `pg_catalog`, and an app role may create temporary tables. A caller could put a temporary
+     table called `tenant` in front of the real one, and on a pooled connection it would stay
+     for the next request.
+   - **Every table in the five bodies is written with its schema**, `public.tenant`, never
+     `tenant`. Either rule alone is enough; both are required, so one mistake does not open
+     the function.
+
+   This is the form the other definer functions already have (`erase_ticket_event_free_text`
+   in ADR 0006, `purge_audit_event` in ADR 0007): `pg_catalog, pg_temp`, every table qualified.
+   `public` is not in the path because nothing is looked up by a bare name. The functions in
+   migrations `0001` to `0014` that have `pg_catalog, public` run as their caller, not as
+   their owner, and are not changed.
 
    | Function | Does | Refuses | Granted to |
    | --- | --- | --- | --- |
@@ -196,9 +211,11 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
    | `activate_tenant()` | No argument. Sets `activated_at` for the tenant in `app.tenant_id`, once, only while it is null (ADR 0005 K12) | Takes no ID, so it cannot name another tenant | `helpdesk_api` |
    | `list_tenants()` | Returns `SETOF uuid`: the IDs only, for `forEachTenant` (ADR 0006 J6) | | `helpdesk_worker` |
 
-3. No function takes a tenant ID it does not compare with `app.tenant_id`, except the two
-   lookups, which return registry data only: IDs, the subdomain and `activated_at`. The
-   `tenant` table holds no settings and no personal data, and that stays true.
+3. Only `register_tenant` takes a tenant ID, and it compares it with `app.tenant_id`.
+   `current_tenant()` and `activate_tenant()` take no argument and act on `app.tenant_id`.
+   `resolve_tenant_by_subdomain` and `list_tenants()` are not bound to a tenant context; they
+   return registry data only: IDs, the subdomain and `activated_at`. The `tenant` table holds
+   no settings and no personal data, and that stays true.
 
 Options: definer functions with named grants (chosen; a caller gets one answer per call and
 cannot list subdomains); keep the direct `SELECT` (a query bug in the API could read the full
@@ -207,15 +224,19 @@ lookup runs before a tenant is known, so it would need a bypass). Forecast: prev
 workspace listing, registering or activating another. Cost of changing later: cheap, the
 functions are five short SQL bodies and one migration; cost now: one migration and a grant
 test. G4: nothing here blocks the move; definer functions work the same on managed Postgres.
-Not verified here: that Postgres grants `EXECUTE` to PUBLIC on a new function by default (from
-memory; check "Privileges" in the Postgres 18 documentation), which is why the revoke is
-stated for each one.
+Verified on 13 Dec 2026 in the Postgres 18 documentation (`CREATE FUNCTION`, "Writing SECURITY
+DEFINER Functions Safely", and `search_path` in "Client Connection Defaults"): `EXECUTE` is
+granted to PUBLIC on a new function by default, which is why the revoke is stated for each one
+and the function is created, revoked and granted in one migration transaction; the temporary
+schema is searched first when the path does not name it, and only for tables and types, never
+for functions or operators. Not run here: the temporary-table test below, which TEN-01 writes.
 
 | Check | Story | Fails when |
 | --- | --- | --- |
 | Each app role can call only the functions granted to it; a direct `SELECT` on `tenant` fails for both; no function is executable by PUBLIC | TEN-01 | a role calls a function not granted to it, or reads the table |
 | Inside `withTenant(A)`: B stays unregistered and inactive whatever is passed to `register_tenant` and however `activate_tenant()` is called; `current_tenant()` returns A only and raises with no tenant set; `helpdesk_worker` can call neither `register_tenant` nor `activate_tenant()` | TEN-01 | B's row is created or changed, or a row of B is returned |
-| The definer lint passes all five: none reads a tenant table, each has a fixed `search_path`, none is executable by PUBLIC | TEN-02b (the lint), TEN-01 (the functions) | a function fails any of the three |
+| The definer lint passes all five: none reads a tenant table; each has a fixed `search_path` whose last entry is `pg_temp` and which names no schema an app role can create in (a path that does not name `pg_temp` fails); the body names the table only as `public.tenant`; none is executable by PUBLIC | TEN-02b (the lint), TEN-01 (the functions) | a function fails any of the four |
+| As `helpdesk_api`, in one session: create a temporary table named `tenant` holding a row that maps workspace A's subdomain to B's ID, then call `resolve_tenant_by_subdomain` for A's subdomain and `current_tenant()` inside `withTenant(A)`: both return A's real row. The same as `helpdesk_worker` with `list_tenants()`: the planted ID is not returned | TEN-01 | a function reads the temporary table, so a lookup can be pointed at another workspace |
 
 ## Revisit when
 
