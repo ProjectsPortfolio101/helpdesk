@@ -484,8 +484,32 @@ describe('@INFRA-14a The CLI reads the PR from environment variables and files (
 });
 
 describe('@INFRA-14a PR text is data and never runs as a command (@unit @security)', () => {
-  const hostileTitle = 'x"; touch INJECTED; #';
-  const hostileLines = '$(touch INJECTED)\n`touch INJECTED`\n';
+  // Each marker sits behind "::error::", the workflow command GitHub would act on if the script echoed it.
+  const MARK = {
+    title: 'MARK-4f1c-title',
+    body: 'MARK-4f1c-body',
+    head: 'MARK-4f1c-head',
+    file: 'MARK-4f1c-file',
+    label: 'MARK-4f1c-label',
+  };
+  const hostileTitle = `x"; touch INJECTED; ::error::${MARK.title} #`;
+  const hostileLines = `$(touch INJECTED)\n\`touch INJECTED\`\n::error::${MARK.body}\n`;
+
+  /** Output must carry no marker and no line that GitHub would read as a workflow command. */
+  const assertNoPrText = (run, what) => {
+    for (const [stream, text] of [
+      ['stdout', run.stdout],
+      ['stderr', run.stderr],
+    ]) {
+      for (const marker of Object.values(MARK)) {
+        assert.ok(!text.includes(marker), `${what}: ${stream} repeats PR text ${marker}:\n${text}`);
+      }
+      assert.ok(
+        !text.split('\n').some((line) => line.startsWith('::')),
+        `${what}: ${stream} has a line starting with "::":\n${text}`,
+      );
+    }
+  };
 
   test('@INFRA-14a hostile title, body and head are read as text; no INJECTED file appears', () => {
     inTempDir((cwd) => {
@@ -499,29 +523,49 @@ describe('@INFRA-14a PR text is data and never runs as a command (@unit @securit
       for (const rule of ['title-format', 'missing-closes', 'missing-scenario-table']) {
         assert.ok(hostile.both.includes(rule), `output must name ${rule}, got: ${hostile.both}`);
       }
+      assertNoPrText(hostile, 'check with a hostile title and body');
 
       // Run 2: the same shell syntax inside an otherwise complete PR, and in the head ref. The verdict
       // must be the normal pass: hostile text neither runs nor changes the result.
       const hostileButComplete = runCli(
         ['check'],
         {
-          PR_TITLE: 'INFRA-99: x"; touch INJECTED; #',
+          PR_TITLE: `INFRA-99: x"; touch INJECTED; ::error::${MARK.title} #`,
           PR_BODY: `${body('complete')}\n${hostileLines}`,
-          PR_HEAD_REF: 'story/INFRA-99-$(touch INJECTED)',
+          PR_HEAD_REF: `story/INFRA-99-$(touch INJECTED)::error::${MARK.head}`,
         },
         cwd,
       );
       assert.equal(hostileButComplete.status, 0, hostileButComplete.both);
+      assertNoPrText(hostileButComplete, 'check with a hostile head');
 
-      // Run 3: the label step with hostile labels and a hostile file name.
+      // Run 2b: a head that is neither a story nor exempt is reported without being echoed.
+      const hostileHead = runCli(
+        ['check'],
+        { PR_TITLE: 'INFRA-99: x', PR_BODY: '', PR_HEAD_REF: `feature/::error::${MARK.head}` },
+        cwd,
+      );
+      assert.equal(hostileHead.status, 1, hostileHead.both);
+      assert.ok(hostileHead.both.includes('unknown-branch-kind'), hostileHead.both);
+      assertNoPrText(hostileHead, 'check with an unknown hostile head');
+
+      // Run 3: the label step with hostile labels and a hostile file name, one of them a security path
+      // so the label is wanted and the step has the most to say.
       const list = join(cwd, 'files.txt');
-      writeFileSync(list, 'docs/$(touch INJECTED).md\n`touch INJECTED`\n');
+      writeFileSync(
+        list,
+        `docs/$(touch INJECTED).md\n\`touch INJECTED\`\npackages/db/migrations/::error::${MARK.file}.sql\n`,
+      );
       const label = runCli(
         ['label'],
-        { PR_LABELS: '["$(touch INJECTED)"]', PR_CHANGED_FILES_PATH: list },
+        {
+          PR_LABELS: `["$(touch INJECTED)","::error::${MARK.label}"]`,
+          PR_CHANGED_FILES_PATH: list,
+        },
         cwd,
       );
       assert.equal(label.status, 0, label.both);
+      assertNoPrText(label, 'label with hostile labels and file names');
 
       assert.equal(
         existsSync(join(cwd, 'INJECTED')),
