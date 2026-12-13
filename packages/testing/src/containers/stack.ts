@@ -51,7 +51,10 @@ export interface TestStack {
    * same function twice keeps one entry; a cleanup must be safe to call when nothing is open.
    */
   registerCleanup(cleanup: () => Promise<void>): void;
-  /** Runs the registered cleanups, then stops both containers and forgets the stack, so the next `startStack` starts fresh. */
+  /**
+   * Runs the registered cleanups, then stops both containers and forgets the stack, so the next
+   * `startStack` starts fresh.
+   */
   stop(): Promise<void>;
 }
 

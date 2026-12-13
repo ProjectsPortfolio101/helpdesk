@@ -313,6 +313,8 @@ describe('@INFRA-15 un-awaited calls on one handle never share a transaction', (
 });
 
 describe('@INFRA-15 the leak check still fails when row-level security is wrong', () => {
+  // Not a duplicate of the three INFRA-03 negative tests above: those check one direction (A owns, B
+  // intrudes); these run the same fixtures in both directions, which the story requires.
   /** Builds one of the three fixtures as the superuser, granted to the app role, with a row per tenant. */
   const fixtures: {
     fixture: string;
