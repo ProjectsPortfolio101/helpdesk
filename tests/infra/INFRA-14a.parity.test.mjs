@@ -188,13 +188,10 @@ describe('@INFRA-14a The script and the merge gate read a PR body the same way (
 describe('@INFRA-14a The policy file matches the documented lists (@unit)', () => {
   test('@INFRA-14a exemptPrefixes are exactly prd/, meta/, plan/, renovate/ and dependabot/', () => {
     const { exemptPrefixes } = loadPolicy();
-    assert.deepEqual([...exemptPrefixes].sort(), [
-      'dependabot/',
-      'meta/',
-      'plan/',
-      'prd/',
-      'renovate/',
-    ]);
+    assert.deepEqual(
+      [...exemptPrefixes].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      ['dependabot/', 'meta/', 'plan/', 'prd/', 'renovate/'],
+    );
     for (const prefix of exemptPrefixes)
       assert.ok(prefix.endsWith('/'), `"${prefix}" must end with a slash`);
   });
@@ -221,7 +218,7 @@ describe('@INFRA-14a The policy file matches the documented lists (@unit)', () =
     // Guard against a parser that finds nothing: rule 5 names these today (11 globs after expansion).
     assert.ok(
       documented.length >= 11,
-      `parsed only ${documented.length} globs from rule 5: ${documented}`,
+      `parsed only ${documented.length} globs from rule 5: ${documented.join(',')}`,
     );
     for (const glob of [
       'packages/db/**/rls*',
@@ -235,7 +232,7 @@ describe('@INFRA-14a The policy file matches the documented lists (@unit)', () =
     assert.deepEqual(
       missing,
       [],
-      `rule 5 of CLAUDE.md lists globs that securityPaths lacks: ${missing}`,
+      `rule 5 of CLAUDE.md lists globs that securityPaths lacks: ${missing.join(',')}`,
     );
   });
 
@@ -252,6 +249,6 @@ describe('@INFRA-14a The policy file matches the documented lists (@unit)', () =
     ];
     const { securityPaths } = loadPolicy();
     const missing = mapped.filter((glob) => !securityPaths.includes(glob));
-    assert.deepEqual(missing, [], `securityPaths lacks: ${missing}`);
+    assert.deepEqual(missing, [], `securityPaths lacks: ${missing.join(',')}`);
   });
 });

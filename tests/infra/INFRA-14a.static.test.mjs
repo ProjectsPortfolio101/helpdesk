@@ -193,7 +193,7 @@ function prPolicyProblems(text) {
   const on = childrenOf(lines, 'on') ?? [];
   if (/\bpull_request_target\b/.test(text))
     problems.push('uses pull_request_target; this story uses plain pull_request');
-  const prIndent = on.find((l) => /^pull_request:/.test(l.text))?.indent;
+  const prIndent = on.find((l) => l.text.startsWith('pull_request:'))?.indent;
   if (prIndent === undefined) problems.push('on: has no pull_request trigger');
   else {
     const pr = childrenOf(on, 'pull_request', prIndent) ?? [];
@@ -269,7 +269,8 @@ function prPolicyProblems(text) {
     const extra = Object.keys(perms).filter(
       (k) => !['contents', 'pull-requests', 'issues'].includes(k),
     );
-    if (extra.length) problems.push(`job security-label has unexpected permissions: ${extra}`);
+    if (extra.length)
+      problems.push(`job security-label has unexpected permissions: ${extra.join(',')}`);
     if (perms.contents !== undefined && perms.contents !== 'read')
       problems.push('job security-label must not write contents');
     const guard = inlineValue(labelJob, 'if', 4) ?? '';
