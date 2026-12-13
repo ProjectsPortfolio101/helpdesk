@@ -12,4 +12,5 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           printf '%s\n' "$PR_TITLE"
-          echo "run number ${{ github.run_number }}"
+          echo "run number ${{ github.run_number }} event ${{ github.event_name }}"
+          echo "PR number ${{ github.event.pull_request.number }} or ${{ github.event.number }}"

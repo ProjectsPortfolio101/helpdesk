@@ -139,9 +139,36 @@ function scriptBodies(text) {
   return bodies;
 }
 
-/** Expressions that carry text a PR author controls. */
-const PR_TEXT_EXPRESSION =
-  /\$\{\{[^}]*(github\.event\.pull_request\.(title|body|head\.ref|head\.label)|github\.head_ref)[^}]*\}\}/;
+/**
+ * The only event-payload values a run: or script: block may interpolate: numbers GitHub itself assigns.
+ * Everything else under `github.event` can hold text an outsider controls (titles, comment bodies, branch
+ * names, commit messages), so it must go through `env:` instead. An allowlist, so a new payload field or a
+ * new event type is refused by default.
+ */
+const ALLOWED_EVENT_EXPRESSIONS = new Set([
+  'github.event.pull_request.number',
+  'github.event.number',
+]);
+
+/**
+ * The reasons each `${{ }}` expression in one run or script text is refused, or [] when all are fine.
+ * Refused: any `github.event` reference (dotted or bracketed, any letter case, as a whole object too, which
+ * covers `toJSON(github.event)`) except the allowlist, `github.head_ref` (the branch name an outsider
+ * picks), and bracket access to `github` itself, which could hide either.
+ */
+function refusedExpressions(scriptText) {
+  const refused = [];
+  for (const [whole, inner] of scriptText.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+    const reasons = [];
+    for (const m of inner.matchAll(/\bgithub\.event\b((?:\.[\w-]+|\[[^\]]*\])*)/gi)) {
+      if (!ALLOWED_EVENT_EXPRESSIONS.has(m[0].toLowerCase())) reasons.push(m[0]);
+    }
+    if (/\bgithub\.head_ref\b/i.test(inner)) reasons.push('github.head_ref');
+    if (/\bgithub\s*\[/i.test(inner)) reasons.push('github[...]');
+    if (reasons.length) refused.push(`${whole.replace(/\s+/g, ' ')} (${reasons.join(', ')})`);
+  }
+  return refused;
+}
 
 /** Every `uses:` line of a workflow with its line number. */
 function usesLines(lines) {
@@ -166,13 +193,14 @@ function supplyChainProblems(text) {
   return problems;
 }
 
-/** Problems with PR text inside run or script blocks, for one workflow text. */
+/** Problems with event data inside run or script blocks, for one workflow text. */
 function injectionProblems(text) {
-  return scriptBodies(text)
-    .filter((b) => PR_TEXT_EXPRESSION.test(b.text))
-    .map(
-      (b) => `line ${b.number}: ${b.key}: block interpolates PR text, pass it through env: instead`,
-    );
+  return scriptBodies(text).flatMap((b) =>
+    refusedExpressions(b.text).map(
+      (expression) =>
+        `line ${b.number}: ${b.key}: block interpolates untrusted context ${expression}; only github.event.pull_request.number and github.event.number are allowed, pass anything else through env:`,
+    ),
+  );
 }
 
 /** Problems with pull_request_target plus a checkout of the PR head, for one workflow text. */
@@ -357,7 +385,7 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
       /job security-label must declare pull-requests: write/,
       /must run only when the head repository equals the base repository/,
       /not pinned to a 40-character commit SHA/,
-      /interpolates PR text/,
+      /interpolates untrusted context/,
       /concurrency\.group/,
       /cancel-in-progress must be true/,
       /secrets\.DEPLOY_KEY/,
@@ -376,6 +404,21 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
     const problems = injectionProblems(fixture('bad-commented-interpolation.yml'));
     assert.equal(problems.length, 1, problems.join('\n'));
     assert.match(problems[0], /line 10\b/, 'the report points at the run: line');
+  });
+
+  test('@INFRA-14a any github.event value but the PR number is reported in a run: block (allowlist)', () => {
+    const comment = injectionProblems(fixture('bad-event-comment-body.yml'));
+    assert.equal(comment.length, 1, comment.join('\n'));
+    assert.match(comment[0], /github\.event\.comment\.body/);
+
+    const whole = injectionProblems(fixture('bad-tojson-event.yml'));
+    assert.equal(whole.length, 1, whole.join('\n'));
+    assert.match(whole[0], /toJSON\(github\.event\)/);
+  });
+
+  test('@INFRA-14a bracket and upper-case spellings of a github.event value do not slip past the allowlist', () => {
+    const problems = injectionProblems(fixture('bad-event-evasions.yml'));
+    assert.equal(problems.length, 3, problems.join('\n'));
   });
 
   test('@INFRA-14a PR text in run or script blocks is reported, in env it is not', () => {
@@ -414,7 +457,7 @@ describe('@INFRA-14a Every workflow in the repository is pinned and injection-sa
       assert.deepEqual(targetCheckoutProblems(readFileSync(join(WORKFLOWS, name), 'utf8')), []);
     });
 
-    test(`@INFRA-14a ${name}: no PR text in a run: or script: block`, () => {
+    test(`@INFRA-14a ${name}: no github.event value but the PR number in a run: or script: block`, () => {
       assert.deepEqual(injectionProblems(readFileSync(join(WORKFLOWS, name), 'utf8')), []);
     });
   }
