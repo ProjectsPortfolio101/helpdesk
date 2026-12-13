@@ -9,7 +9,8 @@
 set -u
 
 # Step name -> the root package.json script it runs. Order: cheapest and most common failures first.
-STEPS=(format:check lint typecheck test:unit test:integration test:e2e test:axe bundle-size audit osv test:infra-static)
+# check:boundaries and check:tokens (INFRA-03) are the workspace dependency table and the theme copy.
+STEPS=(format:check check:boundaries check:tokens lint typecheck test:unit test:integration test:e2e test:axe bundle-size audit osv test:infra-static)
 
 failed=()
 for step in "${STEPS[@]}"; do

@@ -1,0 +1,6 @@
+// INFRA-03 fixture for the "no session-level set_config" rule. Linted as packages/services/src/ticket/ticket.repository.ts.
+// The third argument is false, so app.tenant_id would outlive the transaction on a pooled connection.
+import { sql } from 'drizzle-orm';
+
+export const setTenant = (tenantId: string) =>
+  sql`SELECT set_config('app.tenant_id', ${tenantId}, false)`;

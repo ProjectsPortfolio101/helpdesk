@@ -220,30 +220,143 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
 
   apps/api:
+    dependencies:
+      '@helpdesk/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../../packages/api-spec
+      '@helpdesk/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@helpdesk/email':
+        specifier: workspace:*
+        version: link:../../packages/email
+      '@helpdesk/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@helpdesk/realtime':
+        specifier: workspace:*
+        version: link:../../packages/realtime
+      '@helpdesk/rules':
+        specifier: workspace:*
+        version: link:../../packages/rules
+      '@helpdesk/services':
+        specifier: workspace:*
+        version: link:../../packages/services
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
 
   apps/web:
+    dependencies:
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../../packages/api-spec
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@helpdesk/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@helpdesk/realtime':
+        specifier: workspace:*
+        version: link:../../packages/realtime
+      '@helpdesk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
 
   apps/widget:
+    dependencies:
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../../packages/api-spec
+      '@helpdesk/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@helpdesk/realtime':
+        specifier: workspace:*
+        version: link:../../packages/realtime
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
 
   apps/worker:
+    dependencies:
+      '@helpdesk/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../../packages/api-spec
+      '@helpdesk/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@helpdesk/email':
+        specifier: workspace:*
+        version: link:../../packages/email
+      '@helpdesk/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@helpdesk/realtime':
+        specifier: workspace:*
+        version: link:../../packages/realtime
+      '@helpdesk/rules':
+        specifier: workspace:*
+        version: link:../../packages/rules
+      '@helpdesk/services':
+        specifier: workspace:*
+        version: link:../../packages/services
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
 
+  e2e:
+    devDependencies:
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../packages/api-spec
+      '@helpdesk/realtime':
+        specifier: workspace:*
+        version: link:../packages/realtime
+      '@helpdesk/testing':
+        specifier: workspace:*
+        version: link:../packages/testing
+      '@helpdesk/typescript-config':
+        specifier: workspace:*
+        version: link:../packages/typescript-config
+
+  evals:
+    devDependencies:
+      '@helpdesk/ai':
+        specifier: workspace:*
+        version: link:../packages/ai
+      '@helpdesk/testing':
+        specifier: workspace:*
+        version: link:../packages/testing
+      '@helpdesk/typescript-config':
+        specifier: workspace:*
+        version: link:../packages/typescript-config
+
   packages/ai:
+    dependencies:
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
@@ -251,6 +364,9 @@ importers:
 
   packages/api-spec:
     dependencies:
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
@@ -276,6 +392,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
       drizzle-orm:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
@@ -300,6 +419,10 @@ importers:
         version: link:../typescript-config
 
   packages/email:
+    dependencies:
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
@@ -325,20 +448,91 @@ importers:
         version: link:../typescript-config
 
   packages/realtime:
+    dependencies:
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../api-spec
+      '@helpdesk/db':
+        specifier: workspace:*
+        version: link:../db
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
 
   packages/rules:
+    dependencies:
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../api-spec
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
 
+  packages/services:
+    dependencies:
+      '@helpdesk/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@helpdesk/api-spec':
+        specifier: workspace:*
+        version: link:../api-spec
+      '@helpdesk/db':
+        specifier: workspace:*
+        version: link:../db
+      '@helpdesk/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@helpdesk/email':
+        specifier: workspace:*
+        version: link:../email
+      '@helpdesk/realtime':
+        specifier: workspace:*
+        version: link:../realtime
+      '@helpdesk/rules':
+        specifier: workspace:*
+        version: link:../rules
+    devDependencies:
+      '@helpdesk/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+
+  packages/testing:
+    dependencies:
+      '@helpdesk/db':
+        specifier: workspace:*
+        version: link:../db
+      '@testcontainers/postgresql':
+        specifier: ^12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      testcontainers:
+        specifier: ^12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+    devDependencies:
+      '@helpdesk/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+
   packages/typescript-config: {}
 
   packages/ui:
+    dependencies:
+      '@helpdesk/i18n':
+        specifier: workspace:*
+        version: link:../i18n
     devDependencies:
       '@helpdesk/typescript-config':
         specifier: workspace:*

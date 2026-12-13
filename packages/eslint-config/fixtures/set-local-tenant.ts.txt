@@ -1,0 +1,5 @@
+// INFRA-03 fixture: the allowed statement form. Linted as packages/services/src/ticket/ticket.repository.ts.
+// SET LOCAL is transaction-scoped, so app.tenant_id is gone at COMMIT or ROLLBACK (ADR 0002).
+import { sql } from 'drizzle-orm';
+
+export const setTenant = (tenantId: string) => sql`SET LOCAL app.tenant_id = ${tenantId}`;

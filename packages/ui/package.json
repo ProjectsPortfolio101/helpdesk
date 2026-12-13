@@ -9,7 +9,11 @@
     "test:integration": "vitest run --passWithNoTests integration.test"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./theme.css": "./src/styles/theme.css"
+  },
+  "dependencies": {
+    "@helpdesk/i18n": "workspace:*"
   },
   "devDependencies": {
     "@helpdesk/typescript-config": "workspace:*"

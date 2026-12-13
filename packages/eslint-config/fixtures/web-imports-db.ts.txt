@@ -1,0 +1,7 @@
+// INFRA-03 fixture for "A forbidden import fails verify". Linted as apps/web/src/app/tickets/page.tsx.
+// apps/web must never import @helpdesk/db (docs/architecture/repo-structure.md, "Dependency rules").
+import { withTenant } from '@helpdesk/db/tenant';
+
+export default async function Page() {
+  return withTenant('00000000-0000-4000-8000-000000000001', async () => null);
+}
