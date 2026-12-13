@@ -1,0 +1,29 @@
+# Fixture for the INFRA-14a static test: breaks the pr-policy workflow rules on purpose, one per
+# line of the expected-problems list in the test. The checker must report every one of them.
+name: pr-policy
+
+on:
+  pull_request:
+    types: [opened]
+    paths-ignore:
+      - 'docs/**'
+
+jobs:
+  pr-policy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        env:
+          MY_SECRET: ${{ secrets.DEPLOY_KEY }}
+        run: echo "${{ github.event.pull_request.title }}"
+
+  security-label:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: echo label
