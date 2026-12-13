@@ -1,7 +1,9 @@
 // Slim ESLint 10 layer (ADR 0001, INFRA-01). Oxlint is the main linter; ESLint only carries rules
-// Oxlint cannot express. Custom rules (no hard-coded UI strings, lane boundaries) are added here
-// by later stories.
+// Oxlint cannot express: the barrel-file ban, the import boundaries generated from boundaries.json and
+// the three tenant-safety rules (INFRA-03). Later stories add their own custom rules here.
 import tseslint from 'typescript-eslint';
+import { boundaryBlocks } from './boundaries.js';
+import helpdesk from './plugin.js';
 
 const BARREL_MESSAGE =
   'Barrel files are not allowed: re-exporting from another module is banned. Expose entry points through package.json "exports" instead.';
@@ -39,5 +41,41 @@ export default [
         },
       ],
     },
+  },
+  ...boundaryBlocks,
+  {
+    // Tenant-safety rules (ADR 0002): app.tenant_id is transaction-local, the connection never
+    // changes role, and no SQL text is built from input.
+    files: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+    plugins: { helpdesk },
+    rules: {
+      'helpdesk/no-session-set-config': 'error',
+      'helpdesk/no-set-role': 'error',
+      'helpdesk/no-sql-raw': 'error',
+    },
+  },
+  {
+    // Leak tests act as the app role on purpose, so tests, fixtures and the shared test helpers may
+    // switch role. packages/db/src/seed.ts is a privileged seed tool: it connects as the owner and
+    // drops to the app role to prove the demo data is visible under RLS (orchestrator, 13 Dec 2026).
+    files: [
+      '**/*.test.ts',
+      '**/*.test.tsx',
+      '**/__fixtures__/**',
+      'packages/testing/**',
+      'packages/db/src/seed.ts',
+    ],
+    rules: { 'helpdesk/no-set-role': 'off' },
+  },
+  {
+    // The one place that may build a statement from text: it quotes the tenant id for SET (ADR 0002).
+    files: ['packages/db/src/tenant.ts'],
+    rules: { 'helpdesk/no-sql-raw': 'off' },
+  },
+  {
+    // The rules' own sources and tests spell out the SQL they refuse (messages, regexes, deliberately
+    // bad examples as strings), so the rules would flag them.
+    files: ['packages/eslint-config/rules/**', 'packages/eslint-config/src/**/*.test.ts'],
+    rules: { 'helpdesk/no-session-set-config': 'off', 'helpdesk/no-set-role': 'off' },
   },
 ];

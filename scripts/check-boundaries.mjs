@@ -61,7 +61,9 @@ function workspaceFolders(root) {
       folders.push(entry);
     }
   }
-  return folders.filter((f) => existsSync(join(root, f, 'package.json'))).sort();
+  return folders
+    .filter((f) => existsSync(join(root, f, 'package.json')))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 /**
