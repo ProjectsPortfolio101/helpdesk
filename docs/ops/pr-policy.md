@@ -31,10 +31,18 @@ The check fails with a rule id and a short reason, for example `missing-closes`.
 Edit the PR title or body on GitHub. The check runs again on each edit, and the newest run wins.
 You do not need to push a new commit.
 
+## How labelling works
+
+The label job runs `main`'s copy of the labelling script and policy file, so a PR cannot switch off
+its own label. Only the job that adds the label holds a token.
+
+The label job is skipped for PRs from forks. Such PRs show a notice: "The security label is not added
+automatically for fork PRs; a maintainer adds it by hand." A maintainer then adds the label by hand.
+
 ## Where the lists live
 
 - Rules, exempt prefixes and security paths: `.github/pr-policy.json`.
 - Logic: `scripts/pr-policy.mjs`. Workflow: `.github/workflows/pr-policy.yml`.
 - Security paths follow `CLAUDE.md` rule 5. Changes under `.github/` need Mohsin's approval (CODEOWNERS).
 
-The check is advisory until Mohsin makes it a required check in the `main` ruleset.
+Not a required check on GitHub yet (Mohsin decides), but the merge gate refuses a story PR while it is red.

@@ -133,8 +133,7 @@ Two checks run on every pull request to `main`. Full details, and what to do whe
   policies, sign-in code or inbound webhooks. It never removes the label. The orchestrator still adds
   it by hand where a reviewer judges that personal data is touched.
 
-The check is advisory until Mohsin makes it required in the `main` ruleset. Until then, a failed check
-does not block a merge, but the merge gate still refuses the same faults.
+Not a required check on GitHub yet (Mohsin decides), but the merge gate refuses a story PR while it is red.
 
 ## Dependabot pull requests
 
