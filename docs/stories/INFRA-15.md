@@ -2,7 +2,7 @@ Issue: #272
 
 # INFRA-15 The two-tenant leak test passes reliably on CI
 
-Status: Ready (orchestrator Definition of Ready check, 13 Dec 2026). ID changed from the draft name TEST-FLAKE-01 to INFRA-15 because the merge gate and the PR check need `<LETTERS>-<digits>`.
+Status: Built, ready for review (test-engineer, 13 Dec 2026). Was: Ready (orchestrator Definition of Ready check, 13 Dec 2026). ID changed from the draft name TEST-FLAKE-01 to INFRA-15 because the merge gate and the PR check need `<LETTERS>-<digits>`.
 Epic: INFRA Infrastructure (orchestrator, 13 Dec 2026) · Phase: P0 · Priority: MVP · Size: S
 Persona: Mohsin (product owner)
 Journey step: enabler
@@ -119,6 +119,7 @@ Test first applies: the counter test fails on the current helper (164 or more co
 - Scenario 1 (Outline, 2 rows): `@INFRA-15 the leak check opens a fixed number of connections however many tables it covers` > `@unit at most 4 connections are opened as helpdesk_api for 1 tenant table, in both directions` and `... for every tenant table (41), in both directions`
 - Scenario 2 (Outline, 2 rows): `@INFRA-15 one tenant's context never carries over into the next query` > `@unit @security every result holds only the tenant id of the handle that ran it: A, B, A, B` and `... : A refused by Postgres (a table that does not exist), then B, then A`
 - Scenario 3 (Outline, 3 rows): `@INFRA-15 the leak check still fails when row-level security is wrong` > `@unit @security the check throws for leaky_fixture in both tenants`, `... for open_policy_fixture in both tenants`, `... for empty_fixture in both tenants`
+- Interface promise (no scenario): `@INFRA-15 handles do not leave connections behind` > `@unit stack.reset() closes the connection a handle kept open`
 
 ## Definition of Ready (13 Dec 2026, draft author's ticks; the orchestrator confirms)
 
