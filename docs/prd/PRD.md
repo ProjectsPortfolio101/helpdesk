@@ -36,6 +36,7 @@ Zendesk's admin model with the sharp edges removed, live chat that is genuinely 
 - Billing, plans or seat limits.
 - Customer-facing AI agent (first V1 epic).
 - Social channels, SMS, voice.
+- Dark mode (built in V1; its design, the dark values of every colour token, is done in P0 as ARCH-04f, so screens are built on semantic tokens and switch theme by a value swap).
 - Native mobile apps.
 - Real customer data (demo data only until the cloud gate).
 
