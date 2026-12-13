@@ -68,7 +68,9 @@ export default [
     rules: { 'helpdesk/no-set-role': 'off' },
   },
   {
-    // The one place that may build a statement from text: it quotes the tenant id for SET (ADR 0002).
+    // The one file allowed to use sql.raw, kept as the single place a future need would go (ADR 0002):
+    // it is the tenant-scoping helper, reviewed under the security rule. It does not use sql.raw today
+    // (it binds the tenant id as a parameter to set_config), so this exception is an allowance, not a use.
     files: ['packages/db/src/tenant.ts'],
     rules: { 'helpdesk/no-sql-raw': 'off' },
   },

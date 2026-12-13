@@ -27,6 +27,12 @@ describe('@INFRA-03 Tenant-safety lint rules', () => {
       expect(errorRuleIds(messages)).toContain(SESSION_SET_CONFIG);
     });
 
+    it('@unit the fixture with a bare SET app.tenant_id fails with helpdesk/no-session-set-config', async () => {
+      const messages = await lintAs(APP_FILE, readFixture('session-set-statement'));
+
+      expect(errorRuleIds(messages)).toContain(SESSION_SET_CONFIG);
+    });
+
     it.each([
       ['false in a sql tag', asSqlTag("SELECT set_config('app.tenant_id', ${id}, false)")],
       ['false in a query string', asQuery("SELECT set_config('app.tenant_id', $1, false)")],
@@ -45,7 +51,16 @@ describe('@INFRA-03 Tenant-safety lint rules', () => {
         'another setting, still session level',
         asQuery("SELECT set_config('row_security', 'off', false)"),
       ],
-    ])('@unit set_config is refused: %s', async (_label, source) => {
+      ['SET with =', asQuery('SET app.tenant_id = $1')],
+      ['SET with TO', asQuery("SET app.tenant_id TO 'x'")],
+      ['SET SESSION with =', asQuery('SET SESSION app.tenant_id = $1')],
+      ['SET SESSION with TO', asQuery("SET SESSION app.tenant_id TO 'x'")],
+      ['SET in lower case', asQuery('set app.tenant_id = $1')],
+      ['SET SESSION in mixed case', asQuery("Set Session APP.TENANT_ID To 'x'")],
+      ['SET across lines', asQuery('SET\n  SESSION\n  app.tenant_id\n  =\n  $1')],
+      ['SET in a sql tag with an interpolation', asSqlTag('SET app.tenant_id = ${tenantId}')],
+      ['SET in a plain string literal', "client.query('SET app.tenant_id = 1');\n"],
+    ])('@unit session-level app.tenant_id is refused: %s', async (_label, source) => {
       const messages = await lintAs(APP_FILE, source);
 
       expect(errorRuleIds(messages)).toContain(SESSION_SET_CONFIG);
@@ -56,11 +71,15 @@ describe('@INFRA-03 Tenant-safety lint rules', () => {
       ['true in a query string', asQuery("SELECT set_config('app.tenant_id', $1, true)")],
       ['TRUE in upper case', asQuery("SELECT SET_CONFIG('app.tenant_id', $1, TRUE)")],
       ['across lines', asQuery("SELECT set_config(\n  'app.tenant_id',\n  $1,\n  true\n)")],
+      ['SET LOCAL with =', asQuery('SET LOCAL app.tenant_id = $1')],
+      ['SET LOCAL with TO, upper case', asQuery("SET LOCAL APP.TENANT_ID TO 'x'")],
+      ['SET LOCAL in a sql tag', asSqlTag('SET LOCAL app.tenant_id = ${tenantId}')],
+      ['the SET LOCAL fixture', readFixture('set-local-tenant')],
       [
         'a comment that mentions the false form',
         "// never set_config('x', 'y', false)\nexport {};\n",
       ],
-    ])('@unit set_config is allowed: %s', async (_label, source) => {
+    ])('@unit transaction-local app.tenant_id is allowed: %s', async (_label, source) => {
       const messages = await lintAs(APP_FILE, source);
 
       expect(errorRuleIds(messages)).not.toContain(SESSION_SET_CONFIG);

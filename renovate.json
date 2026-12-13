@@ -28,7 +28,7 @@
     {
       "description": "better-auth is the sign-in library: its own PR, never auto-merged, exact version, labelled security so it gets a security review (INFRA-03, step 2 plan).",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["better-auth"],
+      "matchPackageNames": ["better-auth", "@better-auth/*"],
       "groupName": null,
       "automerge": false,
       "rangeStrategy": "pin",

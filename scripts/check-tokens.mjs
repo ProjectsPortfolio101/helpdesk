@@ -66,4 +66,6 @@ function main() {
   return 0;
 }
 
-process.exitCode = main();
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main();
+}

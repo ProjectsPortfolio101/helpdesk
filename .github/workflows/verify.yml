@@ -45,8 +45,9 @@ jobs:
 
       # Renovate's own validator, so an invalid renovate.json cannot reach main (INFRA-03, after
       # issue #140). Run through npx so renovate is not a dependency of the repository. Pinned to an
-      # exact version that was at least 7 days old when chosen (6 Dec 2026), as ADR 0001 requires of
-      # every dependency; bump it by hand when the validator lags behind a new Renovate option.
+      # exact version. renovate@45.16.1 was published on 6 Dec 2026, so it meets the 7-day minimum
+      # release age that ADR 0001 requires of every dependency from 13 Dec 2026; bump it by hand
+      # when the validator lags behind a new Renovate option.
       - name: Validate renovate.json
         run: npx --yes --package renovate@45.16.1 -- renovate-config-validator --strict renovate.json
 

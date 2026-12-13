@@ -1,9 +1,18 @@
 // helpdesk/no-session-set-config: refuses `set_config(...)` unless its third argument is the literal
-// `true` (INFRA-03, moved from TEN-02; ADR 0002). With `false` the setting lives for the whole
-// connection, so on a pooled connection one tenant's `app.tenant_id` leaks into the next request.
+// `true`, and refuses the statement forms `SET app.tenant_id ...` and `SET SESSION app.tenant_id ...`
+// (INFRA-03, moved from TEN-02; ADR 0002). Each lives for the whole connection, so on a pooled
+// connection one tenant's `app.tenant_id` leaks into the next request. `SET LOCAL app.tenant_id` is
+// transaction-scoped and stays allowed.
 import { PLACEHOLDER, textOfStringNode } from './string-text.js';
 
 const CALL = /set_config\s*\(/gi;
+
+/**
+ * `SET app.tenant_id = x`, `SET app.tenant_id TO x`, and the same with `SESSION`. `SET LOCAL ...` cannot
+ * match: after `SET` only an optional `SESSION` may precede the setting name. A bare `SET` is session
+ * level by default in Postgres, which is why it is refused.
+ */
+const SESSION_SET = /\bset\s+(?:session\s+)?app\.tenant_id\s*(?:=|\bto\b)/i;
 
 /**
  * Splits the argument list that starts at `start` (just after the opening parenthesis) at top-level
@@ -54,12 +63,13 @@ export default {
   meta: {
     type: 'problem',
     docs: {
-      description: 'Only the transaction-local form of set_config is allowed (ADR 0002).',
+      description:
+        'Only the transaction-local forms of set_config and SET app.tenant_id are allowed (ADR 0002).',
     },
     schema: [],
     messages: {
       sessionLevel:
-        'set_config must be transaction-local: pass the literal true as the third argument, so app.tenant_id cannot outlive its transaction (ADR 0002).',
+        'app.tenant_id must be transaction-local: pass the literal true as the third argument of set_config, or use SET LOCAL, so it cannot outlive its transaction (ADR 0002).',
     },
   },
   create(context) {
@@ -67,6 +77,10 @@ export default {
     function check(node) {
       const text = textOfStringNode(node);
       if (text === null) return;
+      // An interpolation becomes a space, so `SET app.tenant_id = ${id}` is still seen.
+      if (SESSION_SET.test(text.replaceAll(PLACEHOLDER, ' '))) {
+        context.report({ node, messageId: 'sessionLevel' });
+      }
       for (const match of text.matchAll(CALL)) {
         const { args, closed } = splitArguments(text, match.index + match[0].length);
         // A finished call with fewer than three arguments is prose such as "set_config(row_security)",

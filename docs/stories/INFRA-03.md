@@ -1,4 +1,4 @@
-Issue: #INFRA03_ISSUE
+Issue: #260
 
 Epic: INFRA Infrastructure · Phase: P0 (step 2, wave 0, after gate G0) · Priority: MVP · Size: M
 Persona: Mohsin (product owner)
