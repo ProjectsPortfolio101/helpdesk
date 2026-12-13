@@ -393,7 +393,8 @@ Every error is `application/problem+json`:
   chat in its path, and a JWT for another chat is a 404.
 - **A public operation never reads the session cookie**, unless it says `session: 'optional'`
   (help centre reads, search, feedback, web form suggestions). Then a valid session widens what
-  is returned; an expired or unknown cookie counts as no session, never a 401; and on an unsafe
+  is returned (**amended, ARCH-06 E4.3:** unless the person is held for email verification or
+  gated for two-factor; that session counts as no session); an expired or unknown cookie counts as no session, never a 401; and on an unsafe
   method a session cookie needs the CSRF header like anywhere else. The document writes this as
   `security: [{}, { session: [] }]`.
 - An operation needs a session unless its `access` says otherwise **and** it is on the named

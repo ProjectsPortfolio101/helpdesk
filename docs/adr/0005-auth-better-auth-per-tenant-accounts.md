@@ -5,7 +5,9 @@
 - Story: ARCH-02c (#112). Closes the "auth spike" condition in ADR 0001.
 - **Amended by ARCH-06 (11 Dec 2026):** one person table (`"user"`), no `membership`, our own
   tokens and two-factor, the unverified-owner rule. Accepted by Mohsin on 11 Dec 2026 (D1 (a),
-  D4 (a)); effective when the amendment merges. See "Amendment" below. Lines it replaces are
+  D4 (a)); effective when the amendment merges. Corrected on 13 Dec 2026 after the code and
+  security reviews of PR #258; each correction is dated where it stands, and K13 (the clean-up
+  of ended sign-in rows) is new. See "Amendment" below. Lines it replaces are
   marked **Superseded (ARCH-06)** where they stand.
 - Longer than one page on purpose: the spike code is deleted, so this file carries its evidence.
 
@@ -244,42 +246,6 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   | Customer (`end_user`) | Held at once: grace 0 (WEB-05) |
   | Invited agent or admin | Never held: the invitation token proves the mailbox |
 
-- **K13. Ended sign-in rows are deleted by a clean-up job** (added 13 Dec 2026, security
-  review of PR #258, finding 3). K8.3 deletes an expired session only when its cookie comes
-  back; a session on a lost device, a used or expired token and an ended invitation are never
-  touched again. Those rows hold a user agent, token hashes and an invitee's email address, and
-  with no rule they are kept for good. One system job, `auth-cleanup`, on `SYSTEM_JOBS`, runs
-  once a day through `forEachTenant` (ADR 0006 J6): one `withTenant` per workspace, as
-  `helpdesk_worker`, calling one use case, `purgeEndedSignInRows(tx, now)` in
-  `packages/services/src/identity/`. It deletes:
-
-  | Table | A row is deleted when | Kept after that |
-  | --- | --- | --- |
-  | `auth_session` | it is past its idle or absolute limit for its owner's role, by the same rule and the same constants the session hook uses (IAM-01a's session-lifetime rule in `packages/domain/src/auth/`); one statement that joins `"user"` for the role | not at all: gone at the first run after the limit |
-  | `auth_token` | `used_at` is set, or `expires_at` has passed | not at all |
-  | `invitation` | it was accepted, revoked or has expired | **30 days** after `accepted_at`, `revoked_at` or `expires_at`, whichever ended it (**proposed; Mohsin to confirm**). Until then the Team page can show what became of it, and a used link still answers "already been used" (IAM-07); after it the link answers "not valid" |
-
-  1. `now` is the injected clock, never SQL `now()`. The job is safe to run twice.
-  2. **It is silent, like an expiry (K8.3, D9):** no audit row, no outbox event, no socket
-     kick. An expired session already opens nothing; the job only removes the row.
-  3. An open invitation and an unused, unexpired token are never deleted by it.
-  4. `auth_verification` (K4) is not covered: no MVP flow writes it. The V1 story that first
-     writes it adds it to this job.
-  5. **A session row holds no IP address.** `AuthPort.createSession` takes none (K6), and
-     INFRA-10 leaves Better Auth's `ipAddress` field unset. The address of a sign-in is in the
-     audit row only, and is blanked at 30 days (ADR 0007). I could not verify whether Better
-     Auth 1.7.29 fills that field by itself when a session is created through its server API;
-     INFRA-10's check below settles it.
-  6. The job's story grants `helpdesk_worker` `SELECT` and `DELETE` on the three tables where
-     INFRA-10's and IAM-07's migrations did not.
-
-  Options: one daily system job (chosen; the retention job of PRV-03 has the same shape, and
-  the rows are small); delete on the next write to the same table (no job, but a workspace
-  nobody signs in to keeps its rows for good); `pg_cron` (a stack change, and it would need a
-  role that crosses workspaces). Owner: a story the orchestrator files. Recommended: beside
-  PRV-03 in P6; **it must merge before G4**, when real personal data first arrives. Until then
-  the data is demo data (CLAUDE.md rule 7).
-
 **Nothing public before activation (K12, TEN-01; corrected 13 Dec 2026, code review of PR #258,
 finding 5).** The hold on a workspace is default deny, like the two holds on a session (ADR
 0008 E4): a public operation nobody marked is refused, so no later story can forget a check.
@@ -323,6 +289,42 @@ holds the full rule.
 | `register_tenant(uuid, text)` | Inserts the registry row at signup; refuses a duplicate subdomain, and refuses when `$1` differs from `app.tenant_id` | api |
 | `activate_tenant()` | No argument: sets `activated_at` for the tenant in `app.tenant_id`, once, only while it is null | api |
 | `list_tenants()` | `SETOF uuid`, for `forEachTenant` (ADR 0006 J6) | worker |
+
+- **K13. Ended sign-in rows are deleted by a clean-up job** (added 13 Dec 2026, security
+  review of PR #258, finding 3). K8.3 deletes an expired session only when its cookie comes
+  back; a session on a lost device, a used or expired token and an ended invitation are never
+  touched again. Those rows hold a user agent, token hashes and an invitee's email address, and
+  with no rule they are kept for good. One system job, `auth-cleanup`, on `SYSTEM_JOBS`, runs
+  once a day through `forEachTenant` (ADR 0006 J6): one `withTenant` per workspace, as
+  `helpdesk_worker`, calling one use case, `purgeEndedSignInRows(tx, now)` in
+  `packages/services/src/identity/`. It deletes:
+
+  | Table | A row is deleted when | Kept after that |
+  | --- | --- | --- |
+  | `auth_session` | it is past its idle or absolute limit for its owner's role, by the same rule and the same constants the session hook uses (IAM-01a's session-lifetime rule in `packages/domain/src/auth/`); one statement that joins `"user"` for the role | not at all: gone at the first run after the limit |
+  | `auth_token` | `used_at` is set, or `expires_at` has passed | not at all |
+  | `invitation` | it was accepted, revoked or has expired | **30 days** after `accepted_at`, `revoked_at` or `expires_at`, whichever ended it (**proposed; Mohsin to confirm**). Until then the Team page can show what became of it, and a used link still answers "already been used" (IAM-07); after it the link answers "not valid" |
+
+  1. `now` is the injected clock, never SQL `now()`. The job is safe to run twice.
+  2. **It is silent, like an expiry (K8.3, D9):** no audit row, no outbox event, no socket
+     kick. An expired session already opens nothing; the job only removes the row.
+  3. An open invitation and an unused, unexpired token are never deleted by it.
+  4. `auth_verification` (K4) is not covered: no MVP flow writes it. The V1 story that first
+     writes it adds it to this job.
+  5. **A session row holds no IP address.** `AuthPort.createSession` takes none (K6), and
+     INFRA-10 leaves Better Auth's `ipAddress` field unset. The address of a sign-in is in the
+     audit row only, and is blanked at 30 days (ADR 0007). I could not verify whether Better
+     Auth 1.7.29 fills that field by itself when a session is created through its server API;
+     INFRA-10's check below settles it.
+  6. The job's story grants `helpdesk_worker` `SELECT` and `DELETE` on the three tables where
+     INFRA-10's and IAM-07's migrations did not.
+
+  Options: one daily system job (chosen; the retention job of PRV-03 has the same shape, and
+  the rows are small); delete on the next write to the same table (no job, but a workspace
+  nobody signs in to keeps its rows for good); `pg_cron` (a stack change, and it would need a
+  role that crosses workspaces). Owner: a story the orchestrator files. Recommended: beside
+  PRV-03 in P6; **it must merge before G4**, when real personal data first arrives. Until then
+  the data is demo data (CLAUDE.md rule 7).
 
 **Stop rule (INFRA-10).** INFRA-10 writes three proofs before anything else: (P1) Better Auth
 signs in a `"user"` row through the mapping under RLS; (P2) a password set through the port signs
@@ -394,7 +396,7 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
 | G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; the clean-up job of K13 is running (it purges ended sessions, tokens and invitations) | G4 gate file |
 | The clean-up job for ended sign-in rows (K13): `auth-cleanup`, `purgeEndedSignInRows`, the grants and the fitness row above | a new story the orchestrator files; recommended beside PRV-03 (P6), and before G4 without exception |
-| Erasing a person (PRV-02a) also deletes the `invitation` rows sent to that person's address. An invitee who never accepted has no `"user"` row, so erasure does not find them: revoking the invitation and K13 remove the address within 30 days. Whether that is soon enough is a question for Mohsin | PRV-02a's refinement (orchestrator); the question goes to Mohsin |
+| Proposed for PRV-02a: erasing a person also deletes the `invitation` rows sent to that person's address. An invitee who never accepted has no `"user"` row, so erasure does not find them: revoking the invitation and K13 remove the address within 30 days. Whether that is soon enough is a question for Mohsin | PRV-02a's refinement (orchestrator); the question goes to Mohsin |
 
 **Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
 except where a line below says otherwise.
