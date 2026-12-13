@@ -1,0 +1,16 @@
+{
+  "name": "@helpdesk/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --exclude \"**/*.spec.ts\""
+  },
+  "devDependencies": {
+    "@helpdesk/api-spec": "workspace:*",
+    "@helpdesk/realtime": "workspace:*",
+    "@helpdesk/testing": "workspace:*",
+    "@helpdesk/typescript-config": "workspace:*"
+  }
+}
