@@ -10,7 +10,8 @@
 # and does not parse shell, so quotes, heredocs, wrappers (timeout, sudo, xargs, find -exec), backticks,
 # `bash -c`, `eval` and pipes into a shell cannot hide a command. The price is a false alarm when prose
 # that mentions a blocked command sits on the command line, so agents keep prose in files: comment
-# bodies with --body-file, commit messages with `git commit -F <file>`.
+# and PR bodies with --body-file, commit messages with `git commit -F <file>`. The one place that reads
+# quotes is the cut that finds where a `gh api` call ends (see the gh api rules in section 2).
 # The hook fails closed: Claude Code only blocks on exit code 2, so a failure inside the hook
 # (jq missing, a tool crashing, an unset variable) must end in exit 2, never in a quiet pass.
 set -euo pipefail
@@ -69,13 +70,17 @@ cmdpos='(^|[;&|(]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|bash|s
 
 # 1. Merge, ready, close and approve: matched anywhere in the command (no anchor), so a wrapper or
 # `bash -c "gh pr close 5"` does not hide them. `gh pr merge` is also blocked for everyone by guard-bash.
-# The API form of the merge is matched with any text between "pulls/" and "/merge" on one line (a literal
-# number, $N, ${N}, even $(...) with spaces in it), and not tied to `gh api`, because a variable set earlier
-# on the line or another HTTP client would otherwise step round a pattern that wanted digits. The cost is a false alarm for prose that quotes the path: write the verb in
-# angle brackets (pulls/<n>/<merge>) or keep the prose in a file.
+# The API form of the merge is matched with any text between "pulls/" and "/merge" that is one word (a literal
+# number, $N, ${N}) or holds a command substitution ($(...) or backticks, which may contain spaces), and it
+# is not tied to `gh api`, because a variable set earlier on the line or another HTTP client would otherwise
+# step round a pattern that wanted digits. Apart from a substitution the text may not cross a space, so a
+# `git diff` over two doc paths (docs/pulls/a.md, then docs/x/merge.md) is not a merge. The cost is a false
+# alarm for prose that quotes the path: write the verb in angle brackets (pulls/<n>/<merge>) or keep the
+# prose in a file.
 if has 'gh[[:space:]]+([^|;&]*[[:space:]])?pr[[:space:]]+(merge|ready|close)([^[:alnum:]_-]|$)' \
   || has 'gh[[:space:]]+([^|;&]*[[:space:]])?pr[[:space:]]+review[^|;&]*(--approve|[[:space:]]-a([^[:alnum:]_-]|$))' \
-  || has 'pulls/.*/merge([^[:alnum:]_-]|$)' \
+  || has 'pulls/[^[:space:]]*/merge([^[:alnum:]_-]|$)' \
+  || has 'pulls/([^[:space:]]*(\$\([^)]*\)|`[^`]*`))+[^[:space:]]*/merge([^[:alnum:]_-]|$)' \
   || has "${cmdpos}[^[:space:];&|()]*merge-gate\\.sh" \
   || { has 'merge-gate\.sh' && has "$strcode"; }; then
   deny "$merge_msg"
@@ -121,9 +126,15 @@ if has 'gh[[:space:]]+api([[:space:]]|$)'; then
   # shell variable (`-f query="$(cat q)"`). It could hold a write, so in doubt block. This also stops a
   # query that uses GraphQL's own $variables; write such a query with the values inline.
   has 'graphql' && has '\$\(|`|\$[A-Za-z_{]' && deny "$api_query_msg"
-  # Every other `gh api` call may only read. The command is cut into pieces at ; & | and backticks, and
-  # each piece that runs `gh api` is judged on its own, so a GraphQL read cannot excuse a REST write chained
-  # after it. In a piece:
+  # Every other `gh api` call may only read. Each call is judged on its own, so a GraphQL read cannot excuse
+  # a REST write chained after it. A call runs from its `gh api` to the next ; & | or newline that is NOT
+  # inside quotes (or to the next `gh api`). Quotes matter here: a flag can follow a quoted URL with an
+  # ampersand (`"x?a=1&b=2" -X PATCH`) or a --jq filter with a pipe (`'.a | .b' -f k=v`), and cutting inside
+  # the quotes (as v3 did, blindly at & and |) lost that flag. Not cutting at all is no better: a harmless
+  # `| grep -F x` or `| sort -f` would then count as a -F or -f field of the call, and a GraphQL read piped
+  # into a REST write would share one exemption. A redirection such as 2>&1 or &> is not a cut. A quote
+  # that is never closed, or an apostrophe in prose, only makes a call longer, so the check stays strict.
+  # Not handled (needs intent): double quotes nested inside a $( ) inside double quotes. In a call:
   #  - an explicit PATCH, PUT or DELETE blocks always (GraphQL never needs them): this covers closing a
   #    PR, removing a label (DELETE .../issues/<n>/labels/<name>) and every other state change;
   #  - an explicit POST, a -f/-F/--field/--raw-field field (gh then sends a POST by default) or --input
@@ -131,11 +142,43 @@ if has 'gh[[:space:]]+api([[:space:]]|$)'; then
   #    covers posting a review with event APPROVE and any other REST create.
   # The GraphQL endpoint is recognised by the standalone word "graphql"; stuffing that word into a REST
   # call needs intent, which no raw-text hook can stop (the Option B limit).
-  # Only the pieces that run `gh api` are kept (one grep, not one per piece, so a long script that mentions
-  # gh api once stays fast). Status 1 is "no such piece"; anything above 1 is a failure and blocks.
+  # One awk pass prints one lowercase line per `gh api` call (nothing for other text, so a long script that
+  # mentions gh api once stays fast). Any awk failure, including a missing awk, blocks.
+  api_cut='
+    function emit(s,   ls, tail) {
+      gsub(/[\t\n]/, " ", s)
+      ls = tolower(s)
+      while (match(ls, /gh +api( |$)/)) {
+        ls = substr(ls, RSTART)
+        tail = substr(ls, 3)
+        if (match(tail, /gh +api( |$)/)) { print substr(ls, 1, RSTART + 1); ls = substr(ls, RSTART + 2) }
+        else { print ls; ls = "" }
+      }
+    }
+    BEGIN { sq = "\047"; dq = "\042"; q = ""; piece = "" }
+    {
+      line = $0; n = length(line); ps = 1
+      for (i = 1; i <= n; i++) {
+        c = substr(line, i, 1)
+        if (q == sq) { if (c == sq) q = ""; continue }
+        if (c == "\\") { i++; continue }
+        if (q == dq) { if (c == dq) q = ""; continue }
+        if (c == sq || c == dq) { q = c; continue }
+        cut = (c == ";" || c == "|")
+        if (c == "&") {
+          cut = 1
+          if (i > 1 && substr(line, i - 1, 1) ~ /[<>]/) cut = 0
+          if (substr(line, i + 1, 1) == ">") cut = 0
+        }
+        if (cut) { emit(piece substr(line, ps, i - ps)); piece = ""; ps = i + 1 }
+      }
+      if (q != "") piece = piece substr(line, ps) " "
+      else { emit(piece substr(line, ps)); piece = "" }
+    }
+    END { if (piece != "") emit(piece) }'
   prc=0
-  api_pieces=$(tr ';&|`' '\n' <<<"$cmd" | grep -Ei 'gh[[:space:]]+api([[:space:]]|$)') || prc=$?
-  [ "$prc" -le 1 ] || deny "BLOCKED by no-merge: grep or tr failed (status $prc). Tell the orchestrator."
+  api_pieces=$(awk "$api_cut" <<<"$cmd") || prc=$?
+  [ "$prc" -eq 0 ] || deny "BLOCKED by no-merge: awk failed (status $prc). Tell the orchestrator."
   if [ -n "$api_pieces" ]; then
     has_in "$api_pieces" '(-X|--method)[[:space:]=]*(PATCH|PUT|DELETE)([^[:alnum:]_]|$)' && deny "$api_write_msg"
     # The pieces that are not the GraphQL endpoint (grep -v keeps the lines without the standalone word).
