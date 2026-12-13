@@ -27,6 +27,10 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: node scripts/pr-policy.mjs check
+      # A fork's token is read-only, so security-label is skipped for forks; say so where people look.
+      - name: Say why the security label is skipped for fork PRs
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "::notice::The security label is not added automatically for fork PRs; a maintainer adds it by hand."
 
   security-label:
     runs-on: ubuntu-latest

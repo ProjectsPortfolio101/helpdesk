@@ -288,6 +288,38 @@ function pipefailProblems(text) {
   return problems;
 }
 
+/**
+ * Problems with the visible notice for fork PRs. The label job is skipped for a fork (its token is
+ * read-only), so some step in a job without write permissions must say so: a step conditioned on the head
+ * repository differing from this one, whose run text has a `::notice::` line that says the security label
+ * is not added automatically for fork PRs. Without it a fork PR passes with no sign that the label was skipped.
+ */
+function forkNoticeProblems(lines, jobs) {
+  const topLevel = permissionsOf(lines, 0);
+  for (const jobLines of Object.values(jobs)) {
+    if (/write/.test(JSON.stringify(permissionsOf(jobLines, 4) ?? topLevel))) continue;
+    for (const step of stepsOf(jobLines)) {
+      const condition = inlineValue(step, 'if', 8) ?? '';
+      if (
+        !/github\.event\.pull_request\.head\.repo\.full_name\s*!=\s*github\.repository/.test(
+          condition,
+        )
+      )
+        continue;
+      const notice = (stepRun(step) ?? '').split('\n').find((l) => l.includes('::notice::')) ?? '';
+      if (
+        /security label/i.test(notice) &&
+        /not added automatically/i.test(notice) &&
+        /fork/i.test(notice)
+      )
+        return [];
+    }
+  }
+  return [
+    'no step in a read-only job writes the fork notice: it needs if: github.event.pull_request.head.repo.full_name != github.repository and a run line with ::notice:: saying the security label is not added automatically for fork PRs',
+  ];
+}
+
 /** Names under which a step can hold the per-run token. */
 const TOKEN_NAME = /GH_TOKEN|GITHUB_TOKEN|github\.token/;
 
@@ -440,7 +472,7 @@ function prPolicyProblems(text) {
     }
   }
   problems.push(...tokenProblems(lines, jobs));
-  problems.push(...pipefailProblems(text));
+  problems.push(...pipefailProblems(text), ...forkNoticeProblems(lines, jobs));
   for (const [id, jobLines] of Object.entries(jobs)) {
     if (
       id !== 'security-label' &&
@@ -504,6 +536,7 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
       /job security-label has no step that calls gh api with the token/,
       /workflow-level env:, so every step sees it/,
       /a step pipes but has neither/,
+      /no step in a read-only job writes the fork notice/,
     ]) {
       assert.match(problems, expected, `checker missed: ${expected}\nreported:\n${problems}`);
     }
@@ -513,6 +546,27 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
     const problems = pipefailProblems(fixture('bad-pipe-no-pipefail.yml'));
     assert.equal(problems.length, 3, problems.join('\n'));
     assert.deepEqual(pipefailProblems(fixture('ok-pipefail.yml')), []);
+  });
+
+  test('@INFRA-14a the fork notice is required: wrong condition, wrong command or wrong wording is reported', () => {
+    const good = fixture('good-pr-policy.yml');
+    const mutants = {
+      'condition reversed': good.replace(
+        'head.repo.full_name != github.repository',
+        'head.repo.full_name == github.repository',
+      ),
+      'not a ::notice:: command': good.replace('::notice::', '::debug::'),
+      'wording lost': good.replace('is not added automatically', 'is skipped'),
+      'step removed': good.replace(/ {6}- name: Say why[\s\S]*?\n(?= {6}- uses|\n)/, ''),
+    };
+    for (const [name, text] of Object.entries(mutants)) {
+      assert.notEqual(text, good, `${name}: the mutation changed nothing`);
+      assert.match(
+        prPolicyProblems(text).join('\n'),
+        /no step in a read-only job writes the fork notice/,
+        name,
+      );
+    }
   });
 
   test('@INFRA-14a pull_request_target with a head checkout is reported, without a checkout it is not', () => {
