@@ -13,9 +13,19 @@ export interface TenantHandle {
    * Runs `sql` as the app role with `app.tenant_id` set to this tenant for one transaction, then
    * rolls back, so a test can read (or try to write) exactly as the application would. Pass
    * no WHERE clause on purpose: the database, not the query, must do the filtering.
-   * @throws whatever Postgres raises, for example 42501 when a privilege is refused.
+   *
+   * The handle keeps one app-role connection and reuses it (INFRA-15), but every call is its own
+   * transaction with the tenant set inside it, so nothing carries over to the next call. Calls on one
+   * handle run one after another, in the order made, even if the caller does not await each one.
+   * @throws whatever Postgres raises, for example 42501 when a privilege is refused. The failed
+   * transaction is rolled back and the next call works.
    */
   query<Row extends Record<string, unknown>>(sql: string, params?: unknown[]): Promise<Row[]>;
+  /**
+   * Closes this handle's connection. Optional: `stack.reset()` and `stack.stop()` close it anyway. A
+   * later `query` opens a new connection.
+   */
+  close(): Promise<void>;
 }
 
 /** Two workspaces, each with at least one row in every tenant-owned table. */
@@ -25,35 +35,91 @@ export interface TwoTenants {
 }
 
 /**
+ * Builds a handle that logs in as the app role (so nothing here can borrow a privilege the app
+ * lacks) and keeps one connection for all its queries. Connecting per query cost 164 connections for
+ * one pass over the tenant tables and timed out on CI.
+ */
+function createHandle(stack: TestStack, id: string): TenantHandle {
+  let client: pg.Client | undefined;
+  // Calls are chained, so two un-awaited calls cannot interleave their BEGIN and ROLLBACK on the one
+  // connection; interleaving would let one query run inside the other's transaction.
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** Ends and forgets a connection we no longer trust; never throws. */
+  const discard = async (broken: pg.Client): Promise<void> => {
+    if (client === broken) client = undefined;
+    await broken.end().catch(() => undefined);
+  };
+
+  const connection = async (): Promise<pg.Client> => {
+    if (client) return client;
+    const fresh = new pg.Client({ connectionString: stack.appUrl });
+    // An idle connection the server drops raises 'error'; without a listener that would crash the
+    // worker. Forget it so the next query connects again.
+    fresh.on('error', () => {
+      if (client === fresh) client = undefined;
+    });
+    await fresh.connect();
+    client = fresh;
+    stack.registerCleanup(close);
+    return fresh;
+  };
+
+  const run = async <Row extends Record<string, unknown>>(
+    sql: string,
+    params: unknown[],
+  ): Promise<Row[]> => {
+    const conn = await connection();
+    try {
+      await conn.query('BEGIN');
+    } catch (error) {
+      await discard(conn);
+      throw error;
+    }
+    try {
+      // `true` makes the setting local to this transaction: ROLLBACK removes it, so the next query on
+      // this connection starts with no tenant until it sets its own.
+      await conn.query(`SELECT set_config('app.tenant_id', $1, true)`, [id]);
+      return (await conn.query<Row>(sql, params)).rows;
+    } finally {
+      try {
+        await conn.query('ROLLBACK');
+      } catch {
+        // A connection that cannot roll back is not reused, so no state can leak through it.
+        await discard(conn);
+      }
+    }
+  };
+
+  async function close(): Promise<void> {
+    await queue;
+    const open = client;
+    client = undefined;
+    await open?.end().catch(() => undefined);
+  }
+
+  return {
+    id,
+    query<Row extends Record<string, unknown>>(sql: string, params: unknown[] = []) {
+      const result = queue.then(() => run<Row>(sql, params));
+      queue = result.catch(() => undefined);
+      return result;
+    },
+    close,
+  };
+}
+
+/**
  * Seeds tenants A and B (one row each in every tenant table, same people and addresses on both
  * sides, the hardest case for a leak test) and returns handles for them.
  *
  * Call it once per test, after `stack.reset()`; calling it twice without a reset fails on the
- * second call because the seed uses fixed unique values.
+ * second call because the seed uses fixed unique values. Each handle opens at most one app-role
+ * connection, on its first query, and `stack.reset()` or `stack.stop()` closes it.
  */
 export async function twoTenants(stack: TestStack): Promise<TwoTenants> {
   const { tenantA, tenantB } = await seedTwoTenants(stack.adminUrl);
-  const handle = (id: string): TenantHandle => ({
-    id,
-    async query<Row extends Record<string, unknown>>(sql: string, params: unknown[] = []) {
-      // Log in as the app role itself, so nothing here can borrow a privilege the app lacks.
-      const client = new pg.Client({ connectionString: stack.appUrl });
-      await client.connect();
-      try {
-        await client.query('BEGIN');
-        try {
-          await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [id]);
-          const result = await client.query<Row>(sql, params);
-          return result.rows;
-        } finally {
-          await client.query('ROLLBACK');
-        }
-      } finally {
-        await client.end();
-      }
-    },
-  });
-  return { a: handle(tenantA), b: handle(tenantB) };
+  return { a: createHandle(stack, tenantA), b: createHandle(stack, tenantB) };
 }
 
 /** Which table to check and who owns the rows. */
