@@ -41,9 +41,23 @@ has() {
     *) echo "BLOCKED by no-merge: grep failed (status $rc). Tell the orchestrator." >&2; exit 2 ;;
   esac
 }
+# has_in <text> <regex>: like has, but on a given piece of the command and ignoring case. Used where the
+# command is cut into pieces and each `gh api` piece is judged on its own.
+has_in() {
+  local rc=0
+  grep -Eqi -- "$2" <<<"$1" || rc=$?
+  case $rc in
+    0) return 0 ;;
+    1) return 1 ;;
+    *) echo "BLOCKED by no-merge: grep failed (status $rc). Tell the orchestrator." >&2; exit 2 ;;
+  esac
+}
 deny() { echo "$1" >&2; exit 2; }
 merge_msg="BLOCKED: only the orchestrator merges or marks PRs ready. Report back instead."
 board_msg="BLOCKED: only the orchestrator changes issues and the project board. Report back instead."
+label_msg="BLOCKED: only the orchestrator changes the labels of a PR (the security label switches on the merge gate's security check). Report back instead."
+api_write_msg="BLOCKED: gh api may only read. A write (a method other than GET, a -f or -F field, --input) is the orchestrator's. Put read-only parameters in the URL. Report back instead."
+api_query_msg="BLOCKED: write a GraphQL query out in full on the command line, with no \$( ), backtick, \$VAR or file, so the hook can read it. Report back instead."
 
 # "Runs a string as code": bash -c, eval, an interpreter given -c or -e, a pipe into a shell or an
 # interpreter, <<<, or a heredoc fed to one. When this is present, a script name hidden in the string
@@ -55,9 +69,13 @@ cmdpos='(^|[;&|(]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|bash|s
 
 # 1. Merge, ready, close and approve: matched anywhere in the command (no anchor), so a wrapper or
 # `bash -c "gh pr close 5"` does not hide them. `gh pr merge` is also blocked for everyone by guard-bash.
+# The API form of the merge is matched with any text between "pulls/" and "/merge" on one line (a literal
+# number, $N, ${N}, even $(...) with spaces in it), and not tied to `gh api`, because a variable set earlier
+# on the line or another HTTP client would otherwise step round a pattern that wanted digits. The cost is a false alarm for prose that quotes the path: write the verb in
+# angle brackets (pulls/<n>/<merge>) or keep the prose in a file.
 if has 'gh[[:space:]]+([^|;&]*[[:space:]])?pr[[:space:]]+(merge|ready|close)([^[:alnum:]_-]|$)' \
   || has 'gh[[:space:]]+([^|;&]*[[:space:]])?pr[[:space:]]+review[^|;&]*(--approve|[[:space:]]-a([^[:alnum:]_-]|$))' \
-  || has 'gh[[:space:]]+api[^|;&]*pulls/[0-9]+/merge' \
+  || has 'pulls/.*/merge([^[:alnum:]_-]|$)' \
   || has "${cmdpos}[^[:space:];&|()]*merge-gate\\.sh" \
   || { has 'merge-gate\.sh' && has "$strcode"; }; then
   deny "$merge_msg"
@@ -78,8 +96,17 @@ if has 'gh[[:space:]]+issue[[:space:]]+([^|;&]*[[:space:]])?(create|new|edit|clo
   || has 'gh[[:space:]]+label[[:space:]]+([^|;&]*[[:space:]])?(create|edit|delete|clone)([^[:alnum:]_-]|$)'; then
   deny "$board_msg"
 fi
-# Running board.sh. Reading, editing and linting it stay allowed.
-if has "${cmdpos}[^[:space:];&|()]*scripts/board\\.sh" || { has 'board\.sh' && has "$strcode"; }; then
+# Labels on a PR. The merge gate asks for the security verdict and Mohsin's approval only while the PR
+# carries the `security` label, so removing it would switch that check off, and "reads or writes personal
+# data" is not a path rule that CODEOWNERS could catch instead. Adding a label is blocked too: in doubt,
+# block. Editing the title or the body (`gh pr edit --body-file`) stays allowed, because agents fix their
+# own scenario tables that way. The same change through the REST route is caught by the gh api rules below.
+if has 'gh[[:space:]]+([^|;&]*[[:space:]])?pr[[:space:]]+edit([^[:alnum:]_-]|$)[^|;&]*--(add|remove)-label([[:space:]=]|$)'; then
+  deny "$label_msg"
+fi
+# Running board.sh, by any path: `cd scripts && ./board.sh` and `bash board.sh` count, as the gate script
+# does. A word that only ends in board.sh (dashboard.sh) does not. Reading, editing and linting it stay allowed.
+if has "${cmdpos}([^[:space:];&|()]*/)?board\\.sh([^[:alnum:]_.-]|\$)" || { has 'board\.sh' && has "$strcode"; }; then
   deny "$board_msg"
 fi
 # The same changes through the API. Posting a PR comment is `gh pr comment --body-file`; the REST and
@@ -90,13 +117,34 @@ if has 'gh[[:space:]]+api([[:space:]]|$)'; then
   # input read from a file, whose text this hook cannot see.
   [[ "$cmd" == *mutation* ]] && deny "$board_msg"
   has 'graphql' && has '(query|mutation)=@|--input' && deny "$board_msg"
-  # REST writes: an explicit write method, or -f/-F/--field/--raw-field/--input (which make gh send a
-  # POST by default), on an issue, label, milestone or project path, in either argument order.
-  write='(-X|--method)[[:space:]=]*(POST|PATCH|PUT|DELETE)|[[:space:]]-[fF]([[:space:]]|=)|--(raw-)?field|--input'
-  path='/(issues|labels|milestones|projects)\b'
-  if grep -Eqi -- "gh[[:space:]]+api[^|;&]*(${write})[^|;&]*${path}" <<<"$cmd" \
-    || grep -Eqi -- "gh[[:space:]]+api[^|;&]*${path}[^|;&]*(${write})" <<<"$cmd"; then
-    deny "$board_msg"
+  # A GraphQL query whose text this hook cannot see: read from a command substitution, a backtick or a
+  # shell variable (`-f query="$(cat q)"`). It could hold a write, so in doubt block. This also stops a
+  # query that uses GraphQL's own $variables; write such a query with the values inline.
+  has 'graphql' && has '\$\(|`|\$[A-Za-z_{]' && deny "$api_query_msg"
+  # Every other `gh api` call may only read. The command is cut into pieces at ; & | and backticks, and
+  # each piece that runs `gh api` is judged on its own, so a GraphQL read cannot excuse a REST write chained
+  # after it. In a piece:
+  #  - an explicit PATCH, PUT or DELETE blocks always (GraphQL never needs them): this covers closing a
+  #    PR, removing a label (DELETE .../issues/<n>/labels/<name>) and every other state change;
+  #  - an explicit POST, a -f/-F/--field/--raw-field field (gh then sends a POST by default) or --input
+  #    blocks unless the piece is the GraphQL endpoint, where -f query=... is how a read is sent. This
+  #    covers posting a review with event APPROVE and any other REST create.
+  # The GraphQL endpoint is recognised by the standalone word "graphql"; stuffing that word into a REST
+  # call needs intent, which no raw-text hook can stop (the Option B limit).
+  # Only the pieces that run `gh api` are kept (one grep, not one per piece, so a long script that mentions
+  # gh api once stays fast). Status 1 is "no such piece"; anything above 1 is a failure and blocks.
+  prc=0
+  api_pieces=$(tr ';&|`' '\n' <<<"$cmd" | grep -Ei 'gh[[:space:]]+api([[:space:]]|$)') || prc=$?
+  [ "$prc" -le 1 ] || deny "BLOCKED by no-merge: grep or tr failed (status $prc). Tell the orchestrator."
+  if [ -n "$api_pieces" ]; then
+    has_in "$api_pieces" '(-X|--method)[[:space:]=]*(PATCH|PUT|DELETE)([^[:alnum:]_]|$)' && deny "$api_write_msg"
+    # The pieces that are not the GraphQL endpoint (grep -v keeps the lines without the standalone word).
+    prc=0
+    rest_pieces=$(grep -Evi '(^|[[:space:]])graphql([[:space:]]|$)' <<<"$api_pieces") || prc=$?
+    [ "$prc" -le 1 ] || deny "BLOCKED by no-merge: grep failed (status $prc). Tell the orchestrator."
+    if [ -n "$rest_pieces" ]; then
+      has_in "$rest_pieces" '(-X|--method)[[:space:]=]*POST([^[:alnum:]_]|$)|[[:space:]]-[fF]|--(raw-)?field|--input' && deny "$api_write_msg"
+    fi
   fi
 fi
 
