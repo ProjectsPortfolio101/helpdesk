@@ -1,0 +1,65 @@
+# PR policy (INFRA-14a, issue #262): checks the PR title and body against the merge gate's rules and adds
+# the `security` label when a CLAUDE.md rule 5 path changed. Logic: scripts/pr-policy.mjs. Data: .github/pr-policy.json.
+# Safety: plain `pull_request` (the variant that runs with a write token on untrusted code is not used), no secret except the per-run GITHUB_TOKEN,
+# and PR text reaches the script only through `env:`, never as `${{ }}` inside a `run:` block.
+# The job id `pr-policy` is the status name; Mohsin can make it a required check (story open question 1).
+name: pr-policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+    # No path filter on purpose: a required check that is skipped for some PRs would stay pending forever.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  # The latest edit wins; an older run must not report on an outdated body.
+  cancel-in-progress: true
+
+jobs:
+  pr-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the PR against the policy
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: node scripts/pr-policy.mjs check
+
+  security-label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A fork's token is read-only, so the labels call would fail. Fork PRs are skipped (no outside
+    # contributors yet; Mohsin reads any fork PR himself).
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Add the security label when a security path changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          # A rename is listed under both names, so moving a file out of a security folder still counts.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+            --jq '.[] | (.filename, (.previous_filename // empty))' > "$RUNNER_TEMP/files.txt"
+          PR_CHANGED_FILES_PATH="$RUNNER_TEMP/files.txt" node scripts/pr-policy.mjs label | tee "$RUNNER_TEMP/label.txt"
+          if grep -qx 'add-label: security' "$RUNNER_TEMP/label.txt"; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" -f 'labels[]=security' > /dev/null
+          fi
