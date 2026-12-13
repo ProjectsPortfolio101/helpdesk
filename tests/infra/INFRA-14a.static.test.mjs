@@ -111,6 +111,29 @@ function jobsOf(lines) {
 }
 
 /**
+ * The steps of one job (from `jobsOf`) as arrays of lines. The "- " that opens a step is stripped from its
+ * first line, so the step's own keys (`uses`, `with`, `env`, `run`, `if`) all sit at indentation 8.
+ */
+function stepsOf(jobLines) {
+  const steps = [];
+  for (const l of childrenOf(jobLines, 'steps', 4) ?? []) {
+    if (l.indent === 6 && l.text.startsWith('- ')) {
+      steps.push([{ ...l, indent: 8, text: l.text.slice(2).trim() }]);
+    } else steps.at(-1)?.push(l);
+  }
+  return steps;
+}
+
+/** A step's `with:` value for one key, without quotes, or null. */
+function stepWith(step, key) {
+  const value = inlineValue(childrenOf(step, 'with', 8) ?? [], key, 10);
+  return value === null ? null : value.replace(/^['"]|['"]$/g, '');
+}
+
+/** All text of a step, for "does this step mention X" checks. */
+const stepText = (step) => step.map((l) => l.text).join('\n');
+
+/**
  * The text of every `run:` and `script:` value (inline or block scalar), with its line number.
  * Reads the RAW lines, comments and blank lines included: GitHub expands `${{ }}` before the shell or
  * the script engine sees the text, so a `# ${{ github.event.pull_request.body }}` shell comment inside a
@@ -227,6 +250,40 @@ function targetCheckoutProblems(text) {
   return problems;
 }
 
+/** Names under which a step can hold the per-run token. */
+const TOKEN_NAME = /GH_TOKEN|GITHUB_TOKEN|github\.token/;
+
+/**
+ * Problems with where the GitHub token goes. It may sit only in the step that calls `gh api`, never at
+ * workflow or job level (every step would see it) and never on a step that runs the labeller, so code in
+ * the labeller cannot use it. Any split of the label job into steps passes when it follows those rules.
+ */
+function tokenProblems(lines, jobs) {
+  const problems = [];
+  if (TOKEN_NAME.test((childrenOf(lines, 'env') ?? []).map((l) => l.text).join('\n')))
+    problems.push('the token is set in the workflow-level env:, so every step sees it');
+  for (const [id, jobLines] of Object.entries(jobs)) {
+    if (TOKEN_NAME.test((childrenOf(jobLines, 'env', 4) ?? []).map((l) => l.text).join('\n')))
+      problems.push(`job ${id} sets the token in the job-level env:, so every step sees it`);
+    for (const step of stepsOf(jobLines)) {
+      const text = stepText(step);
+      if (!TOKEN_NAME.test(text)) continue;
+      if (/scripts\/pr-policy\.mjs/.test(text))
+        problems.push(
+          `job ${id} line ${step[0].number}: the token is on a step that runs scripts/pr-policy.mjs`,
+        );
+      else if (!/\bgh\s+api\b/.test(text))
+        problems.push(
+          `job ${id} line ${step[0].number}: the token is on a step that does not call gh api`,
+        );
+    }
+  }
+  const labelSteps = stepsOf(jobs['security-label'] ?? []);
+  if (!labelSteps.some((st) => TOKEN_NAME.test(stepText(st)) && /\bgh\s+api\b/.test(stepText(st))))
+    problems.push('job security-label has no step that calls gh api with the token');
+  return problems;
+}
+
 /** Problems with the pr-policy workflow's own shape, for one workflow text. Empty means it conforms. */
 function prPolicyProblems(text) {
   const lines = readLines(text);
@@ -332,7 +389,19 @@ function prPolicyProblems(text) {
     const jobText = labelJob.map((l) => l.text).join('\n');
     if (!/scripts\/pr-policy\.mjs\s+label\b/.test(jobText))
       problems.push('job security-label does not run "scripts/pr-policy.mjs label"');
+
+    // The labeller that runs next to a write token must be main's copy, not the PR author's.
+    const checkouts = stepsOf(labelJob).filter((st) =>
+      (inlineValue(st, 'uses', 8) ?? '').startsWith('actions/checkout@'),
+    );
+    const baseSha = /^\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}$/;
+    if (!checkouts.length || !checkouts.every((st) => baseSha.test(stepWith(st, 'ref') ?? ''))) {
+      problems.push(
+        'job security-label must check out the base commit: every actions/checkout step needs with: ref: ${{ github.event.pull_request.base.sha }}, so it runs the labeller from main, not from the PR',
+      );
+    }
   }
+  problems.push(...tokenProblems(lines, jobs));
   for (const [id, jobLines] of Object.entries(jobs)) {
     if (
       id !== 'security-label' &&
@@ -390,6 +459,11 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
       /cancel-in-progress must be true/,
       /secrets\.DEPLOY_KEY/,
       /does not run "scripts\/pr-policy\.mjs check"/,
+      /must check out the base commit/,
+      /token is on a step that runs scripts\/pr-policy\.mjs/,
+      /job pr-policy line \d+: the token is on a step that does not call gh api/,
+      /job security-label has no step that calls gh api with the token/,
+      /workflow-level env:, so every step sees it/,
     ]) {
       assert.match(problems, expected, `checker missed: ${expected}\nreported:\n${problems}`);
     }

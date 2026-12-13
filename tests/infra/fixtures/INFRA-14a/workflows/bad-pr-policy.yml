@@ -8,6 +8,9 @@ on:
     paths-ignore:
       - 'docs/**'
 
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 jobs:
   pr-policy:
     runs-on: ubuntu-latest
@@ -19,6 +22,7 @@ jobs:
       - name: Check
         env:
           MY_SECRET: ${{ secrets.DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "${{ github.event.pull_request.title }}"
 
   security-label:
@@ -26,4 +30,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - run: echo label
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Label
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/pr-policy.mjs label
