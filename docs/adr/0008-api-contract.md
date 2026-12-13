@@ -890,7 +890,7 @@ to that story's acceptance criteria.
 | S2 | CHT-02 (#54) | option B wording in the PRD (a PRD PR); a test that a typed email of an existing customer creates a new, unverified requester and links nothing, and that status and body are identical to the answer for an unknown email |
 | M2 | EML-01 | the architect adds a raw-body flag to the adapter before the inbound route is registered: verify in `preValidation`, a route body limit, no replay of a provider message ID |
 | L1 | CHT-03 | a visitor token used again after it was replaced ends the chat's credentials |
-| L2, L3 | IAM-05 | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
+| L2, L3 | IAM-05 (**superseded, ARCH-06:** IAM-05b, split from IAM-05 on 11 Dec 2026, D5) | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
 | L4 | TKT-04 (ADR 0004) | the presigned upload signs `Content-Length` and `Content-Type`; the scan job drops a size mismatch |
 | L5 | CHT-02 | a per-workspace cap on chat starts and an optional bot check |
 | L6 | RPT-02, PRV-01, PRV-04 | re-check the capability each export kind needs at read and download time (404); 5-minute links; `Cache-Control: no-store` |
@@ -902,7 +902,7 @@ to that story's acceptance criteria.
 | N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
 | N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
 | N5 | test-engineer, this PR or ARCH-02b | Proved at the function level by `src/generate/loose-problem-schema.test.ts`: a loose object on either side of an intersection, in a field inside one, in an array and in a union, `.passthrough()` and `.catchall()` are found; `Problem` and `StaleTicketProblem` are clean. Still to add: one case in `src/generate/problem-schema-refusal.test.ts` that the generator itself throws for a loose object inside an intersection (today it proves the loose root only) |
-| no-store | IAM-05 | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
+| no-store | IAM-05 (**superseded, ARCH-06:** IAM-05b, here and in "Until IAM-05 merges") | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
 
 ## Revisit when
 
