@@ -3,6 +3,10 @@
 - Status: Proposed. Accepted when Mohsin signs gate G0.
 - **Amended by ARCH-05 (#212, 10 Dec 2026):** conversation resources, `conversation.*` events and
   the Standard Webhooks format. See "Amendment" below.
+- **Amended by ARCH-06 (11 Dec 2026):** auth operations go through a use case and one port; the
+  order of refusals (401 for another workspace's cookie, 404 for another workspace's record);
+  auth hooks run before body validation. Accepted by Mohsin on 11 Dec 2026; effective when the
+  amendment merges. See the second "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
@@ -44,7 +48,7 @@ ADR 0014 section 14. `setAgentPresence` (`PUT /agents/me/presence`) is unchanged
 | `conversation.started`, `conversation.ended`, `conversation.ticket_created`, `conversation.rated` | yes | the conversation facts (ADR 0014 section 13) |
 | `conversation.agent_joined`, `conversation.message_created`, `conversation.requeued`, `conversation.offered`, `conversation.offer_closed`, `conversation.changed`, `conversation.transcript_requested`, `access.revoked`, `user.presence_changed` | **never** | ADR 0014 section 13, ADR 0015 section 12, ADR 0010 section 8, ADR 0011 |
 
-`WEBHOOK_EXCLUDED_EVENT_TYPES` is the second row. `WebhookEventType` is every other name;
+`WEBHOOK_EXCLUDED_EVENT_TYPES` is the second row (**amended, ARCH-06 E6:** and every `auth.*` type). `WebhookEventType` is every other name;
 subscribing to an excluded name is a 400, and the delivery job skips it as well. No
 conversation payload can hold message text, a rating comment, a visitor's name, an email
 address or a URL: no key accepts a free string (section 11's rule, kept).
@@ -80,7 +84,7 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
 
 | Check | Story | Fails when |
 | --- | --- | --- |
-| Spec lint: B1.3 and B1.4; no operation path starts with `/chat/`; every conversation operation that returns rows of a workspace is in the two-tenant contract test (B's cookie on A's host: 404) | the enabler story of ADR 0014 section 17 | a credential reaches the wrong surface, or an old path survives |
+| Spec lint: B1.3 and B1.4; no operation path starts with `/chat/`; every conversation operation that returns rows of a workspace is in the two-tenant contract test (B's cookie on A's host: 404) (**superseded, ARCH-06 E2:** that request is 401; the 404 case is B's session on B's host with A's record ID) | the enabler story of ADR 0014 section 17 | a credential reaches the wrong surface, or an old path survives |
 | A delivery is verified by an independent Standard Webhooks verifier (the specification's reference library, the npm package `standardwebhooks` (MIT, from github.com/standard-webhooks/standard-webhooks), as a dev dependency of `apps/worker` used by this test only and named in INT-01a's PR as CLAUDE.md rule 9 asks; our signer stays our own code): the signature matches; a body changed by one byte fails; a timestamp 301 seconds old is refused by the verifier (fake clock) | INT-01a (unit) | B3.1 to B3.3 |
 | Rotation with a fake clock: at 23 h 59 min a delivery verifies with S1 and with S2; at 24 h 1 min only with S2; S1 is not stored after that | INT-01a | B3.4 |
 | The endpoint answers 410: one attempt, the webhook is disabled, `webhook.disabled` is raised; workspace B's webhook is untouched | INT-01b | B3.5 |
@@ -95,6 +99,154 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
   line in INT-01b.
 - **W2 (accept together).** A chat's webhook tells a receiver that it started, ended, became a
   ticket or was rated, with IDs and times only, and never message text: INT-01 says so with no end date, so adding text would need a PRD change.
+
+## Amendment (ARCH-06, 11 Dec 2026): auth routes, the order of refusals, the hook order
+
+Accepted by Mohsin on 11 Dec 2026 with the step 2 plan and decisions D1 (a), D2 and D4 (a);
+effective when this amendment merges. It records the step 2 answers the architect's plan of
+11 Dec 2026 numbers A2 and A8 (the contract side), A5 (401 or 404) and A9 (hook order); the
+decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
+here are E1 to E7; the sign-in rules they point to are K1 to K13 in ADR 0005.
+
+**Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
+twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
+mark in E4 (the answer to the orchestrator's question on the gate slot), with one fitness row;
+E2 gains row 7, for a refusal that needs the body or the target record; the admin reset in E5
+is a POST (decision D10); the check that `/api/auth/*` answers 404 belongs to IAM-01a, the story
+that mounts the auth routes, not IAM-05.
+
+**Corrected again on 13 Dec 2026, before this amendment merged,** after the code review and the
+security review of PR #258: E4 gains item 3, so the verification hold and the two-factor gate
+also cover optional-session operations and the `/staff` socket, with one fitness row; E2 row 1
+names the refusal for a workspace not yet active (ADR 0005 K12); E2 says who places the
+origin-check refusal.
+
+Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
+and its email event can part company; a refusal that tells one workspace about another; a 400
+that describes a schema to a caller who has no right to the operation.
+
+| Decision | Option | For | Against |
+| --- | --- | --- | --- |
+| Another workspace's cookie on this host | 401, the same as no cookie (chosen) | RLS hides the session row, so the server cannot tell the two apart, and says nothing it could not know. It is the PRD's answer (IAM-01) | None found |
+| | 404 | Matches the wording slip in the ARCH-05 fitness row | A session operation with no session would then answer two ways |
+| Where the auth checks run | `onRequest`, before the body is parsed (chosen) | A caller without the right never receives a 400 that describes the schema; no body is parsed for a refused request | A check that needs the body cannot be one of these hooks |
+| | `preHandler`, after validation | Checks may read the body | An unauthenticated caller can map every schema from the 400s |
+| A request naming another workspace's ID (PRD TEN-02) | 400, as every unknown key (chosen, D2) | One rule everywhere, no code | The PRD row changes from 422 |
+| | 422 with a special check on the key `tenant_id` | The PRD row stays | One field name with its own rule, before validation |
+
+**Superseded in this ADR.** Each line is also marked where it stands.
+
+| Where | Said | Now |
+| --- | --- | --- |
+| Section 6 | "`apps/api/src/auth/` implements each handler by calling Better Auth's server API (`auth.api.*`) inside the tenant transaction and passing its cookies through" | E1 |
+| The ARCH-05 amendment, first fitness row | "(B's cookie on A's host: 404)" | E2: that request is 401. The 404 case is B's session on B's host with A's record ID |
+| Section 5 | "The list has 26 entries" | 26 today; three more join when their stories add them (E5). The list file is the count |
+| Section 10 and the ARCH-05 amendment (B2) | webhooks receive every event except the names listed | and except every `auth.*` type (E6) |
+| "Follow-up checks owned by later stories" | "the outbox helper story"; "the first IAM story with `recordAuditEvent`" | INFRA-09; INFRA-12 (ADR 0007 amendment) |
+| Question 2 | every auth route "calls Better Auth's server API" | through its use case and the port (E1). `/api/auth/*` is still never mounted |
+
+- **E1. Auth operations (section 6).** An operation marked `servedBy: 'better-auth'` follows
+  route, handler, use case, port, like every other operation. The use case in
+  `packages/services` owns the transaction, the audit row and the outbox row, and reaches Better
+  Auth only through `AuthPort` (ADR 0005 K6). The handler sets the cookie the use case returns.
+  The marker keeps its name. Better Auth's own HTTP handler (`/api/auth/*`) is still never
+  mounted.
+- **E2. The order of refusals is fixed.**
+
+  | # | Case | Answer |
+  | --- | --- | --- |
+  | 1 | Unknown host. Also a public or visitor operation of a workspace whose owner has not verified, unless its public-list entry is marked `allowed_before_activation` (ADR 0005 K12, "Nothing public before activation") | 404, before any auth code; the two bodies are identical |
+  | 2 | A session operation with no session visible in this workspace. This includes **another workspace's cookie sent to this host** (RLS hides the row) and a deactivated person (ADR 0005 K9) | 401, the body identical to "no cookie" |
+  | 3 | A held session (E4: email verification required, then two-factor enrolment required), the wrong audience, a missing capability | 403. When more than one applies, the first hook in E3's order answers |
+  | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
+  | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
+  | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
+  | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
+
+  A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
+  code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 and the
+  origin-check refusal sit is not fixed here; INFRA-11, which builds both, states it for each. Row 7 is the use case's, never a hook's (E3: no
+  hook reads the body): it calls the pure rule (`canResetTwoFactor`, `canChangeTenantSettings`
+  and the like) after validation and after the record is found, so such a 403 never comes
+  before a 400 or a 404. Where a story has several row 7 checks it fixes their order. The order
+  of row 7 against row 6 is not fixed here; the first story whose operation has both states it.
+- **E3. Auth hooks run before body validation.** Tenant context, session (or the visitor token:
+  section 5 has one auth hook that reads `access.kind`), verification hold, two-factor gate,
+  CSRF and capability run as `onRequest` hooks, in that order, before the body is parsed: six
+  slots. TEN-02 registers the order; the slots are filled by TEN-02 (tenant context), IAM-01a
+  (session), TEN-01 (verification hold), IAM-02a (two-factor gate), IAM-05b (CSRF) and IAM-05
+  (capability). None of them reads the body. A provider webhook is not one of them: it is verified on the raw bytes in
+  `preValidation` (finding M2, unchanged). **One transaction per use case, none per request**
+  (ADR 0005 K6): `tenant-context` only resolves the tenant ID; the session hook runs one short
+  `withTenant` to load the principal; the use case opens its own.
+- **E4. Held sessions: two marks, both default deny.**
+  1. **Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
+     marked `allowed_while_unverified`; every unmarked one answers 403
+     `email_verification_required` to a held session (ADR 0005 K11 and K12). Marked:
+     `getSession`, `signOut` and the resend operation of E5.
+  2. **Two-factor enrolment (IAM-02a).** A session operation may be marked
+     `allowed_without_two_factor`; every unmarked one answers 403
+     `two_factor_enrolment_required` (a problem type IAM-02a adds) when the signed-in person is
+     staff and has no confirmed second factor (`SessionUser.two_factor_enabled` is false).
+     **The gate acts on the person's role, not on the operation's audience:** staff means
+     `"user".role` is not `end_user`, so a staff person is gated on an operation of any
+     audience, and a customer is never gated. Marked, exactly five: `getSession`, `signOut`,
+     `resendVerificationEmail`, `startTwoFactorEnrolment`, `confirmTwoFactor`. A new operation
+     is gated unless marked; a spec-lint rule keeps the mark to those five, so a sixth is a
+     change to this ADR. No flag, header or setting turns the gate off. The gate reads the
+     principal the session hook loaded and opens no transaction.
+  3. **Both holds apply wherever a principal is loaded, not only on session operations**
+     (corrected 13 Dec 2026, security review of PR #258, finding 1). A person is *held* when
+     `isHeldForVerification` is true (ADR 0005 K11) and *gated* when they are staff and
+     `two_factor_enabled` is false (item 2). Three surfaces load a principal. Each uses those
+     two rules and keeps no copy of its own:
+
+     | Surface | What a held or gated person gets |
+     | --- | --- |
+     | A `session` operation | 403 (items 1 and 2), unless the operation carries the mark |
+     | A public operation with `session: 'optional'` (section 5: help centre reads, search, feedback, web form suggestions) | **Counts as no session.** On such an operation the verification-hold hook and the two-factor-gate hook clear the principal instead of answering 403. The handler sees no user; the answer is the one a request with no cookie gets, headers included; the CSRF hook, which runs after both (E3), judges the request as signed out, as it does an expired cookie (D11). Never a 401 and never a 403 |
+     | The `/staff` socket | Refused `unauthorized` at the handshake and disconnected at re-validation (ADR 0009 section 3 step 4 and section 7) |
+
+     The two marks exist only on session operations; neither opens the other two surfaces. A
+     fourth surface that loads a principal is a change to this ADR.
+- **E5. New operations wait for their PRD section 15 row** (Mohsin's step 2 PRD pull request,
+  decision D2); each is then added by the story that serves it. Twelve are new:
+  `POST /auth/verify_email`, `POST /auth/verify_email/resend`, `POST /auth/sign_in/recovery_code`,
+  `POST /users/me/two_factor`, `POST /users/me/two_factor/confirm`,
+  `POST /users/me/recovery_codes`, `POST /users/{id}/two_factor/reset` (D10, 13 Dec 2026: the
+  admin's password travels in the body, and a body on DELETE can be dropped on the way; it was
+  listed as `DELETE /users/{id}/two_factor`), `POST /invitations`,
+  `GET /invitations`, `DELETE /invitations/{id}`, `POST /invitations/inspect`,
+  `DELETE /users/{id}/sessions`. Three are public and join the named public list, each with a
+  protection named there: verify email, recovery-code sign-in, inspect invitation.
+- **E6. No `auth.*` event is a webhook event.** `WEBHOOK_EXCLUDED_EVENT_TYPES` holds every type
+  that starts with `auth.`, and the spec lint fails one that is missing (ADR 0006 J1 and J2).
+- **E7. A request body naming another workspace's ID is a 400** (D2, 11 Dec 2026): `tenant_id`
+  is an unknown key like any other (section 2). No special check is added. PRD TEN-02 still
+  says 422 on `main` until the step 2 PRD pull request merges; TEN-02 is not Ready before that.
+
+**Forecast.** Prevents the three failures above. Cost of changing later: E1 and E2 are cheap;
+E3 is expensive after the first ten routes, because every handler and test then assumes the
+order. Cost now: none in money or operations; a check that needs the body must live in the use
+case. The two marks of E4 are cheap to change (one flag on an operation and one lint list) and
+fail closed: an operation nobody marked is refused, not exposed. G4: nothing here blocks the move.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| B's cookie on A's host: 401, byte-identical to no cookie; a database read as the API role with tenant A set finds none of B's sessions | IAM-01a | the status or the body differs |
+| B's session on B's host with A's record ID: 404, byte-identical to an unknown ID; A's rows are unchanged; A's own request succeeds | TEN-02 (the generated leak test, ADR 0002), IAM-05, and the enabler story of ADR 0014 section 17 for conversation operations | the status or the body differs, or A's row changes |
+| An agent's malformed body to an admin operation is 403, not 400 | IAM-05 | the answer is 400 |
+| A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
+| A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
+| A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
+| On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
+| `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
+| A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
+
+**Questions Mohsin checks at G0 (added, answered 11 Dec 2026).** Sending another workspace's
+ID in a request is refused as a malformed request (400), not with its own message (422):
+**decided, D2.** A signed-in person at one workspace who presents their cookie at another is
+simply signed out there (401): **accepted with the plan.**
 
 ## Context
 
@@ -241,7 +393,8 @@ Every error is `application/problem+json`:
   chat in its path, and a JWT for another chat is a 404.
 - **A public operation never reads the session cookie**, unless it says `session: 'optional'`
   (help centre reads, search, feedback, web form suggestions). Then a valid session widens what
-  is returned; an expired or unknown cookie counts as no session, never a 401; and on an unsafe
+  is returned (**amended, ARCH-06 E4.3:** unless the person is held for email verification or
+  gated for two-factor; that session counts as no session); an expired or unknown cookie counts as no session, never a 401; and on an unsafe
   method a session cookie needs the CSRF header like anywhere else. The document writes this as
   `security: [{}, { session: [] }]`.
 - An operation needs a session unless its `access` says otherwise **and** it is on the named
@@ -250,7 +403,7 @@ Every error is `application/problem+json`:
   the operations: making something public takes two edits in two files, and the second is under
   security review. Each entry names its protection: `rate_limit`, `rate_limit_and_spam_check`,
   `invite_token`, `visitor_token`, `widget_key_and_rate_limit`, `provider_signature` or
-  `returns_no_data`. The list has 26 entries.
+  `returns_no_data`. The list has 26 entries (**amended, ARCH-06 E5:** three more join with their stories; the list file is the count). **Amended, ARCH-06:** an entry may also carry `allowed_before_activation`; an entry without it is refused for a workspace whose owner has not verified (ADR 0005 K12, "Nothing public before activation").
 - The spec lint fails any operation that can be called without a session and is not on the list
   (an operation needs a session only when every alternative in its `security` asks for one), and
   any entry with no known protection. The generator fails a list entry with no operation.
@@ -258,6 +411,8 @@ Every error is `application/problem+json`:
   It also tests `x-audience`: every `staff` operation answers 403 to an end user's session.
 
 ### 6. Better Auth routes (ADR 0005)
+
+> **Superseded in part by ARCH-06 (see the second amendment at the top of this file):** the sentence "`apps/api/src/auth/` implements each handler by calling Better Auth's server API (`auth.api.*`) inside the tenant transaction" is replaced by E1: route, handler, use case, port. The rest of this section stands.
 
 Sign-in, the TOTP step, signup, password reset, invitation acceptance, workspace creation,
 "who am I" and sign-out are ordinary contract operations in `src/schemas/auth.schema.ts`, marked
@@ -362,7 +517,7 @@ reassigns a ticket raises `ticket.updated`, `ticket.status_changed`, `ticket.sol
 | `kb.article_published` | a revision was published | `article_id`, `revision_id` | yes |
 | `webhook.disabled` | 50 deliveries in a row failed (INT-01b) | `webhook_id`, `reason`, `failure_count` | yes |
 
-- **Webhooks receive every event except `chat.message_created`** (too chatty; a V1 option).
+- **Webhooks receive every event except `chat.message_created`** (too chatty; a V1 option; **amended, ARCH-06 E6:** and except every `auth.*` type).
   `WebhookEventType` is that list: `webhook.events` and the `/webhooks` request schemas must use
   it, so subscribing to `chat.message_created` is a 400. The delivery job also skips it.
 - **Envelope.** A delivery is a JSON POST of `{ id, type, created_at, tenant_id, data }`: `id` is
@@ -718,7 +873,8 @@ without `session: 'optional'` ignores a session cookie, and that no operation ac
 credential; AI-02b tests the event order of the draft stream; CHT-01 tests the bootstrap checks;
 the outbox helper story tests that `enqueueOutboxEvent` and `appendTicketEvent` refuse a payload
 that fails its schema; the first IAM story with `recordAuditEvent` tests that it keeps only the
-listed keys and throws on an unlisted action (ADR 0007).
+listed keys and throws on an unlisted action (ADR 0007). **Amended by ARCH-06:** the outbox
+helper story is INFRA-09; the `recordAuditEvent` story is INFRA-12.
 
 ### Follow-ups from the security review of PR #166
 
@@ -735,7 +891,7 @@ to that story's acceptance criteria.
 | S2 | CHT-02 (#54) | option B wording in the PRD (a PRD PR); a test that a typed email of an existing customer creates a new, unverified requester and links nothing, and that status and body are identical to the answer for an unknown email |
 | M2 | EML-01 | the architect adds a raw-body flag to the adapter before the inbound route is registered: verify in `preValidation`, a route body limit, no replay of a provider message ID |
 | L1 | CHT-03 | a visitor token used again after it was replaced ends the chat's credentials |
-| L2, L3 | IAM-05 | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
+| L2, L3 | IAM-05 (**superseded, ARCH-06:** IAM-05b, split from IAM-05 on 11 Dec 2026, D5) | tie each public entry's protection to the operation's security requirement; a capability allowlist for `visitor_token` operations; the CSRF rule for unsafe optional-session operations |
 | L4 | TKT-04 (ADR 0004) | the presigned upload signs `Content-Length` and `Content-Type`; the scan job drops a size mismatch |
 | L5 | CHT-02 | a per-workspace cap on chat starts and an optional bot check |
 | L6 | RPT-02, PRV-01, PRV-04 | re-check the capability each export kind needs at read and download time (404); 5-minute links; `Cache-Control: no-store` |
@@ -747,7 +903,7 @@ to that story's acceptance criteria.
 | N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
 | N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
 | N5 | test-engineer, this PR or ARCH-02b | Proved at the function level by `src/generate/loose-problem-schema.test.ts`: a loose object on either side of an intersection, in a field inside one, in an array and in a union, `.passthrough()` and `.catchall()` are found; `Problem` and `StaleTicketProblem` are clean. Still to add: one case in `src/generate/problem-schema-refusal.test.ts` that the generator itself throws for a loose object inside an intersection (today it proves the loose root only) |
-| no-store | IAM-05 | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
+| no-store | IAM-05 (**superseded, ARCH-06:** IAM-05b, here and in "Until IAM-05 merges") | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
 
 ## Revisit when
 
@@ -763,6 +919,8 @@ to that story's acceptance criteria.
    generator, over an OpenAPI library? The maintained client generators cannot run on TypeScript 7.
 2. Do you accept that Better Auth's own HTTP handler is never mounted, and every auth route is a
    contract operation that calls Better Auth's server API? The spike did not prove this.
+   **Amended by ARCH-06 (E1):** the operation reaches Better Auth through its use case and the
+   port of ADR 0005 K6; the handler is still never mounted.
 3. The public list names "sign-in, signup and password reset". I read that as also covering the
    TOTP step of sign-in (`POST /auth/sign_in/two_factor`) and workspace creation
    (`POST /workspaces`, on the apex domain). Both are on the list. Confirm or remove.

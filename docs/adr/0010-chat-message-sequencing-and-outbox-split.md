@@ -14,6 +14,9 @@
   `reason`. Sections 7 and 10 and the follow-ups mark each place.
   **ADR 0012 is itself superseded by ADR 0015 (ARCH-05):** read ADR 0015 section 12 for these
   events. Queue counts no longer exist (ADR 0011 D4).
+- **Amended by ARCH-06 (13 Dec 2026):** two cells of the kick table in section 8 ("Who
+  enqueues") are marked where they stand: sign-out and `revokeSessions` are use cases in
+  `packages/services` (ADR 0005 K8), not code in `apps/api/src/auth/`. Nothing else changes.
 - Longer than one page on purpose: it is realtime-dev's brief for CHT-05a and CHT-10.
 - Changed in fix round 1 (10 Dec 2026) after the reviews of PR #186: question 7 carries the
   conditions for keeping recovery on, and nothing that is not public goes to the `/staff` chat
@@ -352,8 +355,8 @@ outbox. The re-queue event this section left open is `chat.requeued`.
 
   | What ended | Who enqueues | `kind`, then the room |
   | --- | --- | --- |
-  | One session: sign-out, a revoked session (IAM-04) | the code in `apps/api/src/auth/` that deletes the `auth_session` row, inside the request's tenant transaction (ADR 0005 item 4) | `session`: `/staff`, `t:<tenant>:session:<auth_session_id>` |
-  | Every session of a user: a deactivated agent (IAM-07), a reset second factor (IAM-02), a role change that ends sessions | that use case | `user`: `/staff`, `t:<tenant>:agent:<user_id>` |
+  | One session: sign-out, a revoked session (IAM-04) | the code in `apps/api/src/auth/` that deletes the `auth_session` row, inside the request's tenant transaction (ADR 0005 item 4) (**superseded, ARCH-06:** the `signOut` use case in `packages/services/src/identity/`, which deletes the row in its own tenant transaction; there is no transaction per request, ADR 0005 K6 and K8) | `session`: `/staff`, `t:<tenant>:session:<auth_session_id>` |
+  | Every session of a user: a deactivated agent (IAM-07), a reset second factor (IAM-02), a role change that ends sessions | that use case (**superseded, ARCH-06:** `revokeSessions`, which every such use case calls, so no caller can leave the kick out; ADR 0005 K8) | `user`: `/staff`, `t:<tenant>:agent:<user_id>` |
   | A chat's visitor credentials (ADR 0009 section 9) | the "end credentials" use case | `visitor_chat`: `/visitor`, `t:<tenant>:chat:<chat_session_id>` |
 
 - `access.revoked` is internal: it is added to `WEBHOOK_EXCLUDED_EVENT_TYPES` and is never

@@ -219,7 +219,7 @@ Scenario: Signup works with a keyboard and a screen reader
 
 **As** Priya, **I want** my customers' data to be impossible for any other company on the platform to see, **so that** I can trust the product with personal data and meet my GDPR duties.
 
-Phase P0 · Size M · Depends on: none · NFR: SEC-01, PRIV-01
+Phase P0 · Size M (split TEN-02, the scenarios tagged @TEN-02; TEN-02b, migration safety, 5 scenarios tagged @TEN-02b; TEN-02c, migration lint fixes, 4 scenarios tagged @TEN-02c; Mohsin, 11 and 13 Dec 2026) · Depends on: none · NFR: SEC-01, PRIV-01
 
 ```gherkin
 @TEN-02 @api @security
@@ -256,7 +256,7 @@ Scenario Outline: A request cannot write into another tenant
   And no record in tenant A changes
   Examples:
     | target                     | status |
-    | tenant A's ID              | 422    |
+    | tenant A's ID              | 400    |
     | one of tenant A's records  | 404    |
 
 @TEN-02 @worker @security
@@ -271,6 +271,85 @@ Scenario: The application cannot bypass row-level security
   Given the database roles used by the API and the workers
   When CI checks their attributes
   Then neither is a superuser, a table owner or a role with BYPASSRLS
+
+@TEN-02b @unit @security
+Scenario: The code's picture of the database matches the database
+  Given every migration is applied
+  When the Drizzle mirror is compared with the catalog
+  Then every table in TENANT_TABLES and GLOBAL_TABLES has the same columns, types and not-null flags in both
+
+@TEN-02b @api @security
+Scenario: Every migration can be rolled back and applied again
+  Given every migration is applied
+  When the migrations are rolled back and applied again
+  Then the second run succeeds and the RLS lint reports no table
+
+@TEN-02b @api @security
+Scenario: A rollback never leaves a table unforced
+  Given a down file that fails after turning FORCE off
+  When the down runner runs it
+  Then the whole file is rolled back, the runner stops, and the table is still forced
+
+@TEN-02b @api @security
+Scenario: An out-of-order migration is refused
+  Given the highest applied migration is N
+  When a pending migration numbered N or lower is found
+  Then migrate() stops and applies nothing
+
+@TEN-02b @api @security
+Scenario Outline: The RLS lint refuses what could bypass a policy
+  Given a database with <object>
+  When the RLS lint runs
+  Then it fails naming the object
+  Examples:
+    | object                                                           |
+    | a view over a tenant table                                       |
+    | a materialized view over a tenant table                          |
+    | a SECURITY DEFINER function that reads a tenant table            |
+    | a SECURITY DEFINER function without a fixed search_path          |
+    | EXECUTE on a SECURITY DEFINER function granted to PUBLIC         |
+    | TRUNCATE, REFERENCES or TRIGGER granted on a tenant table        |
+    | any privilege on a tenant table granted to PUBLIC                |
+    | a composite foreign key whose tenant_id is at a different position |
+
+@TEN-02c @unit @security
+Scenario Outline: The migration lint refuses a copy of tenant rows it used to miss
+  Given a migration with <statement> inside a forced-RLS block
+  When the migration lint runs
+  Then it reports the file and the tenant table
+  Examples:
+    | statement                                                                  |
+    | WITH ... SELECT ... INTO                                                   |
+    | EXPLAIN ANALYZE CREATE TABLE ... AS                                        |
+    | CREATE TABLE ... AS into a schema other than public                        |
+    | UPDATE into a schema other than public                                     |
+    | MERGE into a schema other than public                                      |
+    | WITH ... INSERT into a schema other than public                            |
+    | INSERT ... TABLE into a schema other than public                           |
+    | a bracketed (SELECT ... INTO ...)                                          |
+    | CREATE TABLE ... AS EXECUTE                                                |
+
+@TEN-02c @unit @security
+Scenario: Schema-qualified group and user are still tables
+  Given a statement that reads public.group or public.user after a comma in FROM
+  When the migration lint runs
+  Then it reports the table
+
+@TEN-02c @unit
+Scenario: A materialized view is not reported as the table view
+  Given a migration that creates a materialized view over a table that is not a tenant table
+  When the migration lint runs
+  Then nothing is reported
+
+@TEN-02c @unit @security
+Scenario Outline: A statement that mixes tenant tables without tenant_id is flagged
+  Given a statement inside a block that names <tables> with no tenant_id in it
+  When the migration lint runs
+  Then it reports the statement for review
+  Examples:
+    | tables                 |
+    | two tenant tables      |
+    | one tenant table twice |
 ```
 
 **Rules:**
@@ -496,7 +575,7 @@ Scenario: Checklist reflects only my workspace
 
 **As** any user, **I want** to sign in with my email and password and reset it if I forget, **so that** I can reach my tickets safely.
 
-Phase P0 · Size M · Depends on: TEN-01 · NFR: SEC-03, SEC-08
+Phase P0 · Size M (split IAM-01a, sign-in, scenarios 1, 2, 5, 7 and 8; IAM-01b, password reset, scenarios 3, 4 and 6; the scenarios keep the @IAM-01 tag and tests are tagged per split; Mohsin, 11 Dec 2026) · Depends on: TEN-01 · NFR: SEC-03, SEC-08
 
 ```gherkin
 @IAM-01 @api
@@ -575,7 +654,7 @@ Scenario: Sign-in works with a keyboard and a screen reader
 
 **As** Priya, **I want** every agent to use a second factor, **so that** a stolen password cannot expose all our customers' data.
 
-Phase P0 · Size M · Depends on: IAM-01 · NFR: SEC-03
+Phase P0 · Size M (split IAM-02a, enrol and sign in, scenarios 1, 2, 3 and 7; IAM-02b, recover and reset, scenarios 4, 5, 6 and 8; the scenarios keep the @IAM-02 tag and tests are tagged per split; IAM-02c, the screens, 3 scenarios tagged @IAM-02c; Mohsin, 11 Dec 2026) · Depends on: IAM-01 · NFR: SEC-03
 
 ```gherkin
 @IAM-02 @api @security
@@ -627,6 +706,29 @@ Scenario: An admin cannot reset a second factor in another workspace
   Given Marco is an admin of workspace A
   When he asks to reset the two-factor authentication of an agent in workspace B
   Then he receives 404 and nothing changes
+
+@IAM-02c @ui @a11y
+Scenario: Enrolment works with a keyboard and a screen reader
+  Given I am an agent signed in without two-factor authentication
+  When I complete enrolment using only a keyboard and a screen reader
+  Then the setup key is available as text as well as a QR code
+  And my 10 recovery codes are shown once, with a way to copy them
+  And axe reports no serious or critical violations on each enrolment screen
+
+@IAM-02c @ui
+Scenario: The second step comes before any agent screen
+  Given two-factor authentication is on for my account
+  When I sign in with my password
+  Then I am asked for an authenticator code before I reach any screen of the agent app
+  And I can choose to use a recovery code instead
+
+@IAM-02c @ui @a11y
+Scenario: A wrong code is announced and focus stays on the code field
+  Given I am on the second sign-in step
+  When I enter a wrong code
+  Then the error "That code didn't work. Try again." is announced
+  And focus stays on the code field
+  And axe reports no serious or critical violations on the page
 ```
 
 **Definitions and values:**
@@ -761,7 +863,7 @@ Scenario: Session list is usable with a screen reader
 
 **As** Priya, **I want** agents, admins and customers to only be able to do what their role allows, **so that** nobody can change settings or see data they should not.
 
-Phase P0 · Size M · Depends on: TEN-02 · Reference: section 17 matrix
+Phase P0 · Size M (split IAM-05, these scenarios; IAM-05b, CSRF, no-store and contract hardening from the G0 review follow-ups; tests are tagged per split; Mohsin, 11 Dec 2026) · Depends on: TEN-02 · Reference: section 17 matrix
 
 ```gherkin
 @IAM-05 @api @security
@@ -799,6 +901,41 @@ Scenario: Deactivated users have no capabilities
   Given my account was deactivated after I signed in
   When I make any request with my old session
   Then I receive 401
+
+@IAM-05b @api @security
+Scenario Outline: A signed-in change needs the CSRF token of its own session
+  Given I am signed in as an admin
+  When I send a change with <token>
+  Then I receive 403 and nothing changes
+  Examples:
+    | token                             |
+    | no CSRF token                     |
+    | a wrong CSRF token                |
+    | the CSRF token of another session |
+
+@IAM-05b @api @security
+Scenario: A signed-in change with the CSRF token of my session is accepted
+  Given I am signed in as an admin
+  When I send a change with the CSRF token of my session
+  Then it is accepted
+
+@IAM-05b @api @security
+Scenario: Signed-in answers are never kept by a shared cache
+  Given I am signed in as an agent
+  When I call any operation that needs a session
+  Then the answer carries "Cache-Control: no-store"
+
+@IAM-05b @api @security
+Scenario: A change with an expired cookie is judged as signed out
+  Given my session cookie has expired
+  When I send a change to an optional-session operation without a CSRF token
+  Then I am treated as signed out and the change is judged as a signed-out request
+
+@IAM-05b @unit @security
+Scenario: A visitor operation can only name a visitor capability
+  Given an operation protected by a visitor token
+  When the contract is generated
+  Then generation fails unless its capability is on the visitor allowlist
 ```
 
 **Rules:**
@@ -6371,10 +6508,16 @@ Rules read and change tickets; every change is a `ticket_event`; events go to th
 
 | Table | Key columns | Relationships and rules |
 | --- | --- | --- |
-| tenant | id, subdomain, name, timezone, default\_locale, locales\[\], access\_mode, region, ai\_enabled, ai\_token\_budget, retention\_months, widget\_secret\_hash, chat\_prechat\_enabled, chat\_prechat\_name, chat\_prechat\_email, chat\_silence\_limit\_minutes (1 to 60, default 5), chat\_rating\_enabled, chat\_transcript\_email\_enabled, conversation\_retention\_months (1 to 120, default 12), chat\_default\_group\_id | Root of everything. `region` fixed to `eu` in MVP. |
-| user | id, tenant\_id, role (end\_user, agent, admin, owner), email (citext), name, locale, timezone, password\_hash (argon2id), totp\_secret\_enc, ticket\_scope, chat\_capacity, presence, organization\_id, tags\[\], is\_verified, erased\_at | Unique (tenant\_id, email). Agent fields null for end users. |
+| tenant | id, subdomain, activated\_at, name, timezone, default\_locale, locales\[\], access\_mode, region, ai\_enabled, ai\_token\_budget, retention\_months, widget\_secret\_hash, chat\_prechat\_enabled, chat\_prechat\_name, chat\_prechat\_email, chat\_silence\_limit\_minutes (1 to 60, default 5), chat\_rating\_enabled, chat\_transcript\_email\_enabled, conversation\_retention\_months (1 to 120, default 12), chat\_default\_group\_id | Root of everything. `region` fixed to `eu` in MVP. |
+| user | id, tenant\_id, role (end\_user, agent, admin, owner), email (citext), name, locale, timezone, ticket\_scope, chat\_capacity, presence, organization\_id, tags\[\], is\_verified, deactivated\_at, erased\_at | Unique (tenant\_id, email). Agent fields null for end users. The password and the second factor live in the auth tables below (ADR 0005). A deactivated person keeps the row and has no session. |
 | identity\_link | id, tenant\_id, user\_id, provider (google, apple), provider\_subject, provider\_email, linked\_at | Unique (tenant\_id, provider, provider\_subject). |
-| session | id, user\_id, created\_at, last\_seen\_at, ip\_hash, user\_agent, revoked\_at | Session token stored hashed. |
+| session | id, tenant\_id, user\_id, created\_at, last\_seen\_at, user\_agent | Session token stored hashed (table `auth_session`). A session is deleted when it ends; sign-ins and revocations are kept in the audit log (`session.created`, `session.failed`, `session.revoked`). |
+| auth\_account | id, tenant\_id, user\_id, provider, password\_hash (argon2id) | The password credential; provider links in V1 (IAM-03). |
+| auth\_verification | id, tenant\_id, identifier, value, expires\_at | The sign-in library's own working table; no MVP flow writes it. |
+| auth\_token | id, tenant\_id, user\_id, purpose (email\_verification, password\_reset, two\_factor\_pending), token\_hash, expires\_at, used\_at, created\_at | Single use; only a hash is stored; a new token of the same purpose ends the older one. |
+| auth\_two\_factor | id, tenant\_id, user\_id, secret\_enc, key\_version, verified, last\_used\_step, failed\_count, locked\_until | One per person. The secret is encrypted (SEC-03). |
+| auth\_recovery\_code | id, tenant\_id, user\_id, code\_hash, key\_version, used\_at | Ten per person, single use, stored as a keyed hash. |
+| invitation | id, tenant\_id, email, role (agent, admin), group\_id, invited\_by, token\_hash, sent\_at, expires\_at, accepted\_at, revoked\_at | One open invitation per address. No person exists until it is accepted (IAM-07). |
 | group / group\_membership | id, tenant\_id, name / group\_id, user\_id | Agent in at least one group. |
 | organization / organization\_domain | id, tenant\_id, name, tier, tags\[\], notes / organization\_id, domain | Domain unique per tenant. |
 | ticket | id, tenant\_id, number, subject, status, status\_category, priority, type, due\_at, requester\_id, submitter\_id, assignee\_id, group\_id, organization\_id, channel, via, tags\[\], locale, created\_at, updated\_at, solved\_at, closed\_at, follow\_up\_of\_id, is\_demo | Indexes on (tenant\_id, status, group\_id), (tenant\_id, assignee\_id, status), GIN on tags. |
@@ -6436,9 +6579,12 @@ One REST API serves the agent app, portal, widget and (from V1) public API keys.
 | Requests (customers) | `GET /requests`, `GET /requests/{id}`, `GET/POST /requests/{id}/comments` | The customer-safe view of the caller's own tickets (WEB-03): subject, customer-facing status, public comments, attachments and dates only; never internal notes, assignee, group, priority, tags, SLA timers or internal fields. Replies are always public; a reply to a closed request creates a follow-up. Another customer's request is 404. `/tickets` stays staff-only (G0, Mohsin, 10 Dec 2026). |
 | Attachments | `POST /uploads` (returns token), `GET /attachments/{id}/download` | Upload then reference token in comment. |
 | Search | `GET /search?query=` | Mixed results with `result_type`. |
+| Workspaces and sign-in | `POST /workspaces`, `POST /auth/sign_in`, `POST /auth/sign_in/two_factor`, `POST /auth/sign_in/recovery_code`, `GET /auth/session`, `POST /auth/sign_out`, `POST /auth/verify_email`, `POST /auth/verify_email/resend`, `POST /auth/password_reset`, `POST /auth/password_reset/confirm` | Public, on the named public list: `POST /workspaces` (apex host, rate limit and bot check), sign-in, both second-step operations, verify email and both password reset operations. `GET /auth/session`, sign-out and resend need a session and stay open to an owner who has not verified (TEN-01). The sign-in library's own routes are never mounted. |
 | Users | `GET/POST /users`, `GET/PATCH/DELETE /users/{id}`, `GET/PATCH /users/me`, `PATCH /users/{id}/agent_settings`, `POST /users/{id}/export`, `POST /users/{id}/erase` | DELETE deactivates; erase is PRV-02. `PATCH /users/me`: everyone's own name, language and time zone. `PATCH /users/{id}`: staff only, a customer's profile. `PATCH /users/{id}/agent_settings`: role (agent or admin only), ticket scope and chat capacity (`user.manage_agents`); the owner role is never set here (G0, security H1 and S1 on ARCH-02a). |
+| Two-factor | `POST /users/me/two_factor`, `POST /users/me/two_factor/confirm`, `POST /users/me/recovery_codes`, `POST /users/{id}/two_factor/reset` | Staff only. Enrolment shows the secret and the recovery codes once; regenerating asks for the password; a reset asks for the admin's password and needs `user.reset_2fa` (IAM-02). |
+| Invitations | `GET/POST /invitations`, `DELETE /invitations/{id}`, `POST /invitations/inspect`, `POST /invitations/accept` | Create, list and revoke need `user.manage_agents`. Inspect and accept are public, protected by the one-time invitation token sent in the body (IAM-07). |
 | Identities | `GET /users/me/identities`, `POST /users/me/identities/{provider}/link`, `DELETE /users/me/identities/{id}` | IAM-03 (V1). |
-| Sessions | `GET /users/me/sessions`, `DELETE /users/me/sessions/{id}` |  |
+| Sessions | `GET /users/me/sessions`, `DELETE /users/me/sessions/{id}`, `DELETE /users/{id}/sessions` | An admin ends an agent's sessions (`session.revoke`, IAM-07). |
 | Organisations | `GET/POST /organizations`, `GET/PATCH/DELETE /organizations/{id}` |  |
 | Groups | `GET/POST /groups`, `GET/PATCH/DELETE /groups/{id}`, `/group_memberships` |  |
 | Ticket fields | `GET/POST /ticket_fields`, `PATCH/DELETE /ticket_fields/{id}`, `POST /ticket_fields/{id}/restore` | DELETE archives. |
