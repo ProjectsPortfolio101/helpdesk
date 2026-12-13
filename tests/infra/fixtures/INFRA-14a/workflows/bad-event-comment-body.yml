@@ -1,0 +1,10 @@
+# Fixture: an issue_comment workflow that interpolates the comment text into a shell command.
+name: comment-injection
+on: issue_comment
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.comment.body }}"

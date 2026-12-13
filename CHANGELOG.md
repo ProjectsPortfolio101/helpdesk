@@ -18,6 +18,11 @@ All notable changes to this project are recorded here. The format follows
 - INFRA-05 See the build's spend in depth. Mohsin can open the "Build spend" dashboard in Grafana to see
   spend by phase, agent, model and effort, their combinations, a forecast and the Fable cap, and it
   updates itself when the budget or phase files change. (Issue #190, PR #194)
+- INFRA-07 Warn Mohsin before the build budget runs out. Grafana shows a warning at 80% and a stop at 100% of the phase budget and of the spend cap on the Fable model, and it opens on the "Build spend" dashboard, which shows each status; alerts appear in Grafana only, with no email or chat message yet. (Issue #217, PR #223)
+- INFRA-03 Developers have the agreed repo layout. The e2e and evals workspaces, shared test helpers,
+  and checks that refuse forbidden imports and drifted design tokens now run in `pnpm verify`. (Issue
+  #260, PR #261)
+- INFRA-14a GitHub now checks every pull request when it opens or is edited. The `pr-policy` check names the rule a PR breaks: a missing `Closes #` line, a missing scenario table, a TODO marker, or a wrong title or branch. A second job adds the `security` label by itself when a PR touches a security-sensitive path. It uses `main`'s copy of the rules, so a PR cannot weaken its own label, and it never removes the label. (Issue #262, PR #265)
 
 ### Changed
 
@@ -29,6 +34,7 @@ All notable changes to this project are recorded here. The format follows
   Some rare SQL forms are still checked by review only; TEN-02 (#14) must close these before gate G4.
   Note: #164 was merged by hand, reverted in #170 to pass the merge gate, and re-applied in #171.
   (Issue #162, PR #171)
+- INFRA-05b Tidy up after the spend dashboard. The "Build spend" dashboard file is now written in one step, so it never shows a half-written file, and the build's board script points at the "Helpdesk build" board. (Issue #218, PR #220)
 
 ### Decided
 
@@ -43,6 +49,16 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-02b Chat design is settled before any chat code is written. Nothing changes for users yet: the
   team has agreed how chat rooms, message order, presence, routing and unverified chat requesters
   work (ADRs 0009 to 0013). (Issue #114, PR #186)
+- ARCH-05 Redesign the chat around conversations. Nothing changes for users yet: a chat is now a conversation that creates no ticket until someone turns it into one, as set out in ADRs 0014 to 0016. (Issue #212, PR #219)
+- ARCH-04a Choose the visual direction with four mood boards. Nothing changes for users yet: Mohsin chose direction A, calm and refined, with the Inter font; the boards are in `docs/design/moodboard`. (Issue #214, PR #222)
+- ARCH-06 The step 2 decisions are written into the architecture decision records. Nothing changes
+  for users yet: ADRs 0002 and 0006 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
+  the audit log and the API contract will work. (Issue #257, PR #258)
+- Mohsin's step 2 decisions on sign-in, two-factor sign-in and invitations are in the product
+  requirements document. Nothing changes for users yet, and the repo copy remains the only master.
+  (PR #256)
+- G0 is signed. Mohsin signed the architecture gate on 13 Dec 2026, so implementation may start.
+  Nothing changes for users yet. (PR #259)
 
 ### Cut
 

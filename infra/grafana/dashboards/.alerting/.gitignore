@@ -1,0 +1,4 @@
+# Generated alert rules (INFRA-07): written by scripts/spend-dashboard/generate.mjs, never committed.
+# This file keeps the folder in a fresh clone, so the compose bind mount never creates it as root.
+build-spend-alerts.json
+build-spend-alerts.json.tmp-*

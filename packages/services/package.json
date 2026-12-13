@@ -1,0 +1,29 @@
+{
+  "name": "@helpdesk/services",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run --passWithNoTests integration.test"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@helpdesk/ai": "workspace:*",
+    "@helpdesk/api-spec": "workspace:*",
+    "@helpdesk/db": "workspace:*",
+    "@helpdesk/domain": "workspace:*",
+    "@helpdesk/email": "workspace:*",
+    "@helpdesk/realtime": "workspace:*",
+    "@helpdesk/rules": "workspace:*"
+  },
+  "devDependencies": {
+    "@helpdesk/typescript-config": "workspace:*"
+  }
+}

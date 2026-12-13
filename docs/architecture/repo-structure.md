@@ -1,6 +1,8 @@
 # Repo Structure Blueprint: Helpdesk (pre-build gate)
 
 - Status: **Approved** by Mohsin on 9 December 2026 (all five decisions as recommended). Scaffolding happens in INFRA-03, not in this PR.
+- **Changed by ARCH-05 (#212, 10 December 2026), awaiting Mohsin's approval:** chat is a shared inbox of conversations and tickets, not a "chats" area. Every change is listed under "Changes since approval" at the end.
+- **Changed by ARCH-06 (11 December 2026), awaiting Mohsin's approval:** the step 2 decisions on sign-in, system emails and jobs (ADR 0005 to 0009 as amended). Every change is listed under "Changes since approval (ARCH-06)" at the end.
 - Date: 9 December 2026 · Author: architect, with every agent role
 - Living copy: [Claude Doc](https://claude.ai/artifact/UVADnrxyA3TDpFCPYtvDj4)
 
@@ -47,8 +49,8 @@ helpdesk/
 │   │       ├── server.ts                   Starts the process: listen, signals, graceful shutdown
 │   │       ├── app.ts                      buildApp(): registers plugins and routes; tests use app.inject()
 │   │       ├── config/                     env.ts (Zod-parsed env, fails fast), constants.ts
-│   │       ├── plugins/                    Fastify plugins = the article's middleware: tenant-context, db, errors (RFC 9457), rate-limit, idempotency, etag, csrf, security-headers
-│   │       ├── auth/                       Better Auth wiring, session and visitor-JWT preHandlers, requireCapability() guard (security lane, CODEOWNERS)
+│   │       ├── plugins/                    Fastify plugins = the article's middleware: tenant-context, db, errors (RFC 9457), rate-limit, origin-check, idempotency, etag, csrf, cache-control, security-headers
+│   │       ├── auth/                       Better Auth wiring, the AuthPort implementation (ADR 0005 K6), session and visitor-JWT hooks (onRequest, ADR 0008 E3), requireCapability() guard (security lane, CODEOWNERS)
 │   │       ├── routes/                     One folder per API resource from PRD section 15
 │   │       │   └── <area>/                 <area>.routes.ts, <area>.handlers.ts, <area>.integration.test.ts
 │   │       ├── realtime/                   Socket.IO attach, auth middleware, gateways/<namespace>.gateway.ts (realtime lane)
@@ -59,9 +61,11 @@ helpdesk/
 │   │       ├── main.ts                     Starts every worker, graceful shutdown
 │   │       ├── config/                     env.ts
 │   │       ├── queues/                     <queue>.queue.ts: queue name, payload schema, Valkey connection
-│   │       ├── schedulers/                 Job Scheduler registrations: sla-tick, automations, retention
+│   │       │   └── tenant-job.ts           The tenant-job wrapper: checks data.tenantId, opens withTenant, passes only tx to the handler (ADR 0006 J5; TEN-02)
+│   │       ├── commands/                   Runs started by hand, never on a schedule; each starts one job that is declared like any other (first: rotate-two-factor-key.ts, IAM-02b)
+│   │       ├── schedulers/                 Job Scheduler registrations: outbox-sweep, sla-tick, automations, retention, auth-cleanup; the system jobs are the frozen list SYSTEM_JOBS (ADR 0006 J6)
 │   │       ├── outbox/                     Relay that drains outbox_event and enqueues jobs
-│   │       ├── jobs/                       One folder per area, one file per job
+│   │       ├── jobs/                       One folder per area, one file per job; each is a tenant job or a system job (ADR 0006 J5, J6)
 │   │       │   └── <area>/                 <name>.job.ts + <name>.job.integration.test.ts
 │   │       └── observability/              logger.ts, otel.ts, sentry.ts
 │   ├── web/                                Next.js 16.5: agent app, admin, portal, help centre, web form
@@ -70,7 +74,7 @@ helpdesk/
 │   │   └── src/
 │   │       ├── app/                        Routes only (the article's pages): thin page.tsx and layout.tsx files
 │   │       │   ├── (auth)/                 sign-in, reset, 2FA
-│   │       │   ├── (agent)/agent/          Inbox, tickets/[number], chats, views (client components fed by Socket.IO)
+│   │       │   ├── (agent)/agent/          inbox (the shared inbox: chats and tickets in one list, WS-09), conversations/[id], tickets/[number], views (client components fed by Socket.IO)
 │   │       │   ├── (admin)/admin/          Settings: groups, fields, rules, SLA, KB, webhooks, privacy
 │   │       │   ├── (portal)/portal/        Customer requests, profile, security, linked accounts
 │   │       │   └── (help)/hc/[locale]/     Help centre (SSR, canonical + hreflang) and the web form
@@ -90,7 +94,7 @@ helpdesk/
 │       └── src/
 │           ├── loader/                     loader.ts: the host-page snippet that creates the iframe (no framework)
 │           ├── frame/                      main.tsx: the iframe app entry and root component
-│           ├── features/                   launcher/, prechat/, conversation/, attachments/, offline-form/
+│           ├── features/                   launcher/, prechat/ (optional form, off by default), conversation/, attachments/, rating/, transcript/, offline-form/
 │           ├── components/                 Widget-only Preact primitives (never @helpdesk/ui React components)
 │           ├── hooks/
 │           ├── api/                        fetch calls typed from @helpdesk/api-spec (types only)
@@ -115,14 +119,14 @@ helpdesk/
 │   ├── rules/                              Pure condition and action engine
 │   │   └── src/                            conditions/, actions/, placeholders/, evaluate.ts, preview.ts
 │   ├── services/                           NEW. Use cases and repositories shared by api and worker
-│   │   └── src/<aggregate>/                <verb>-<noun>.ts use cases, <aggregate>.repository.ts, tests beside
+│   │   └── src/<aggregate>/                <verb>-<noun>.ts use cases, <aggregate>.repository.ts, tests beside; identity/ also holds auth-port.ts, the port apps/api implements (ADR 0005 K6)
 │   ├── db/                                 Drizzle schema, migrations, RLS, seeds (all security-reviewed)
 │   │   ├── migrations/                     NNNN_<slug>.sql + NNNN_<slug>.down.sql, hand-written SQL incl. RLS (ADR 0002); never edited after merge; from 0015 written from templates/migration.md
 │   │   ├── seeds/
 │   │   │   ├── demo/                       Synthetic demo tenant for pnpm db:seed:demo (TEN-04)
 │   │   │   └── test/                       Test seeds (test-engineer lane)
 │   │   └── src/
-│   │       ├── schema/                     <area>.ts typed mirror of the SQL, columns only: tenancy, identity, tickets, chat, rules, sla, kb, integrations, email, privacy, audit, ai, outbox
+│   │       ├── schema/                     <area>.ts typed mirror of the SQL, columns only: tenancy, identity, auth, tickets, conversations, rules, sla, kb, integrations, email, privacy, audit, ai, outbox
 │   │       ├── client.ts                   Pool and Drizzle instance as the app role (never BYPASSRLS)
 │   │       ├── tenant.ts                   withTenant(): transaction-local app.tenant_id
 │   │       └── rls.integration.test.ts     Fitness test: every tenant table has RLS enabled, forced and a policy
@@ -130,9 +134,9 @@ helpdesk/
 │   │   └── src/
 │   │       ├── protocol/                   Browser-safe: event names, payload types (no room names: clients never build one, ADR 0009)
 │   │       ├── client/                     Browser-safe, framework-free: seq gap detection, replay, ack timeouts
-│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence (presence/: Valkey leases and the tick's decisions, ADR 0011), recovery checks. Message sequencing and chat routing are SQL in services/src/chat (ADR 0010, ADR 0012)
+│   │       └── server/                     Room names, room auth and the room publishers for the API and the worker (rooms/, auth/, ADR 0009, ADR 0010), payload validators, presence (presence/: Valkey leases and the tick's decisions, ADR 0011), recovery checks. Message sequencing and chat routing are SQL in services/src/chat (ADR 0014, ADR 0015)
 │   ├── email/                              Provider adapter: sendEmail, parseInbound, verifyWebhook
-│   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/
+│   │   └── src/                            adapter.ts, providers/postmark/, providers/smtp/ (Mailpit), threading/, templates/ (email wording lives here: email may not import i18n)
 │   ├── ai/                                 LLM gateway; the only package that imports a model SDK
 │   │   ├── prompts/                        <prompt-id>/v<N>.md, versioned, never edited after merge
 │   │   └── src/                            gateway/, providers/ (anthropic, ollama), redaction/, budget/, prompts/registry.ts, features/
@@ -143,7 +147,7 @@ helpdesk/
 │   │       ├── styles/theme.css            Copy of docs/design/theme.css; a check fails if they differ
 │   │       └── lib/cn.ts
 │   ├── i18n/                               ICU messages (English only), next-intl config, widget formatter
-│   │   ├── messages/en/                    <surface>.json: common, agent, admin, portal, help, widget, email
+│   │   ├── messages/en/                    <surface>.json: common, agent, admin, portal, help, widget, email (email.json is unused while email may not import i18n; wording is in packages/email/src/templates/)
 │   │   └── src/                            format.ts (widget), keys.ts (typed keys)
 │   ├── testing/                            NEW. Shared test helpers (test-engineer lane, devDependency only)
 │   │   └── src/                            containers/ (Postgres 18, Valkey 9), factories/, tenancy/ (two-tenant leak helper), realtime/ (socket clients), clock.ts
@@ -222,13 +226,13 @@ Each role below sets the rules for its own part of the tree. The architect revie
 - **Errors.** Use cases throw `ProblemError` with a code from `PROBLEM_TYPES`, both defined in `api-spec/src/problems` (ADR 0008). The `errors` plugin is the only place that turns them into RFC 9457 responses, and it logs unknown errors once with the request, tenant and user IDs.
 - **Logging.** Fastify's built-in pino logger with OpenTelemetry trace IDs. Redaction paths are set in `observability/logger.ts`, and message bodies, emails and tokens are never logged.
 - **Migrations** are numbered SQL files in `packages/db/migrations`, written expand-then-contract and never edited after merge. From `0015` each one is copied from `docs/architecture/templates/migration.md` (ADR 0002, "Migrations under forced RLS") and checked by `pnpm --filter @helpdesk/db lint:migrations`. **Seeds** are split into `demo/` (TEN-04) and `test/`.
-- **Jobs:** one file per job in `apps/worker/src/jobs/<area>/`. Each job parses its payload with the queue's schema, runs one use case, and is idempotent by job ID.
+- **Jobs:** one file per job in `apps/worker/src/jobs/<area>/`. Each job parses its payload with the queue's schema, runs one use case, and is idempotent by job ID. A job is a tenant job, which the wrapper refuses to run without a tenant ID, or a system job on the frozen list `SYSTEM_JOBS`, which reaches data only through `forEachTenant` (ADR 0006 J5, J6).
 
 ### Realtime-dev: chat, presence and sockets
 
-- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers and presence (ADR 0011). The per-chat sequence number is given by SQL inside the chat use case, so it lives in `packages/services/src/chat/` (ADR 0010): `server` may not import `services`. Chat routing lives there too, for the same reason: the queue and the offers are rows, and there is no Lua script (ADR 0012).
+- `packages/realtime` has three entry points. `protocol` and `client` are browser-safe and import nothing from `server`. `server` holds room auth, the room publishers and presence (ADR 0011). The two per-conversation numbers are given by SQL inside the chat use case, so they live in `packages/services/src/chat/` (ADR 0014): `server` may not import `services`. Chat routing lives there too, for the same reason: the queue and the offers are rows, and there is no Lua script (ADR 0015).
 - `apps/api/src/realtime/` only attaches Socket.IO to Fastify and wires gateways to `@helpdesk/realtime/server` and to chat use cases in `packages/services/src/chat`. It never imports `routes/`, and routes never import it. Both meet only through services and the outbox, which keeps the gateway replaceable.
-- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane. It holds the routing pass, the offer alarm and the 10-second `chat-tick` (ADR 0011, ADR 0012); the decisions themselves are use cases in `packages/services/src/chat/`.
+- The routing worker (CHT-04) lives in `apps/worker/src/jobs/chat-routing/` and moves into the realtime lane. It holds the routing pass, the offer alarm and the 10-second `chat-tick` (ADR 0011, ADR 0015); the decisions themselves are use cases in `packages/services/src/chat/`.
 - The jobs that turn outbox events into socket events, and that disconnect the sockets of a revoked session, live in `apps/worker/src/jobs/realtime/` (ADR 0010). Proposed for the realtime lane; until Mohsin adds the lane line they belong to backend-dev like the rest of `apps/worker`.
 
 ### AI-engineer: prompts, gateway and evals
@@ -258,7 +262,7 @@ Each role below sets the rules for its own part of the tree. The architect revie
 ### Security-reviewer: secrets and boundaries
 
 - **Secrets never appear** in committed files, logs, Sentry events, `NEXT_PUBLIC_*` variables, the widget bundle, prompts, eval cases, fixtures, Playwright traces or `e2e/.auth/`. They come only from `.env` and CI secrets, read once in `config/env.ts`.
-- **Auth boundary.** Only `apps/api/src/auth/` talks to Better Auth. Routes get the session and capabilities from a `preHandler`. Capability checks call `domain/permissions` (pure), and RLS in `packages/db` is the backstop.
+- **Auth boundary.** Only `apps/api/src/auth/` talks to Better Auth; `packages/services` reaches it through `AuthPort` (ADR 0005 K6). Routes get the session and capabilities from `onRequest` hooks, before the body is parsed (ADR 0008 E3). Capability checks call `domain/permissions` (pure), and RLS in `packages/db` is the backstop.
 - **CODEOWNERS** must cover everything rule 5 names. The current file misses `apps/api/src/routes/inbound/` (provider webhooks), `apps/api/src/plugins/` (tenant context, CSRF, rate limits), `apps/api/src/routes/ai/`, `apps/worker/src/jobs/ai/`, `apps/worker/src/jobs/email/`, `packages/services/src/privacy/`, `infra/tunnel/` and `.env.example`. The proposed list is in section 8.
 
 ### Docs-writer: docs and READMEs
@@ -336,21 +340,21 @@ Every epic has a home in each layer it touches and a Playwright folder. Vitest t
 | Epic | API and worker | Packages | Web and widget | e2e specs | Owners (first is the usual story owner) |
 | --- | --- | --- | --- | --- | --- |
 | TEN Tenancy | `routes/tenant`, `plugins/tenant-context` | `svc/tenancy`, `db` (schema tenancy, RLS), `db/seeds/demo` | web: `onboarding`, `admin-settings` | `specs/ten` | backend-dev, frontend-dev |
-| IAM Identity and access | `auth/`, `routes/users`, `routes/identities`, `routes/sessions` | `domain/permissions`, `svc/identity`, `db` (identity) | web: `auth`, `account-security`, `admin-agents`; widget: signed-in shopper (IAM-08) | `specs/iam` | backend-dev, frontend-dev, realtime-dev (IAM-08) |
+| IAM Identity and access | `auth/`, `routes/auth`, `routes/users`, `routes/identities`, `routes/sessions`, `jobs/email` (system emails) | `domain/permissions`, `domain/auth` (the verification hold), `svc/identity`, `svc/outbox`, `db` (identity, auth) | web: `auth`, `account-security`, `admin-agents`; widget: signed-in shopper (IAM-08) | `specs/iam` | backend-dev, frontend-dev, realtime-dev (IAM-08) |
 | TKT Tickets and event log | `routes/tickets`, `routes/comments`, `routes/uploads`, `routes/search` | `domain/ticket`, `svc/tickets`, `svc/events`, `svc/outbox`, `db` (tickets) | web: `tickets`, `search`, `attachments` | `specs/tkt` | backend-dev, frontend-dev |
-| WS Agent workspace | `routes/views`, `realtime/` (collision, presence) | `realtime/server` (presence), `svc/tickets` | web: `inbox`, `ticket-detail`, `composer`, `notifications`, `presence` | `specs/ws` | frontend-dev, realtime-dev (WS-04 to WS-06) |
+| WS Agent workspace | `routes/views`, `routes/inbox` (open chats in scope, WS-09), `realtime/` (collision, presence, inbox rooms) | `realtime/server` (presence, inbox rooms), `svc/tickets`, `svc/chat` (the inbox read), `domain/permissions` (`conversationInScope`) | web: `inbox` (the shared inbox: conversations and tickets, WS-09), `ticket-detail`, `composer`, `notifications`, `presence` | `specs/ws` | frontend-dev, realtime-dev (WS-04 to WS-06, WS-09) |
 | EML Email | `routes/inbound`, `jobs/email` | `email`, `svc/email` (threading, loops), `db` (email domains, suspended) | web: `admin-email`, `suspended-emails` | `specs/eml` (Mailpit) | backend-dev |
 | WEB Web form and portal | `routes/tickets` (portal scope), `routes/users` | `svc/portal` | web: `web-form`, `portal-requests`, `portal-profile`; route groups `(portal)` and `(help)` | `specs/web` | frontend-dev, backend-dev |
-| CHT Live chat | `routes/chat`, `realtime/gateways`, `jobs/chat-routing` | `realtime` (protocol, client, server), `svc/chat`, `db` (chat) | widget: all `features/`; web: `chat` | `specs/cht` (two contexts) | realtime-dev, frontend-dev |
+| CHT Live chat (CHT-01 to CHT-13) | `routes/conversations` (staff), `routes/widget` (visitor), `realtime/gateways`, `jobs/chat-routing`, `jobs/email` (the emailed copy, CHT-13) | `realtime` (protocol, client, server), `svc/chat` (messages, routing, ending, turning a chat into a ticket CHT-11, rating CHT-12, the copy request CHT-13), `svc/storage` (`releaseAttachments`), `db` (conversations) | widget: all `features/`; web: `conversation` (thread, customer panel, offer bar), shown inside `inbox`; there is no separate chats area | `specs/cht` (two contexts) | realtime-dev, frontend-dev, backend-dev (routes, contract) |
 | ADM Admin model | `routes/groups`, `routes/organizations`, `routes/ticket-fields`, `routes/schedule` | `domain/admin`, `svc/admin`, `db` (admin) | web: `admin-groups`, `admin-fields`, `admin-forms`, `admin-hours` | `specs/adm` | backend-dev, frontend-dev |
 | RUL Rule engine | `routes/views`, `routes/macros`, `routes/triggers`, `routes/automations`, `jobs/rules`, `jobs/automations` | `rules`, `api-spec/schemas` (`rule-*.schema`), `svc/rules` | web: `rule-builder`, `macros`, `views` | `specs/rul` | backend-dev, frontend-dev |
 | SLA SLAs | `routes/sla`, `jobs/sla`, `schedulers/sla-tick` | `domain/sla` (business-hours maths), `svc/sla` | web: `sla` badges and admin | `specs/sla` (fake clock) | backend-dev, frontend-dev |
 | KB Knowledge base | `routes/help-center` | `domain/kb`, `svc/kb`, `db` (kb, full-text search) | web: `kb-editor`, `help-centre`; route group `(help)` | `specs/kb` | backend-dev, frontend-dev |
 | AI Agent assist | `routes/ai`, `jobs/ai` | `ai` (gateway, prompts, redaction), `svc/ai`, `evals/` | web: `ai-assist` | `specs/ai` plus `evals/cases` | ai-engineer, frontend-dev |
 | INT Integrations | `routes/webhooks`, `jobs/webhooks`, `jobs/notifications` (Slack) | `svc/webhooks`, `email` (adapter, INT-02) | web: `admin-webhooks`, `admin-slack` | `specs/int` | backend-dev, frontend-dev |
-| PRV Privacy | `routes/privacy`, `jobs/privacy`, `jobs/retention` | `svc/privacy`, `db` (erasure role) | web: `admin-privacy`; widget: no-cookie notice (PRV-05) | `specs/prv` | backend-dev, security-reviewer |
+| PRV Privacy | `routes/privacy`, `routes/conversations` (delete one, PRV-06), `jobs/privacy`, `jobs/retention` (tickets PRV-03, conversations PRV-06) | `svc/privacy` (`purgeConversation`, conversation erasure and export), `db` (erasure role) | web: `admin-privacy`; widget: no-cookie notice (PRV-05) | `specs/prv` | backend-dev, security-reviewer |
 | RPT Reporting | `routes/reports` | `svc/reports` (SQL views, PRD 19 metrics) | web: `reports` | `specs/rpt` | backend-dev, frontend-dev |
-| ARCH and INFRA | `app.ts`, `server.ts`, `plugins/`, Dockerfiles | `db`, `api-spec`, `typescript-config`, `eslint-config` | `styles/`, `packages/ui` scaffolding | `tests/infra` | architect, devops-engineer |
+| ARCH and INFRA | `app.ts`, `server.ts`, `plugins/`, Dockerfiles. INFRA-09: `outbox/`, `schedulers/`, `queues/email.queue.ts`, `jobs/email`. INFRA-10: `auth/`. INFRA-11: `plugins/rate-limit`, `plugins/origin-check` | `db`, `api-spec`, `typescript-config`, `eslint-config`. INFRA-09: `svc/outbox`, `email` (adapter, `providers/smtp`, `templates`), `api-spec/events`. INFRA-10: `svc/identity`, `db` (auth), `testing/factories`. INFRA-12: `svc/privacy` (`record-audit-event`), `db` (audit) | `styles/`, `packages/ui` scaffolding | `tests/infra` | architect, devops-engineer, backend-dev (INFRA-09 to INFRA-12) |
 | NFRs (A11Y, PERF, SEC) | all | `testing` | all screens | `specs/a11y`, `tests/perf` (k6) | test-engineer, devops-engineer, security-reviewer |
 
 ## Departures from the source articles
@@ -367,7 +371,7 @@ The plan departs from the articles in 15 places. In each case, either the agreed
 | 6 | Frontend: `data/` for mock JSON | `__fixtures__/` beside tests and factories in `@helpdesk/testing` | Mocks in `src/` get shipped and drift. MSW is not in the stack. |
 | 7 | Backend: `controller/` holds core business logic | Thin handlers. Logic lives in `domain` and `rules` (pure) and `services` (use cases). | CLAUDE.md requires pure, unit-tested domain logic, and the worker needs the same use cases. |
 | 8 | Backend: `db/` connection and `model/` per app | `packages/db` (Drizzle schema, migrations, RLS) shared by api and worker | One schema and one RLS model. Migrations are security-reviewed in one place. |
-| 9 | Backend: `middleware/` | Fastify `plugins/` and `preHandler` hooks | Fastify's encapsulation model. Express-style middleware is not the Fastify way. |
+| 9 | Backend: `middleware/` | Fastify `plugins/` and hooks (`onRequest` for the auth checks, ADR 0008 E3) | Fastify's encapsulation model. Express-style middleware is not the Fastify way. |
 | 10 | Backend: `constant.js` and `.env` per app | `config/env.ts` parsed with Zod, plus one root `.env.example` | Fails fast on a missing variable. Compose loads one env file, and nothing else reads `process.env`. |
 | 11 | Backend: `public/temp` to stage uploads | Presigned uploads straight to SeaweedFS | INFRA-02b decides this. Files never touch the API's disk, which would block the G4 cloud move. |
 | 12 | Playwright: `tests/` folder and a root `playwright.config.ts` | `e2e/` workspace, with specs under `e2e/specs/<epic>/` | CLAUDE.md, the test-engineer lane and `scripts/e2e.sh` already use `e2e/`. Grouping by PRD epic maps straight to stories. |
@@ -429,6 +433,8 @@ These are proposals only, and none of them is in the draft PR. Mohsin edits CLAU
 | ARCH-02a (#12) | `api-spec` layout: `src/schemas`, `src/rules` (the spec lint), `src/events`, `src/problems`, `src/client`, `src/generate`, plus `src/fastify` and `src/public-operations` added by ADR 0008, with `openapi.json` at the package root. ADR 0008 picks `fastify-type-provider-zod`. |
 | ARCH-02b (#114) | `packages/realtime` exports `protocol`, `client` and `server`. The gateway sits in `apps/api/src/realtime/gateways/`, and chat use cases in `packages/services/src/chat/`. |
 | ARCH-02c (#112) | Auth boundary is `apps/api/src/auth/` only. Capabilities are pure in `packages/domain/src/permissions/`. |
+| ARCH-05 (#212) | Conversations replace "a chat is a ticket": `packages/db/src/schema/conversations.ts`, `packages/api-spec/src/schemas/conversations.schema.ts`, `apps/api/src/routes/{conversations,widget,inbox}/`. Chat use cases stay in `packages/services/src/chat/`. ADR 0014 to 0016. |
+| ARCH-06 | Step 2 decisions recorded in ADR 0002 and 0005 to 0009. New homes: `packages/services/src/identity/auth-port.ts`, `packages/domain/src/auth/`, `packages/db/src/schema/auth.ts`, `apps/worker/src/jobs/email/send-auth-email.job.ts`, `packages/email/src/templates/`. Enablers INFRA-09 to INFRA-12. |
 | New: INFRA-03 | Scaffold `packages/services` and `packages/testing`, the `e2e` and `evals` workspaces, `check-boundaries` and `check-tokens`, and the ESLint boundary blocks. Owner devops-engineer; lanes architect and test-engineer. Runs after this plan is approved and before the first P1 story. |
 
 ## Decisions for Mohsin
@@ -448,3 +454,62 @@ The next steps are:
 1. Mohsin merges the draft PR, which holds this plan and the templates.
 2. The orchestrator applies the story changes and adds INFRA-03.
 3. The architect hands over the whole replacement files for CLAUDE.md, the agent files and CODEOWNERS for Mohsin to paste.
+
+## Changes since approval (ARCH-05, #212, 10 December 2026)
+
+Mohsin approved this map on 9 December 2026. The chat redesign (conversations are their own
+object; one shared inbox; decisions 3a and 3b) changes the lines below and nothing else. No
+folder is added at the top level and the dependency table is unchanged. No lane's paths change:
+row 6 names backend-dev in the CHT row because it already owns `apps/api/src/routes/**` and
+`packages/api-spec` (CLAUDE.md), not because a path moved.
+
+| # | Where | Was | Now | Why |
+| --- | --- | --- | --- | --- |
+| 1 | Tree, `apps/web/src/app/(agent)/agent/` | Inbox, tickets/[number], chats, views | inbox (shared: chats and tickets in one list), conversations/[id], tickets/[number], views | WS-09: one shared inbox, no "chats" area, no home page |
+| 2 | Tree, `apps/widget/src/features/` | launcher, prechat, conversation, attachments, offline-form | adds `rating/` and `transcript/`; `prechat/` is optional | CHT-12, CHT-13, CHT-02a |
+| 3 | Tree, `packages/db/src/schema/` | area `chat` | area `conversations` | ADR 0014 section 17: `schema/chat.ts` is replaced by a later migration's `schema/conversations.ts` |
+| 4 | Tree and realtime-dev paragraph | ADR 0010 and ADR 0012 named for sequencing and routing; "the per-chat sequence number" | ADR 0014 and ADR 0015; "the two per-conversation numbers" (`seq` and `staff_seq`) | the superseding ADRs; ADR 0014 section 4 |
+| 5 | Epic map, WS | `routes/views`; web `inbox` | adds `routes/inbox`, inbox rooms, `svc/chat` (the inbox read), `conversationInScope`; realtime-dev also on WS-09 | WS-09 |
+| 6 | Epic map, CHT | `routes/chat`; web `chat`; `db` (chat) | `routes/conversations`, `routes/widget`, `jobs/email`, `svc/storage` (`releaseAttachments`); web `conversation` inside `inbox`; `db` (conversations); names CHT-11 to CHT-13; backend-dev named for the routes and the contract, which are paths it already owns | ADR 0014 section 16; CHT-11 to CHT-13 |
+| 7 | Epic map, PRV | `jobs/retention` | also conversations (PRV-06), `routes/conversations` for delete-one, `purgeConversation` in `svc/privacy` | PRV-06, ADR 0016 section 7 |
+| 8 | Story changes table | | a row for ARCH-05 | this story |
+| 9 | `templates/fixture.md`, `templates/playwright-spec.md` | `ChatPanelPage`; a chat started through the pre-chat form | `ConversationPage`; the chat starts with a first message, no form | CHT-02a, WS-09 |
+| 10 | Header, the status lines | | one line: "Changed by ARCH-05 (#212, 10 December 2026), awaiting Mohsin's approval" | so a reader of the approved map knows changes are pending |
+
+Not changed, on purpose: `packages/services/src/chat/` keeps its name, because CLAUDE.md's lane
+table, rule 5 and CODEOWNERS name that path; `e2e/fixtures/chat.fixture.ts` keeps its name.
+
+**One difference left open.** The design specification for WS-09 proposes the routes `/inbox`,
+`/conversations/<id>` and `/tickets/<id>`; this map keeps them under the approved
+`(agent)/agent/` group (`/agent/inbox`, and so on). Frontend-dev and Mohsin settle the URL
+prefix with the design review; nothing in the ADRs depends on it.
+
+## Changes since approval (ARCH-06, 11 December 2026)
+
+Mohsin approved this map on 9 December 2026. The step 2 decisions (ADR 0005 to 0009 as amended
+by ARCH-06, accepted 11 December 2026) change the lines below and nothing else. No folder is
+added at the top level and the dependency table is unchanged. One lane change was accepted with
+the plan (default 12): backend-dev writes email wording in `packages/email/src/templates/`,
+which is already its path.
+
+| # | Where | Was | Now | Why |
+| --- | --- | --- | --- | --- |
+| 1 | Tree, `apps/api/src/plugins/` | tenant-context, db, errors, rate-limit, idempotency, etag, csrf, security-headers | adds `origin-check` and `cache-control` | INFRA-11 (the origin check for public auth requests); the `no-store` default of ADR 0008's review follow-up |
+| 2 | Tree, `apps/api/src/auth/` | "session and visitor-JWT preHandlers" | "the AuthPort implementation, session and visitor-JWT hooks (onRequest)" | ADR 0005 K6, ADR 0008 E3 |
+| 3 | Tree, `apps/worker/src/schedulers/` and `jobs/` | sla-tick, automations, retention | adds `outbox-sweep`; names the two kinds of job and `SYSTEM_JOBS` | ADR 0006 J5, J6 |
+| 4 | Tree, `packages/services/src/` | | `identity/` also holds `auth-port.ts` | ADR 0005 K6 |
+| 5 | Tree, `packages/db/src/schema/` | no area `auth` | area `auth` | ADR 0005 K4 (INFRA-10) |
+| 6 | Tree, `packages/email/src/` and `packages/i18n/messages/en/` | `templates/`; `email.json` | email wording lives in `packages/email/src/templates/`; `email.json` is unused until the rule "`email` may not import `i18n`" changes | ADR 0006 J4; the dependency table |
+| 7 | Security-reviewer paragraph, "Auth boundary" | "from a `preHandler`" | "from `onRequest` hooks, before the body is parsed"; services reach Better Auth through `AuthPort` | ADR 0008 E3, ADR 0005 K6 |
+| 8 | Backend-dev paragraph, "Jobs" | | a job is a tenant job or a system job | ADR 0006 J5, J6 |
+| 9 | Epic map, IAM | `auth/`, `routes/users`, `routes/identities`, `routes/sessions`; `db` (identity) | adds `routes/auth`, `jobs/email` (system emails), `domain/auth`, `svc/outbox`, `db` (auth) | ADR 0005 K4, K11; ADR 0006 J1 to J4; ADR 0008 E1 |
+| 10 | Epic map, ARCH and INFRA | | names INFRA-09 to INFRA-12 with their folders; backend-dev named as their owner | the step 2 enablers |
+| 11 | Departures table, row 9 | "`preHandler` hooks" | "hooks (`onRequest` for the auth checks)" | ADR 0008 E3 |
+| 12 | Story changes table | | a row for ARCH-06 | this story |
+| 13 | Header, the status lines | | one line: "Changed by ARCH-06 (11 December 2026), awaiting Mohsin's approval" | so a reader of the approved map knows changes are pending |
+| 14 | Tree, `apps/worker/src/queues/` | `<queue>.queue.ts` only | adds `tenant-job.ts`, the tenant-job wrapper | ADR 0006 J5; TEN-02 builds it |
+| 15 | Tree, `apps/worker/src/` | no `commands/` | adds `commands/`: runs started by hand, never on a schedule | IAM-02b (`rotate-two-factor-key.ts`, the key rotation run) |
+| 16 | Tree, `apps/worker/src/schedulers/` | outbox-sweep, sla-tick, automations, retention | adds `auth-cleanup`, the daily system job that deletes ended sessions, tokens and invitations; its use case is `packages/services/src/identity/purge-ended-sign-in-rows.ts` | ADR 0005 K13 (13 December 2026); a story the orchestrator files, before G4 |
+
+Not changed, on purpose: the dependency table (`email` still may not import `i18n`), and the
+names `routes/identities` and `routes/sessions`.

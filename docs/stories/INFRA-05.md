@@ -77,6 +77,7 @@ Scenario: A silent exporter is visible
 - [ ] The dashboard is provisioned from the repo and read-only in the Grafana UI (checked by: unit test on provisioning config)
 - [ ] Fixed colours per model and per agent across every panel; dollars to 2 decimal places; tokens in millions; UK dates (checked by: unit test)
 - [ ] Every panel has a plain-English description of what good looks like (checked by: unit test)
+- [ ] The two "Fable spend against the cap" panels are project-wide and ignore the agent, model and effort variables, because the cap applies to the whole project (Mohsin, 10 Dec 2026; checked by: runtime test)
 
 ## Work by lane
 

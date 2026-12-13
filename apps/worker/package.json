@@ -11,6 +11,17 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "dependencies": {
+    "@helpdesk/ai": "workspace:*",
+    "@helpdesk/api-spec": "workspace:*",
+    "@helpdesk/db": "workspace:*",
+    "@helpdesk/domain": "workspace:*",
+    "@helpdesk/email": "workspace:*",
+    "@helpdesk/i18n": "workspace:*",
+    "@helpdesk/realtime": "workspace:*",
+    "@helpdesk/rules": "workspace:*",
+    "@helpdesk/services": "workspace:*"
+  },
   "devDependencies": {
     "@helpdesk/typescript-config": "workspace:*"
   }

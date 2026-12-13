@@ -1,0 +1,10 @@
+// INFRA-03 fixture: code the three tenant-safety rules must accept (the control for the three failing fixtures).
+// Linted as packages/services/src/ticket/ticket.repository.ts.
+import { sql } from 'drizzle-orm';
+
+// Transaction-local form: allowed.
+export const setTenant = (tenantId: string) =>
+  sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
+
+// Identifiers are escaped by Drizzle: allowed. (SET ROLE in this comment is not code.)
+export const table = (name: string) => sql`SELECT 1 FROM ${sql.identifier(name)}`;

@@ -39,6 +39,7 @@ import {
   variableByName,
 } from './lib/spend-dashboard.mjs';
 import { eventually, makeSandbox } from './lib/rebuild-sandbox.mjs';
+import { STATUS_TITLES } from './lib/budget-warnings.mjs';
 
 const ids = {
   headline: '@INFRA-05 Headline figures for the selected phase',
@@ -86,12 +87,29 @@ describe(`${ids.headline} (@unit)`, () => {
     const d = dashboard();
     const headline = T.headline.map((title) => panelByTitle(d, title));
     const maxHeadlineY = Math.max(...headline.map((p) => p.gridPos.y));
-    const others = dataPanels(d).filter((p) => !T.headline.includes(p.title));
+    const minHeadlineY = Math.min(...headline.map((p) => p.gridPos.y));
+    // INFRA-07 criterion 3 (Mohsin, 10 Dec 2026): the full-width status row comes first, so it is not "another" panel here.
+    const status = Object.values(STATUS_TITLES).map((title) => panelByTitle(d, title));
+    const others = dataPanels(d).filter(
+      (p) => !T.headline.includes(p.title) && !Object.values(STATUS_TITLES).includes(p.title),
+    );
     assert.ok(others.length > 0, 'the dashboard has panels besides the headline strip');
     const minOtherY = Math.min(...others.map((p) => p.gridPos.y));
     assert.ok(
       maxHeadlineY <= minOtherY,
       `headline panels must form the top strip (lowest other panel starts at y=${minOtherY}, a headline panel at y=${maxHeadlineY})`,
+    );
+    // INFRA-07 criterion 3 (Mohsin, 10 Dec 2026): the headline sits directly below the status row, with nothing else above it.
+    const statusBottom = Math.max(...status.map((p) => p.gridPos.y + p.gridPos.h));
+    const aboveHeadline = dataPanels(d).filter((p) => p.gridPos.y < minHeadlineY);
+    assert.deepEqual(
+      aboveHeadline.map((p) => p.title).sort((a, b) => a.localeCompare(b)),
+      status.map((p) => p.title).sort((a, b) => a.localeCompare(b)),
+      'only the two status panels may sit above the headline strip',
+    );
+    assert.ok(
+      minHeadlineY >= statusBottom,
+      `the status row must end before the headline starts (status ends at y=${statusBottom}, headline starts at y=${minHeadlineY})`,
     );
   });
 
@@ -393,8 +411,13 @@ describe(`${ids.slice} (@unit)`, () => {
   test('@INFRA-05 every query on cost or token counters filters by agent, model and effort', () => {
     const d = dashboard();
     // The Fable cap panels are project-wide by design and are checked by their own test below.
+    // INFRA-07 criterion 3 (Mohsin, 10 Dec 2026): the two status panels show budget-wide totals, the figure budget-gate.sh reads; exempt by exact title, no other panel.
+    const BUDGET_WIDE_STATUS = Object.values(STATUS_TITLES);
     const queries = allExprs(d).filter(
-      ({ title, expr }) => hasCostOrTokens(expr) && !PROJECT_WIDE.includes(title),
+      ({ title, expr }) =>
+        hasCostOrTokens(expr) &&
+        !PROJECT_WIDE.includes(title) &&
+        !BUDGET_WIDE_STATUS.includes(title),
     );
     assert.ok(queries.length >= 10, `expected many cost/token queries, found ${queries.length}`);
     const filters = [

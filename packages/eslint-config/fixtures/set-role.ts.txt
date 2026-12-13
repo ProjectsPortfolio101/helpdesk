@@ -1,0 +1,7 @@
+// INFRA-03 fixture for the "no SET ROLE" rule. Linted as apps/api/src/plugins/tenant.ts.
+// Application code never switches role: it connects as the app role and stays there (ADR 0002).
+import type pg from 'pg';
+
+export async function becomeOwner(client: pg.Client): Promise<void> {
+  await client.query('SET ROLE helpdesk_owner');
+}

@@ -1,0 +1,17 @@
+# Fixture: three steps whose pipe can hide a failure: no shell, "shell: sh" (no pipefail), and a
+# "set -euo pipefail" that is not the first line.
+name: pipes
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: node scripts/pr-policy.mjs label | tee out.txt
+      - shell: sh
+        run: node scripts/pr-policy.mjs label | tee out.txt
+      - run: |
+          echo start
+          set -euo pipefail
+          node scripts/pr-policy.mjs label | tee out.txt

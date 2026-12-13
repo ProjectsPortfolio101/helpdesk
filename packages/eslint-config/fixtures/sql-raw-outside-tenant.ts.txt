@@ -1,0 +1,6 @@
+// INFRA-03 fixture for the "no sql.raw outside packages/db/src/tenant.ts" rule.
+// Linted as packages/services/src/ticket/search-tickets.ts.
+// sql.raw pastes text into the statement unescaped, so user input would become SQL.
+import { sql } from 'drizzle-orm';
+
+export const orderBy = (column: string) => sql`ORDER BY ${sql.raw(column)}`;

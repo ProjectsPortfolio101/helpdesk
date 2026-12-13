@@ -9,10 +9,10 @@ phone. The PRD, ADRs and gates stay in `docs/`.
 | --- | --- | --- |
 | **Issues** | One per story, titled `<ID>: <title>`, body in the story template with the Gherkin from the PRD | Orchestrator creates and refines them at phase start |
 | **Milestones** | One per phase, P0 to P6, with a due date. The progress bar is the phase burndown | Already created; you change due dates |
-| **Labels** | `story`, phase `P0`-`P6`, `epic:<CODE>` (17), `agent:<owner>` (8), `security`, `blocked`, `needs-mohsin`, `gate`, `weekly-summary`, `dependencies` | Already created; orchestrator applies them |
+| **Labels** | `story`, phase `P0`-`P6`, `epic:<CODE>` (17), `agent:<owner>` (8), `security`, `blocked`, `needs-mohsin`, `gate`, `weekly-summary`, `dependencies` | Already created; orchestrator applies them. The `pr-policy` check adds `security` itself (see PR checks below) |
 | **Project board** "Helpdesk build" | Status per story: Backlog, Ready, In progress, In review, Needs Mohsin, Done | GitHub moves cards on add and merge; the orchestrator moves the rest with `scripts/board.sh` |
 | **Pull requests** | One per story; body starts `Closes #<issue>` | Dev agents open them; `scripts/merge-gate.sh` refuses a PR without it |
-| **Actions** | `secret-scan` (gitleaks), `codeql`, `weekly-summary`, Dependabot; `verify` CI arrives with INFRA-01 | Workflows are CODEOWNERS-protected |
+| **Actions** | `pr-policy` (checks each PR body and title, adds `security`), `secret-scan` (gitleaks), `codeql`, `weekly-summary`, Dependabot; `verify` CI arrives with INFRA-01 | Workflows are CODEOWNERS-protected |
 
 A story's life on the board:
 
@@ -36,7 +36,7 @@ The milestones and labels already exist. Do these steps once, signed in as **you
 
 1. Go to <https://github.com/orgs/ProjectsPortfolio101/projects> and click **New project**.
 2. Choose the **Board** template, name it `Helpdesk build`, and click **Create project**.
-3. Note the number at the end of the URL (`.../projects/1`). If it is not `1`, add
+3. Note the number at the end of the URL (`.../projects/2`). If it is not `2`, add
    `export BOARD_NUMBER=<number>` to `~/.zshrc` on the Mac mini.
 4. Top right **⋯ → Settings**: set visibility to **Public** if you want it on your portfolio
    (the repo is public), or leave it Private.
@@ -121,6 +121,19 @@ Then, after the first story issue exists, test: `scripts/board.sh <issue-number>
    once it has run at least once, which `gitleaks` already has.
 4. Restart the orchestrator session on the Mac (`git pull` on `main` first) so it reads the new
    instructions.
+
+## PR checks
+
+Two checks run on every pull request to `main`. Full details, and what to do when one fails, are in
+[PR policy check](../ops/pr-policy.md).
+
+- **`pr-policy`** checks the title and the body. It fails a PR that lacks a `Closes #<issue>` line,
+  has no scenario table, or still says TODO or TBD. Edit the title or body and the check runs again.
+- **`security` label**: the check adds it when the PR changes a security path, such as the database
+  policies, sign-in code or inbound webhooks. It never removes the label. The orchestrator still adds
+  it by hand where a reviewer judges that personal data is touched.
+
+Not a required check on GitHub yet (Mohsin decides), but the merge gate refuses a story PR while it is red.
 
 ## Dependabot pull requests
 

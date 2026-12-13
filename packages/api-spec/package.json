@@ -27,6 +27,7 @@
     "#src/*": "./src/*.ts"
   },
   "dependencies": {
+    "@helpdesk/domain": "workspace:*",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0",
     "zod": "^4.6.7"

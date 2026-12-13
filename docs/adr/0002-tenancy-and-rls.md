@@ -5,6 +5,11 @@
 - Story: ARCH-01a (#11). Builds on ADR 0001. TEN-02 (#14) builds the API side on this.
 - Amended by ARCH-01c (#162), 9 Dec 2026: section "Migrations under forced RLS" (needs security
   review), and the tenant table count (41 since ARCH-01b).
+- Amended by ARCH-06, 11 and 13 Dec 2026: two notes in "How it is tested" (the API leak test
+  generated from the contract; the `tenant` table reached only through five functions, which
+  is the larger change), and four lines marked where they stand: decision 3 (the tenant list
+  comes from `list_tenants()`), decision 4 (where `tenantId` comes from), the grants under
+  "Global tables", and question 1. Nothing else in this ADR changes.
 - Longer than one page on purpose: it carries the table lists and the PRD differences.
 
 ## Context
@@ -48,7 +53,8 @@ Rules every later story follows literally:
    A third role, the migrator, owns the tables and is used only by `pnpm db:migrate`. Migrations
    hold no password: operations sets each role's password outside the repo. No role with
    `BYPASSRLS` exists. A job that covers all tenants reads the `tenant` list and loops, one
-   `withTenant` per tenant.
+   `withTenant` per tenant (**amended, ARCH-06:** from TEN-01 the list comes from
+   `list_tenants()`; see "The `tenant` table is reached only through five functions" below).
 4. **`withTenant` is the only way application code reaches tenant data.** Fixed signature,
    exported from `@helpdesk/db/tenant`:
 
@@ -60,7 +66,11 @@ Rules every later story follows literally:
    It opens one transaction, runs `set_config('app.tenant_id', tenantId, true)` (transaction-local,
    so it is safe behind a transaction-mode pooler), then runs `fn`. It throws a `TypeError` if
    `tenantId` is not a UUID and an `Error` if nested: pass `tx` down instead. `tenantId` comes from
-   the session or the job payload, never from a request body. Repositories take `tx` as their first
+   the session or the job payload, never from a request body (**superseded in part, ARCH-06:**
+   in the API it comes from the request's host, resolved by the `tenant-context` plugin before
+   the session is read, ADR 0005 K6 and ADR 0008 E3; in the worker from the job payload,
+   through the tenant-job wrapper, ADR 0006 J5; never from a request body, as before).
+   Repositories take `tx` as their first
    argument. `connectDatabase()` (`@helpdesk/db/client`) refuses to start on a role that is a
    superuser, has `BYPASSRLS`, owns a table or is a member of any role. Migration `0001` revokes
    every membership a pre-existing app role carries, and fails if one cannot be revoked.
@@ -84,7 +94,9 @@ fails if it and the database disagree.
 
 **Global tables** (`GLOBAL_TABLES`, 2): `tenant` (id, subdomain, region: the API must turn a host
 name into a tenant before any tenant context exists; it holds no settings and no personal data;
-the API may select and insert, the worker may select, nobody may update or delete) and
+the API may select and insert, the worker may select, nobody may update or delete;
+**superseded from TEN-01, ARCH-06:** those grants are revoked and five functions take their
+place, see "The `tenant` table is reached only through five functions" below) and
 `schema_migration` (migration bookkeeping; the app roles have no rights on it).
 
 **Differences from PRD section 14**, all deliberate:
@@ -134,6 +146,105 @@ All in `packages/db/src`, run by `pnpm verify` against Postgres 18 in Testcontai
 - **Not covered here:** `withTenant` and `connectDatabase` have no committed test. TEN-02 (#14)
   must add them (nesting, bad ID, setting gone after commit, guard refuses the owner).
 
+### Testing note added by ARCH-06 (11 Dec 2026): the API leak test is generated from the contract
+
+Accepted by Mohsin on 11 Dec 2026 (default 14 of the step 2 plan, which numbers this answer A7);
+effective when this note merges. The tests above prove isolation in the database. This note says
+how TEN-02 proves it through the API before any record route is shipped.
+
+1. The API leak test is generated from the contract and from the app's own route list (Fastify
+   `onRoute`). It fails when a mounted operation with a record ID in its path has no case and
+   is not on a frozen exemption list.
+2. At TEN-02's merge no record route is shipped. The test therefore registers **real contract
+   operations** (for example `getTicket`) with handlers defined in `packages/testing`, through
+   the real `registerContract` and the real plugin chain, reading the real table through
+   `withTenant`. The path, the schema and the capability are real; only the handler is test code.
+3. A test asserts that `buildApp()` with production options mounts none of those handlers.
+4. Each case seeds two workspaces, acts as B on B's host with A's record ID, and expects the
+   404 of ADR 0008 E2 (row 5), byte-identical to an unknown ID, with A's rows unchanged.
+
+**What this does not prove:** at TEN-02's merge the scenario is proven for the plugin chain and
+the database, not for a shipped ticket route, because none exists. The first shipped record
+routes arrive in P0 with IAM-07 (users, invitations) and join the test with no edit; "ticket 42"
+on shipped code is proven by TKT-01a in P1.
+
+Options: test-only handlers on real contract operations (chosen); wait for the first shipped
+route (TEN-02 could not prove its own scenario at merge); one hand-written test per route (a
+new route is forgotten). Forecast: prevents a record route shipping with no cross-tenant test.
+Cheap to change: the generator is test code.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| The generated leak test covers every mounted operation with a record ID | TEN-02 | an operation has no case and is not exempt, or B receives any data of A, or a row of A changes |
+| `buildApp()` in production mode mounts no test handler | TEN-02 | a test handler is reachable |
+| The shipped user and invitation routes pass the same test | IAM-07 | the 404 differs from an unknown ID on a shipped route |
+| The shipped ticket routes pass the same test | TKT-01a | as above |
+
+### Note added by ARCH-06 (13 Dec 2026): the `tenant` table is reached only through five functions
+
+This records a decision already made, with the names the step 2 stories use: at G0 Mohsin
+replaced "the global `tenant` table is readable without a tenant context" by a
+`SECURITY DEFINER` host lookup built in TEN-01, following the ARCH-01a security review; the
+step 2 plan and TEN-01's refinement added the other four functions.
+Effective when TEN-01 merges; until then the grants in "Global tables" above stand.
+
+1. TEN-01's migration revokes `SELECT, INSERT` on `tenant` from `helpdesk_api` and `SELECT`
+   from `helpdesk_worker`. After it, neither app role can read or write `tenant` directly.
+2. Five functions take their place. Each is `SECURITY DEFINER` (it runs with its owner's
+   rights, not the caller's), has `SET search_path = pg_catalog, pg_temp`, is owned by
+   the migrator, reads or writes only the global `tenant` table, and has `EXECUTE` revoked from
+   PUBLIC and granted to the roles named here only. Two rules close the temporary schema
+   (corrected 13 Dec 2026, security review of PR #258, finding 2):
+   - **`pg_temp` is named, and named last.** A path that leaves it out is the unsafe form:
+     Postgres then searches the session's temporary schema first for table names, before
+     `pg_catalog`, and an app role may create temporary tables. A caller could put a temporary
+     table called `tenant` in front of the real one, and on a pooled connection it would stay
+     for the next request.
+   - **Every table in the five bodies is written with its schema**, `public.tenant`, never
+     `tenant`. Either rule alone is enough; both are required, so one mistake does not open
+     the function.
+
+   This is the form the other definer functions already have (`erase_ticket_event_free_text`
+   in ADR 0006, `purge_audit_event` in ADR 0007): `pg_catalog, pg_temp`, every table qualified.
+   `public` is not in the path because nothing is looked up by a bare name. The functions in
+   migrations `0001` to `0014` that have `pg_catalog, public` run as their caller, not as
+   their owner, and are not changed.
+
+   | Function | Does | Refuses | Granted to |
+   | --- | --- | --- | --- |
+   | `resolve_tenant_by_subdomain(text)` | Returns `(id, activated_at)` for a subdomain: the host lookup of the `tenant-context` plugin, before any tenant context exists | | `helpdesk_api`, `helpdesk_worker` |
+   | `current_tenant()` | No argument. Returns `(id, subdomain, activated_at)` for `app.tenant_id` | Raises when the setting is unset | `helpdesk_api`, `helpdesk_worker` |
+   | `register_tenant(uuid, text)` | Inserts the registry row at signup, inside `withTenant` for the new ID | A duplicate subdomain; and any call where `$1` differs from `app.tenant_id` | `helpdesk_api` |
+   | `activate_tenant()` | No argument. Sets `activated_at` for the tenant in `app.tenant_id`, once, only while it is null (ADR 0005 K12) | Takes no ID, so it cannot name another tenant | `helpdesk_api` |
+   | `list_tenants()` | Returns `SETOF uuid`: the IDs only, for `forEachTenant` (ADR 0006 J6) | | `helpdesk_worker` |
+
+3. Only `register_tenant` takes a tenant ID, and it compares it with `app.tenant_id`.
+   `current_tenant()` and `activate_tenant()` take no argument and act on `app.tenant_id`.
+   `resolve_tenant_by_subdomain` and `list_tenants()` are not bound to a tenant context; they
+   return registry data only: IDs, the subdomain and `activated_at`. The `tenant` table holds
+   no settings and no personal data, and that stays true.
+
+Options: definer functions with named grants (chosen; a caller gets one answer per call and
+cannot list subdomains); keep the direct `SELECT` (a query bug in the API could read the full
+customer list; replaced at G0 following the ARCH-01a security review); RLS on `tenant` itself (the host
+lookup runs before a tenant is known, so it would need a bypass). Forecast: prevents one
+workspace listing, registering or activating another. Cost of changing later: cheap, the
+functions are five short SQL bodies and one migration; cost now: one migration and a grant
+test. G4: nothing here blocks the move; definer functions work the same on managed Postgres.
+Verified on 13 Dec 2026 in the Postgres 18 documentation (`CREATE FUNCTION`, "Writing SECURITY
+DEFINER Functions Safely", and `search_path` in "Client Connection Defaults"): `EXECUTE` is
+granted to PUBLIC on a new function by default, which is why the revoke is stated for each one
+and the function is created, revoked and granted in one migration transaction; the temporary
+schema is searched first when the path does not name it, and only for tables and types, never
+for functions or operators. Not run here: the temporary-table test below, which TEN-01 writes.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Each app role can call only the functions granted to it; a direct `SELECT` on `tenant` fails for both; no function is executable by PUBLIC | TEN-01 | a role calls a function not granted to it, or reads the table |
+| Inside `withTenant(A)`: B stays unregistered and inactive whatever is passed to `register_tenant` and however `activate_tenant()` is called; `current_tenant()` returns A only and raises with no tenant set; `helpdesk_worker` can call neither `register_tenant` nor `activate_tenant()` | TEN-01 | B's row is created or changed, or a row of B is returned |
+| The definer lint passes all five: none reads a tenant table; each has a fixed `search_path` whose last entry is `pg_temp` and which names no schema an app role can create in (a path that does not name `pg_temp` fails); the body names the table only as `public.tenant`; none is executable by PUBLIC | TEN-02b (the lint), TEN-01 (the functions) | a function fails any of the four |
+| As `helpdesk_api`, in one session: create a temporary table named `tenant` holding a row that maps workspace A's subdomain to B's ID, then call `resolve_tenant_by_subdomain` for A's subdomain and `current_tenant()` inside `withTenant(A)`: both return A's real row. The same as `helpdesk_worker` with `list_tenants()`: the planted ID is not returned | TEN-01 | a function reads the temporary table, so a lookup can be pointed at another workspace |
+
 ## Revisit when
 
 Search or tag filters miss PERF-07 for the largest tenant; a customer contract demands physical
@@ -142,6 +253,8 @@ separation; or a Postgres upgrade changes how policies are printed (the lint the
 ## Questions Mohsin checks at G0
 
 1. Is it acceptable that `tenant` (subdomain list) is readable without a tenant context?
+   **Answered at G0:** no; TEN-01 replaces the direct read with definer functions (the note
+   "The `tenant` table is reached only through five functions" above).
 2. Do you accept search and tag filters scanning one tenant's rows instead of using an index?
 3. Are the role names `helpdesk_api` and `helpdesk_worker` final? They are hard to rename later.
 4. Do you accept hand-written SQL migrations with a Drizzle mirror, and no drizzle-kit?

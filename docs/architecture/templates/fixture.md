@@ -18,41 +18,42 @@ export { expect } from '@playwright/test';
 ```
 
 ```ts
-// Fixture: two browser contexts for chat tests, an agent and a customer. Stories: CHT-01 to CHT-10.
+// Fixture: two browser contexts for chat tests, an agent and a visitor. Stories: CHT-01 to CHT-13, WS-09.
 import { test as base, type Page } from '@playwright/test';
 import { InboxPage } from '../pages/agent/inbox.page';
-import { ChatPanelPage } from '../pages/agent/chat-panel.page';
+import { ConversationPage } from '../pages/agent/conversation.page';
 import { WidgetFrame } from '../pages/widget/widget.frame';
 import { storageStateFor } from '../config/env';
 
 interface ChatParties {
-  agent: { page: Page; inbox: InboxPage; chatPanel: ChatPanelPage };
-  customer: { page: Page; widget: WidgetFrame };
+  agent: { page: Page; inbox: InboxPage; conversation: ConversationPage };
+  visitor: { page: Page; widget: WidgetFrame };
 }
 
 /**
- * `chat`: an agent signed in to tenant A (saved storage state) and an anonymous customer on tenant A's
- * demo store page. Each has its own context, so cookies and sockets never mix.
+ * `chat`: an agent signed in to tenant A (saved storage state), on the shared inbox (WS-09), and an
+ * anonymous visitor on tenant A's demo store page. Each has its own context, so cookies and sockets
+ * never mix. A chat is a conversation, not a ticket: nothing here creates or expects a ticket.
  */
 export const test = base.extend<{ chat: ChatParties }>({
   chat: async ({ browser }, use) => {
     const agentContext = await browser.newContext({ storageState: storageStateFor('agent', 'tenant-a') });
-    const customerContext = await browser.newContext(); // visitors have no cookies (PRV-05)
+    const visitorContext = await browser.newContext(); // visitors have no cookies (PRV-05)
     const agentPage = await agentContext.newPage();
-    const customerPage = await customerContext.newPage();
+    const visitorPage = await visitorContext.newPage();
 
     const inbox = new InboxPage(agentPage);
     await inbox.goto();
-    const widget = new WidgetFrame(customerPage);
+    const widget = new WidgetFrame(visitorPage);
     await widget.openOnDemoStore('tenant-a');
 
     await use({
-      agent: { page: agentPage, inbox, chatPanel: new ChatPanelPage(agentPage) },
-      customer: { page: customerPage, widget },
+      agent: { page: agentPage, inbox, conversation: new ConversationPage(agentPage) },
+      visitor: { page: visitorPage, widget },
     });
 
     await agentContext.close();
-    await customerContext.close();
+    await visitorContext.close();
   },
 });
 ```

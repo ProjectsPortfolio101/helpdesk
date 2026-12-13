@@ -111,6 +111,8 @@ one `current_phase` and finishes it before starting the next.
 3. test-engineer branches from `main`, commits the story and failing `@ID` tests.
 4. Owner agent (in its own worktree) implements until `pnpm verify` passes, opens a draft PR.
 5. Orchestrator marks it ready. code-reviewer and test-engineer review; security-reviewer if needed.
+   For the last story of a screen spec package, product-designer also runs a design check of the
+   screenshots against the mock-ups (CLAUDE.md, "Design check for built screens").
 6. Up to 3 fix rounds.
 7. Mohsin approves on GitHub if the PR is `security`.
 8. `scripts/merge-gate.sh` squash-merges; `Closes #<issue>` closes the story issue and the board

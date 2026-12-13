@@ -19,19 +19,19 @@ scans one tenant's rows instead of using a full-text index.
 
 ## 4. Omnichannel linking: solving one conversation solves all
 
-Today each conversation is its own `ticket`, and one person is one `user` row per workspace, so
-email and web-form tickets from the same address already share a requester. A chat does not: it
-shares a requester only when the visitor's identity is verified (a portal session, or the signed
-identity of IAM-08). An email typed in the pre-chat form never links the chat to an existing
-customer (Mohsin, G0, 10 Dec 2026; ADR 0008 section 14). What is missing is a way to say "these
-tickets are one matter".
+Updated by ARCH-05 (10 Dec 2026): "conversation" now means a live chat, which is its own record
+and not a ticket (ADR 0014). This question is about tickets: each email or web-form request is
+its own `ticket`, and one person is one `user` row per workspace, so tickets from the same
+address already share a requester. A chat does not make a ticket by itself. An agent turns it
+into one or more tickets by hand (CHT-11), each linked to the chat through `conversation_ticket`,
+and a chat is linked to a customer only on a verified identity or after an agent confirms a
+suggested match (ADR 0016). What is missing is a way to say "these tickets are one matter".
 
 Data-model impact when a story asks for it: one new tenant-owned table, `ticket_link`
 (`tenant_id`, `ticket_id`, `linked_ticket_id`, `kind`), added with an expand migration. Nothing in
 today's schema has to change, and `ticket.follow_up_of_id` shows the same pattern. "Solve all"
-would be one use case that writes a `ticket_event` for each linked ticket. A chat visitor
-without a verified identity, whether or not they typed an email, stays a separate person until an
-agent confirms who they are and merges them; how that person is stored is ARCH-02b (#114).
+would be one use case that writes a `ticket_event` for each linked ticket. Tickets made from the
+same chat can already be found together: they share a `conversation_ticket.conversation_id`.
 
 ## 5. Owner-configurable customer panel tied to custom fields
 
@@ -78,8 +78,8 @@ position per ticket (ADR 0006). That decides what it can and cannot answer:
 | Solved by a person or by an automation | Yes | `source` |
 | One-touch resolution, replies and solves per agent | Yes | Actor and comment on each row |
 | SLA breaches and attainment | Partly | A breach is time passing, not a change: the log has a row only when the SLA job notices one. Report from `ticket_sla_timer`, which holds targets, pauses and breach times |
-| Chat wait time, missed chats | No | `chat_session` (`queued_at`, `assigned_at`, `state`) |
-| CSAT | No | Nothing in the MVP collects a rating: no story and no table. It needs a PRD story first |
+| Chat wait time, first reply, duration, missed, ended after silence, turned into tickets, per agent | No | The `conversation` row (`started_at`, `first_accepted_at`, `ended_at`, `end_reason`, `agent_id`), `conversation_message` for the first agent reply, `conversation_offer` for declines, `conversation_ticket` for conversions (ADR 0014, ADR 0015; PRD section 19) |
+| Chat rating score | No | `conversation.rating_choice` (CHT-12, ADR 0014 section 10). There is still no rating for tickets |
 
 Four limits the Reports redesign should know:
 
@@ -95,5 +95,8 @@ Four limits the Reports redesign should know:
 
 Erasure (PRV-02) does not change any of these metrics: it removes typed text only.
 
-Recommendation: build the Reports screen on the "Yes" rows, SLA attainment from the timers and
-chat wait from chat sessions, and leave CSAT out until it has a story.
+Recommendation: build the ticket report on the "Yes" rows and SLA attainment from the timers.
+Build the conversation report from the conversation tables, and never add the two together
+(PRD section 19). Two limits for the conversation report: deleting old conversations (PRV-06,
+90 days for unlinked ones) lowers past totals unless RPT-01 stores period totals, the same
+decision as limit 2 above; and "missed" needs the PRD line named in ADR 0015 (conflict 2).

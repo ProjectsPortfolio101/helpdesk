@@ -1,12 +1,19 @@
 # ADR 0009: Sockets have one credential per namespace, join only rooms the server names, and prove their rights again before anything is replayed
 
 - Status: Proposed. Accepted when Mohsin signs gate G0.
+- **Amended by ARCH-05 (#212, 10 Dec 2026):** rooms and join rights for conversations, the
+  read-only colleague and a cap on watched chats. See "Amendment" below.
+- **Amended by ARCH-06 (11 Dec 2026):** the staff principal is read from `"user".role` through
+  `findActivePrincipal` (no `membership` table), the `/staff` handshake and re-validation
+  refuse a person held for email verification or without a confirmed second factor, and the
+  `/staff` handshake rate limit moves to CHT-05a. Effective when the amendment merges. See the
+  second "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
-- Story: ARCH-02b (#114), run 1 of 4. Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter,
+- Story: ARCH-02b (#114). Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter,
   connection state recovery), ADR 0002 (tenancy), ADR 0005 (sessions), ADR 0007 (audit) and
-  ADR 0008 sections 5 and 14 (one credential per operation, visitor credentials). The next ADRs of
-  this story cover sequencing and the outbox split, presence and routing, and the unverified
-  requester.
+  ADR 0008 sections 5 and 14 (one credential per operation, visitor credentials). Sequencing and
+  the outbox split are ADR 0010 as amended by ADR 0014, presence is ADR 0011, routing is
+  ADR 0015 and visitor identity is ADR 0016.
 - Longer than one page on purpose: it is realtime-dev's brief for every socket story.
 - Changed in fix round 1 (10 Dec 2026) after the security review of PR #186: connection state
   recovery off is the recommendation for the MVP, and section 8 says what the gate must also do
@@ -14,6 +21,119 @@
   carries the token generation (`gen`), and the token and the JWT each carry their own `typ`
   (sections 4 and 9, findings M2 and L2); `maxHttpBufferSize` and a cap on `/visitor` sockets
   per chat (sections 1 and 4, finding M3, decided in ADR 0010 section 9).
+
+## Amendment (ARCH-05, #212, 10 Dec 2026): rooms and join rights for conversations
+
+A chat is a conversation, not a ticket (ADR 0014). The namespaces, the two handshakes, the
+60-second re-validation, the kick, the recovery gate and the visitor credentials of this ADR
+stand. What changes: which rooms exist, who may join a conversation's room, a cap on watched
+chats, and two claims.
+
+**How to read every section below that carries no banner.** The old names are history, not a second
+truth: read `chat_session` and `chat_session_id` as `conversation` and `conversation_id`,
+`/chat/sessions/**` as `/widget/conversations/**` (visitor) or `/conversations/**` (staff),
+`chat_offer` as `conversation_offer`, `queue:changed` as `inbox:changed`, outbox events `chat.*` as
+`conversation.*`, "ADR 0012" as ADR 0015 and "ADR 0013" as ADR 0016. Where a sentence says a chat
+is, has or creates a ticket, it is superseded by ADR 0014 section 1. If the two readings still
+differ, ADR 0014 to 0016 and this amendment win.
+
+**C1. Rooms (replaces the table in section 5).** Names come only from `roomName`.
+
+| Room | Namespace | Carries | Who may be in it | Joined |
+| --- | --- | --- | --- | --- |
+| `t:<tenant>:agents` | `/staff` | presence only | every staff socket of the workspace | by the server at connect |
+| `t:<tenant>:agent:<user_id>` | `/staff` | chat offers, `inbox:changed` for my own chats, personal notifications | that user's sockets | by the server at connect |
+| `t:<tenant>:session:<auth_session_id>` | `/staff` | nothing; used to disconnect one session | that session's sockets | by the server at connect |
+| `t:<tenant>:inbox:all`, `t:<tenant>:inbox:group:<group_id>`, `t:<tenant>:inbox:group:none` | `/staff` | `inbox:changed {}` only | ADR 0015 section 12: by the agent's scope and groups | by the server at connect, corrected at every re-validation |
+| `t:<tenant>:conversation:<id>:staff` | `/staff` | the chat as staff see it: public messages, `chat:sync`, typing, lifecycle, visitor presence. Never a note | staff with `conversation.read` and the conversation in scope (`conversationInScope`, ADR 0015 section 11) | by the server for the agent who has it (at connect, on accept, at re-validation); a colleague on `chat:watch { conversation_id }` |
+| `t:<tenant>:conversation:<id>:visitor` | `/visitor` | the chat as the visitor sees it | sockets whose JWT is bound to that conversation | by the server at connect |
+| `t:<tenant>:ticket:<ticket_id>`, `t:<tenant>:view:<view_id>` | `/staff` | unchanged | unchanged | unchanged |
+
+- **C2.** The staff and visitor rooms of one conversation have different names. `roomName`
+  takes the namespace's kind and can never return one string for both (the premise of security
+  finding M1 on ADR 0010 is removed; its rule, no note in any chat room, is kept: ADR 0014 R31).
+- **C3. `chat:watch`.** `authoriseJoin` for a conversation loads the row in the caller's tenant
+  transaction and requires: it exists (RLS), it is open, the caller has `conversation.read`,
+  and `conversationInScope` is true. Any failure is `not_found`, audited as in section 6 with
+  `target_type: 'conversation'`. A ticket's scope is not consulted: a conversation has no
+  ticket.
+- **C4. The cap.** A socket may watch at most `MAX_WATCHED_CONVERSATIONS = 20` conversations,
+  inside the existing limit of 50 watched rooms. The 21st `chat:watch` is
+  `{ ok: false, error: 'limit' }` and joins nothing. Rooms the server joins (the agent's own
+  chats, the inbox rooms) count towards neither number. The agent app closes a tab's watch when
+  the tab closes.
+- **C5. The read-only colleague.** Being in the staff room gives reading and nothing else: a
+  colleague's `chat:send` is refused by the use case (ADR 0014 R16), their `chat:typing` is
+  dropped (R33), and they add notes over REST. A visitor's typing reaches everyone in the
+  staff room.
+- **C6. Re-validation (section 7).** For a visitor: the conversation is open, its credentials
+  have not ended and `gen` passes. For staff, each watched conversation room is re-checked with
+  C3, and the inbox rooms are worked out again from the agent's scope and groups: the socket
+  leaves those it lost and joins those it gained, within 60 seconds of the change.
+- **C7. `socket.data` (section 2)** holds `conversationId` instead of `chatSessionId`. The line
+  "a use case reads `ticket.requester_id`" no longer applies: a visitor has no user row and
+  writes as `sender = 'visitor'` of the JWT's conversation.
+- **C8. The visitor handshake (section 4)** reads the claims `typ`, `tenant_id`,
+  `conversation_id`, `gen`, `exp`; step 6 requires `ended_at IS NULL`. Once the browser
+  has started a conversation, the JWT and the visitor token also carry `vid` and `vid_iat`
+  (ADR 0016 R3, R4), which the handshake ignores; before that they carry neither.
+- **C9. Credentials (section 9)** are columns of `conversation` with the same names. A visitor
+  token whose signature and workspace are right, expired or not, has its `vid` and `vid_iat`
+  copied unchanged into the fresh credentials while `now - vid_iat < VISITOR_REMEMBER_DAYS`,
+  and dropped after that; `vid_iat` is never moved, so the identifier has a fixed life from the
+  browser's first chat (ADR 0016 R4). The answer is otherwise the same as for any expired token.
+  After a conversation ends, its JWT still works on the REST operations of ADR 0015 R18 for 15
+  minutes and opens no socket.
+- **C10. Connection state recovery (section 8)** is unchanged, and off stays the
+  recommendation (ADR 0014 question 10). If it is on, a restored room list is checked with C3
+  and the inbox rooms are rebuilt, never restored.
+
+"Fake clock" in these rows is ADR 0014 section 18 (T1, T2): the re-validation function is called
+with a `FakeClock`; no test waits 60 seconds.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| **Cross-workspace watch** (the two-tenant helper, `conversation-watch.realtime.test.ts`). B's agent sends `chat:watch` with A's `conversation_id`: `not_found`, one audit row in B's log, none in A's, and the socket receives nothing when A's visitor then writes. A's agent watching the same conversation receives the message (the positive control) | CHT-05a | a join crosses workspaces |
+| In one workspace: an agent with "my groups" watching a conversation of another group gets `not_found`; added to the group, the watch succeeds; removed again, the socket leaves within 60 seconds (fake clock) and gets `room:left` (C3, C6) | WS-09 | scope is not applied or not re-applied |
+| The 21st `chat:watch` on one socket is `limit`; after one `chat:unwatch` it succeeds; an agent with 10 chats of their own and 20 watched is not refused (C4) | WS-09 | the cap is missing or counts server joins |
+| Unit: for every conversation ID, `roomName(staff)` differs from `roomName(visitor)`; `parseRoomName` round-trips both; a `/visitor` socket is in exactly one room (C2) | the first story that attaches Socket.IO | the two rooms can share a name |
+| A visitor JWT for conversation 7 naming conversation 8 in any payload: `not_found`, nothing returned (section 5, kept) | CHT-05a | a visitor reaches another chat |
+
+**Question Mohsin checks at G0 (added, accept together):** an agent can keep up to 20
+colleagues' chats open to read at once; the 21st asks them to close one. The designer proposed
+20. Accept?
+
+## Amendment (ARCH-06, 11 Dec 2026): the staff principal without `membership`; who builds the `/staff` rate limit
+
+Accepted by Mohsin on 11 Dec 2026 with the step 2 plan; effective when this amendment merges.
+ADR 0005 as amended has no `membership` table and no transaction per request, and stores
+"deactivated" on the person's row. This ADR's design stands; five lines are brought in step, and
+each is marked where it stands.
+
+| Where | Said | Now |
+| --- | --- | --- |
+| Section 3, step 3 | "Inside the tenant transaction for that workspace ... (ADR 0005 item 4)" | One short `withTenant` for that workspace, calling the same function as the REST session hook. ADR 0005 item 4 is superseded by ADR 0005 K6 |
+| Section 3, step 4 | "The user must have a `membership` row (owner, admin or agent)" | `findActivePrincipal` (ADR 0005 K9) must return a person whose `"user".role` is `owner`, `admin` or `agent`, **and who is neither held for verification (`isHeldForVerification`, ADR 0005 K11) nor gated for two-factor (`two_factor_enabled` is false)**; otherwise `unauthorized` (corrected 13 Dec 2026, security review of PR #258, finding 1; ADR 0008 E4.3). A customer's session is refused, as before. A deactivated person has no principal |
+| Section 7, re-validation (a) | "the user is active and has a membership" | `findActivePrincipal` still returns a staff role, **and the person is still neither held nor gated**: the same check as step 4, with the injected clock. If it fails the socket is disconnected |
+| Section 7, the kick for "sign-out", "a revoked session" and "a deactivated agent (IAM-07)" | how the kick is raised was left to ADR 0010 section 8 | Unchanged, with one owner named for both paths (corrected 13 Dec 2026: sign-out had none): the realtime enabler before the first socket story adds the `access.revoked` enqueue to `revokeSessions` (`kind: 'user'`) and to `signOut` (`kind: 'session'`), each in the same transaction as its delete (ADR 0005 K8). Until then the 60-second bound is the guarantee |
+| Follow-ups, handshake rate limits | "CHT-01 (`/visitor`), IAM-05 (`/staff`)" | CHT-01 (`/visitor`), **CHT-05a (`/staff`)**: it is realtime-lane code, and no socket exists when IAM-05 merges |
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| `/staff` handshake: a deactivated agent with a live session row is refused `unauthorized`; a customer's session is refused; the same email at workspace B, active there, connects and joins only B's rooms | the first story that attaches Socket.IO | a deactivated person or a customer connects, or B is affected by A |
+| `/staff` handshake, held and gated: a staff person with a live session and `two_factor_enabled` false is refused `unauthorized`; an unverified owner is refused at 24 h 01 min after signup and connects at 23 h 59 min once enrolled (fake clock); an enrolled, verified agent connects (the positive control); the same email at workspace B, enrolled there, connects and joins only B's rooms | the first story that attaches Socket.IO | a held or gated person holds a `/staff` socket, or B is affected by A |
+| Re-validation, held and gated: an owner connected at 23 h 59 min is disconnected by the first re-validation after 24 h (fake clock, no real wait); a connected agent whose `two_factor_enabled` is set to false directly by the test helper, so that no session ends and no kick is sent, is disconnected within 60 seconds (fake clock) | the first story that attaches Socket.IO | a socket outlives the hold or the gate by more than 60 seconds |
+
+The handshake and re-validation use the two rules REST uses (`isHeldForVerification` in
+`packages/domain/src/auth/`, and the two-factor gate of ADR 0008 E4.2) on the principal
+`findActivePrincipal` already returns; no new query. A person can become gated while connected
+only by an admin's reset or by accepting an invitation on an existing account, and both end
+every session (ADR 0005 K8, K10), so the kick applies; re-validation is the bound if the kick
+is missed. An owner becomes held when the 24 hours pass; re-validation is the only signal, so
+the bound is 60 seconds.
+
+Forecast: prevents the socket server keeping its own idea of who is staff, and a stolen staff
+password opening the live stream before a second factor exists. Cheap to change.
 
 ## Context
 
@@ -137,6 +257,8 @@ next ADR). Revisit on the signals under "Revisit when".
 
 ### 2. What a socket carries
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** `chatSessionId` is `conversationId`, and a visitor has no user row (C7).
+
 `socket.data` is the socket's context. The handshake sets it and every reconnect replaces it.
 Only renewal and re-validation (section 7) change `expiresAt`, and only renewal changes `gen`; no
 gateway handler writes to it.
@@ -170,15 +292,17 @@ In this order; any failure is `unauthorized`:
 2. The `Origin` header must equal the workspace's own origin (scheme and host; `https`
    everywhere except local development). A missing `Origin` is refused. The cookie is sent by
    the browser on its own, so this is the cross-site check that the CSRF header is for REST.
-3. Inside the tenant transaction for that workspace, read the session from the request's cookie
+3. **Superseded in part (ARCH-06):** one short `withTenant`; "ADR 0005 item 4" is now ADR 0005 K6. Inside the tenant transaction for that workspace, read the session from the request's cookie
    with the same function the REST `session` hook calls in `apps/api/src/auth/` (ADR 0005 item
    4). A cookie from another workspace finds no row under RLS.
-4. The user must have a `membership` row (owner, admin or agent). A customer's session is refused.
+4. **Superseded (ARCH-06):** `findActivePrincipal` must return a person whose `"user".role` is `owner`, `admin` or `agent` (ADR 0005 K2, K9), and who is neither held for verification nor gated for two-factor (ADR 0008 E4.3; the second amendment above). The user must have a `membership` row (owner, admin or agent). A customer's session is refused.
 5. Set the context and join the rooms of section 5.
 
 Never read from `auth`, the query string or any header: a workspace, a user ID or a role.
 
 ### 4. Visitor handshake (`/visitor`)
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the claim is `conversation_id`, the conversation must be open (`ended_at IS NULL`), and the credentials carry `vid` and `vid_iat` once the browser has started a conversation (C8).
 
 In this order; any failure is `unauthorized`, except the cap of step 7:
 
@@ -219,6 +343,8 @@ next bootstrap (their next page view), and for the whole day if there is none.
 
 ### 5. Rooms
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the room table is replaced by C1; a conversation's room is joined on scope over the conversation, not over a ticket (C3), with a cap of 20 watched chats (C4).
+
 Names are built only by `roomName` in `packages/realtime/src/server/rooms/room-names.ts`, from
 `socket.data.tenantId` (for a join) or the transaction's workspace (for an emit). A name is a
 `RoomName` (a branded string type); `parseRoomName` turns one back into its parts.
@@ -247,7 +373,7 @@ Names are built only by `roomName` in `packages/realtime/src/server/rooms/room-n
 - **A view room carries no ticket data,** because which tickets are in a view depends on each
   agent's scope. The client refetches the view through REST, which applies the scope.
 - **In `/visitor`, a payload that names a chat must name the JWT's chat.** The message events of
-  the next ADR carry `chat_session_id` in both namespaces. The `/visitor` gateway compares it
+  ADR 0010 carry `chat_session_id` in both namespaces. The `/visitor` gateway compares it
   with `socket.data.chatSessionId` before any use case runs; a different value is `not_found`
   and nothing about that chat is returned (CHT-05a "A visitor cannot join another chat", CHT-10
   "Replay never crosses chats or workspaces"). It is the socket form of the G0 question 17
@@ -285,7 +411,7 @@ A right can end three ways; each has a bound.
 - **Re-validation.** Every socket has one timer. Every 60 seconds, and at `expiresAt` if that is
   sooner, it runs `revalidate(tx, context, rooms)` in one tenant transaction: (a) the principal is
   still good, with the same checks as the handshake steps that read the database (staff: the
-  session row exists and has not expired, the user is active and has a membership; visitor:
+  session row exists and has not expired, the user is active and has a membership (**superseded, ARCH-06:** `findActivePrincipal` still returns a staff role, and the person is neither held nor gated, ADR 0008 E4.3); visitor:
   `expiresAt` has not passed, the chat is `queued` or `active`, its credentials have not ended
   and `socket.data.gen` passes the generation check of section 9); (b) each watched room still
   passes `authoriseJoin`. If (a) fails the socket is disconnected. For each room that fails (b)
@@ -308,8 +434,10 @@ A right can end three ways; each has a bound.
   session, `t:<tenant>:agent:<user_id>` for every socket of a user, the `/visitor` chat room for
   a chat's credentials. Routes and use cases cannot import the realtime code
   (`repo-structure.md`), so how the kick travels from the use case that ends the right to the
-  socket server is part of the outbox split in the next ADR. Until that path exists, the
-  60-second bound is the guarantee.
+  socket server is part of the outbox split in ADR 0010 (section 8). Until that path exists, the
+  60-second bound is the guarantee. **Added by ARCH-06:** the realtime enabler before the
+  first socket story adds the `access.revoked` enqueue to `revokeSessions` (every session of a
+  person: `kind: 'user'`) and to `signOut` (one session: `kind: 'session'`), ADR 0005 K8.
 - **Always `disconnect(true)`.** A disconnect by the server is not recoverable: Socket.IO stores
   no session for it, so a kicked socket cannot come back through section 8.
 - **Writes are checked by the use case as well.** A handler that changes data calls a use case
@@ -383,6 +511,8 @@ and where we check:
   of ADR 0010 section 6 is the guarantee (PRD section 16).
 
 ### 9. Visitor credentials: rotation, reuse and tabs
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the columns live on `conversation`, and an expired token keeps its `vid` (C9).
 
 "A chat's credentials" are its current visitor token and every `visitor_jwt` issued for it.
 
@@ -532,7 +662,7 @@ is added to the named story's acceptance criteria by the orchestrator.
 | Room names: unit tests of `roomName` and `parseRoomName` (every name starts with `t:<tenant>:` and round-trips) | CHT-05a (unit) | a name without the workspace can be built |
 | Lint rule `no-direct-room-access` (`packages/eslint-config`, devops-engineer): `.join(`, `.leave(`, `.to(`, `.in(`, `.socketsJoin(`, `.disconnectSockets(` on a Socket.IO object, and `.emit(` on the server or a namespace, are errors outside `packages/realtime/src/server/rooms/` | the first story that attaches Socket.IO | a gateway builds a room name or emits without a room |
 | The `/visitor` event types accept no staff-only payload (a type test, `tsc`) | CHT-05a | an internal note type-checks as a visitor event |
-| Revoked session, deactivated agent: the socket is disconnected; with the kick switched off in the test, within 60 seconds (fake clock) | the first story that attaches Socket.IO | a revoked session keeps its socket |
+| Revoked session, deactivated agent, sign-out (**added, ARCH-06:** a sign-out disconnects that session's sockets and leaves the person's other session connected): the socket is disconnected; with the kick switched off in the test, within 60 seconds (fake clock) | the first story that attaches Socket.IO | a revoked session keeps its socket |
 | JWT expiry: `auth:expired` then a disconnect at `exp`; `auth:renew` with a good JWT keeps the socket; with a JWT for another chat or workspace it is disconnected | CHT-03 | expiry is ignored, or renewal accepts another chat |
 | Token rotation: the current token rotates; the previous one inside 30 seconds rotates (a lost answer); after 31 seconds, and any older one at any time, ends the credentials, the visitor sockets are disconnected, the JWT gets 404 on REST, and the body equals the answer to an expired token | CHT-03 | reuse is not detected, or a lost answer ends the chat |
 | The grace is used once: after a rotation granted under the grace, the token of the generation just before it, presented inside 30 seconds, ends the credentials; after the next normal rotation the grace works again. Ping-pong: two holders of one token bootstrap in turn every 10 seconds, and the third call ends the credentials | CHT-03 | two holders of one token can keep rotating each other and reuse is never detected (M2) |
@@ -558,8 +688,8 @@ is added to the named story's acceptance criteria by the orchestrator.
 | Lint rule `no-direct-room-access` | devops-engineer, with the first socket story |
 | Renovate: no auto-merge for `socket.io` and `@socket.io/redis-streams-adapter` | devops-engineer |
 | What the agent sees when a chat's credentials end | CHT-03 |
-| Handshake rate limits per IP address and per workspace (SEC-08): numbers | CHT-01 (`/visitor`), IAM-05 (`/staff`) |
-| How the kick reaches the socket server | the next ADR of this story |
+| Handshake rate limits per IP address and per workspace (SEC-08): numbers | CHT-01 (`/visitor`), IAM-05 (`/staff`) (**superseded, ARCH-06:** CHT-05a builds the `/staff` limit) |
+| How the kick reaches the socket server | ADR 0010 section 8 |
 
 ## Revisit when
 
@@ -580,7 +710,7 @@ is added to the named story's acceptance criteria by the orchestrator.
 
 1. **Two namespaces.** Staff and visitors never share a room, so an event for both sides of a
    chat is sent twice, once in each shape. Accept, over one shared room?
-2. **Connection state recovery: switch it off for the MVP (recommended; changed from run 1,
+2. **Connection state recovery: switch it off for the MVP (recommended; changed from the first draft of this ADR,
    and the same decision as ADR 0010 question 7).** Recovery gives a socket that dropped for
    under 2 minutes its missed events without a REST read. Three facts speak against it.
    Socket.IO sends the missed events before it checks who is asking (read in the library's

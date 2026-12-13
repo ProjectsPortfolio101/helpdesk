@@ -1,0 +1,5 @@
+// INFRA-03 fixture for the "no session-level app.tenant_id" rule, statement form. Linted as packages/services/src/ticket/ticket.repository.ts.
+// A bare SET lasts for the whole connection, so on a pooled connection the tenant would leak into the next request.
+import { sql } from 'drizzle-orm';
+
+export const setTenant = (tenantId: string) => sql`SET app.tenant_id = ${tenantId}`;

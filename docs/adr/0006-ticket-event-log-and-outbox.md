@@ -1,11 +1,170 @@
 # ADR 0006: Ticket history is an append-only log sealed by grants; side effects leave through a transactional outbox
 
 - Status: Proposed. Accepted when Mohsin signs gate G0.
+- **Amended by ARCH-05 (#212, 10 Dec 2026)** for conversations: see "Amendment" below.
+- **Amended by ARCH-06 (11 Dec 2026):** system emails go through the outbox as internal `auth.*`
+  events that are never sent to webhooks, and a job is a tenant job or a system job. Accepted by
+  Mohsin on 11 Dec 2026; effective when the amendment merges. See the second "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-01b (#113). Builds on ADR 0001 (BullMQ fed by the outbox), ADR 0002 (tenancy) and
   ADR 0003 (IDs). ADR 0007 covers the audit log.
 - Longer than one page on purpose: it carries the columns and rules that the build run and later
   stories follow literally.
+
+## Amendment (ARCH-05, #212, 10 Dec 2026): conversations
+
+A conversation is its own record and never a ticket (ADR 0014). This ADR's design of
+`ticket_event` and `outbox_event` stands. Four statements in it assumed a chat was a ticket;
+they are replaced, and the outbox gains conversation events.
+
+**How to read every section below that carries no banner.** The old names are history, not a second
+truth: read `chat_session` and `chat_session_id` as `conversation` and `conversation_id`,
+`/chat/sessions/**` as `/widget/conversations/**` (visitor) or `/conversations/**` (staff),
+`chat_offer` as `conversation_offer`, `queue:changed` as `inbox:changed`, outbox events `chat.*` as
+`conversation.*`, "ADR 0012" as ADR 0015 and "ADR 0013" as ADR 0016. Where a sentence says a chat
+is, has or creates a ticket, it is superseded by ADR 0014 section 1. If the two readings still
+differ, ADR 0014 to 0016 and this amendment win.
+
+| This ADR said | Now |
+| --- | --- |
+| Section 1: a chat message is a ticket change with source `end_user` | A chat message writes a `conversation_message` row and **no `ticket_event`** (ADR 0014 R10) |
+| Section 1: "a chat visitor always has a user row because `ticket.requester_id` is NOT NULL" | A visitor has no `user` row (ADR 0016 R1). A ticket gets its requester when an agent makes the ticket (ADR 0014 section 9) |
+| Section 1, lock order: "the ticket row before any `chat_session` row" | **The conversation row first; no use case holds a ticket lock and then takes a conversation lock** (ADR 0014 R12, R13). `lockTicket` and the `seq` trigger are unchanged for tickets |
+| Section 4: the event ID is "the webhook `X-Helpdesk-Event-Id`" | It is the `webhook-id` header (ADR 0008 amendment) |
+
+Rules added (A1 to A5):
+
+- **A1.** Every change to a conversation is written with its events **in the same transaction
+  as the change**: a `conversation_event` row through `appendConversationEvent(tx, ...)` where
+  ADR 0014 section 2 lists a type for it, and its outbox rows through
+  `enqueueOutboxEvent(tx, ...)`. A use case that changes a conversation and enqueues nothing is
+  a defect; so is one that enqueues outside the transaction.
+- **A2.** `conversation_event` is append-only, sealed by grants exactly as section 2 seals
+  `ticket_event`, and is in `APPEND_ONLY_TABLES`. Its `source` uses this ADR's vocabulary; a
+  visitor's step is `end_user` with `actor_id` NULL, so its check is
+  `CHECK (source <> 'agent' OR actor_id IS NOT NULL)`. Its payload is a closed schema of IDs,
+  enum values and timestamps, so the erasure function of section 3 has nothing to do there.
+- **A3.** The conversation outbox events are those of ADR 0014 section 13 and ADR 0015
+  section 12. `outbox_event.payload` stays thin: for the four events webhooks receive it is the
+  conversation facts (IDs, enum values, timestamps), never text, a name, an address or a URL.
+- **A4.** The relay (section 4) hands `conversation.*` events to the `realtime` queue, to
+  `chat-routing` (`started`, `ended`, `requeued`, `offered`), to the webhook queue (`started`,
+  `ended`, `ticket_created`, `rated` only) and to the email queue (`ended` and `transcript_requested`, for the
+  emailed copy of ADR 0016 section 6; the job data holds IDs only, never an address or text).
+- **A5.** A ticket made from a conversation is an ordinary ticket: its step 1 has source
+  `agent` (ADR 0014 section 9) or `end_user` (the offline form, an email reply), and its closed
+  payload gains `created_from: { conversation_id }`.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| A failure injected after the conversation change and before `COMMIT`: no conversation change, no `conversation_event`, no outbox row. After a commit: all three exist with one transaction ID (`xmin`) | CHT-05a (message), CHT-07 (end), CHT-11 (conversion) | A1: an event exists without its change, or a change without its event |
+| The app roles cannot UPDATE, DELETE or TRUNCATE `conversation_event` (`42501`); deleting its conversation removes its rows; the two-tenant helper: B reads and writes none of A's rows | the enabler story of ADR 0014 section 17 | A2 |
+| A type test: no conversation outbox schema has a free string key; the relay dead-letters an unknown `conversation.*` type | the enabler story | A3 |
+| The lock-order test of ADR 0014 (8 senders, a transfer, a conversion, a ticket update on the new ticket): no `40P01` | CHT-11 | the order of this amendment is broken |
+
+## Amendment (ARCH-06, 11 Dec 2026): system emails through the outbox, tenant jobs and system jobs
+
+Accepted by Mohsin on 11 Dec 2026 with the step 2 plan; effective when this amendment merges.
+It records the step 2 answers the architect's plan of 11 Dec 2026 numbers A3 (system emails)
+and A6 (jobs and tenants); the decision log is `docs/planning/step2-decisions.md` on `plan/P0`. Those are the plan's numbers, **not** rules A3 and A5 of the ARCH-05
+amendment above; the rules here are J1 to J6. Nothing in this ADR is superseded: section 4 gains
+the rules below, and section 6 gains an owner (INFRA-09 builds `enqueueOutboxEvent`,
+`drainOutbox`, the relay and `sendEmail`).
+
+Failures to prevent: a webhook subscriber receiving sign-in events; a secret resting in an outbox
+row; a job running with no tenant, or with every tenant at once.
+
+| Decision | Option | For | Against |
+| --- | --- | --- | --- |
+| System emails | An internal `auth.*` event family through the outbox; the worker makes the token (chosen) | One delivery path; nothing is sent for a change that rolled back; no secret at rest | A retry sends a second email with a new link |
+| | The API sends the email inline | Simplest | Breaks "side effects go through the outbox, never inline"; a mail can go out for a rolled-back signup |
+| | The token travels in the outbox payload | The link survives a retry | A usable secret in a table kept 14 days |
+| Jobs | Two declared kinds: tenant job and system job (chosen) | A job cannot start without a tenant; the all-tenant jobs are a short reviewed list | One wrapper and one list to maintain |
+| | A sentinel tenant ID for all-tenant jobs | No second kind | A magic value that a policy or a bug could match |
+| | A role that bypasses RLS for all-tenant jobs | Simple queries | ADR 0002 forbids it: no `BYPASSRLS` role exists |
+
+- **J1. System emails are outbox events of one internal family, `auth.*`.** Four types, added to
+  `OUTBOX_EVENT_TYPES` and to `WEBHOOK_EXCLUDED_EVENT_TYPES` by INFRA-09:
+  `auth.email_verification_requested { user_id }`, `auth.password_reset_requested { user_id }`,
+  `auth.sign_in_failures_noticed { user_id }`, `auth.invitation_requested { invitation_id }`.
+  The payload holds IDs only. They are written with `enqueueOutboxEvent(tx, ...)` in the use
+  case's transaction, like every other event. They are internal: not in PRD section 15's event
+  list, and never a webhook event.
+- **J2. No `auth.*` event ever reaches a webhook.** A spec-lint rule fails any type that starts
+  with `auth.` and is not in `WEBHOOK_EXCLUDED_EVENT_TYPES`. It works by prefix, so a later type
+  cannot be forgotten (ADR 0008 E6).
+- **J3. The worker makes the token; no secret is ever in an outbox row.** One job,
+  `apps/worker/src/jobs/email/send-auth-email.job.ts`, on the queue `email`. Inside
+  `withTenant` it loads the outbox row and the person, issues the token where the email carries
+  a link (ADR 0005 K5; an invitation's hash is stored on its `invitation` row), commits, then
+  calls `sendEmail`. Delivery is at least once (section 4): a retry issues a new token and the
+  older link stops working. The message ID is the outbox event ID. For an unknown email address
+  the API writes no outbox row; equal response time is IAM-01b's rule, not the outbox's.
+- **J4. Who builds what.** INFRA-09: the relay, `enqueueOutboxEvent`, `drainOutbox`, the
+  event-to-queue routing, the `email` queue, `sendEmail` with the SMTP provider that talks to
+  Mailpit, the four types with the lint, and the job with one real branch, the verification
+  email. IAM-01a adds the failures notice, IAM-01b the reset, IAM-07 the invitation. Email
+  wording lives in `packages/email/src/templates/`, because `email` may not import `i18n`
+  (`repo-structure.md`, dependency table).
+
+  Two routing rules (corrected 13 Dec 2026 with decision D13; this ADR was silent on an event
+  no queue consumes):
+  1. **A listed type with no route is done, never dead.** When the relay drains an event whose
+     type is in `OUTBOX_EVENT_TYPES` and no queue is interested in it, it marks the row done on
+     that first pass (`status = 'sent'`, `published_at` set, `attempts + 1`, as for a
+     handed-over row) and adds no job. The row never becomes `dead` and is never retried. A
+     route added later does not replay rows already marked done.
+  2. **A type outside the list is refused at enqueue.** `enqueueOutboxEvent` throws before it
+     inserts anything, so the caller's transaction rolls back. Section 4's hand-over rule
+     (unknown `type`: retried, then `dead`) stands as the backstop for a row that reached the
+     table another way.
+
+  So from step 2 every use case that inserts a person, or changes a listed `UserChangedField`,
+  enqueues `user.created` or `user.updated` in its transaction (TEN-01 signup and
+  verification, IAM-07), before any webhook consumer exists (INT-01a). Cost: a few outbox rows
+  nobody reads, kept 14 days (section 5).
+- **J5. A tenant job cannot run without a tenant.** A job is declared in code as a tenant job
+  or a system job. A tenant job is `(tx, data)`: the wrapper checks that `data.tenantId` is a
+  UUID, opens `withTenant` and passes only `tx`. A missing, empty or malformed tenant ID throws
+  BullMQ's `UnrecoverableError` before the handler, so the job goes to the failed set with the
+  reason `missing_tenant_id`, without running and without a retry. The failed set and the `dead`
+  outbox rows stay the dead-letter queue of section 4. There is no sentinel tenant ID and no
+  separate dead-letter queue. This is "the consumer sets the tenant" of section 4, done once in
+  the wrapper instead of in each job.
+- **J6. A system job reaches data only through `forEachTenant(fn)`**, which runs one
+  `withTenant` per workspace (ADR 0002 decision 3). It gets no pool and no other database
+  handle. One workspace failing is logged with the tenant ID only, and the loop continues. System
+  jobs are a frozen list, `SYSTEM_JOBS`, compared by a test with what is registered. TEN-02
+  ships it empty; INFRA-09 adds `outbox-sweep`, the 30-second sweep of section 4. Each later one
+  (retention, SLA tick, chat tick, key rotation, and `auth-cleanup`, ADR 0005 K13) is added by
+  its own story in a `security` PR.
+  The tenant list is read from the global `tenant` table until TEN-01 replaces that read with a
+  definer function (`list_tenants()`), with the host lookup decided at G0.
+
+**Forecast.** Prevents the three failures above. Cheap to change: the event names and the list
+are ours, and nothing outside the worker depends on the wrapper. Cost now: one more email on a
+retried job; one list to keep in step, with a test that fails when it is not. G4: unchanged from
+this ADR; the relay's `LISTEN` needs a direct connection, not a transaction-mode pooler. Revisit
+when a system job needs a query across workspaces that `forEachTenant` cannot express.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Spec lint: every `auth.*` type is in `WEBHOOK_EXCLUDED_EVENT_TYPES`; `WebhookEventType` refuses each of them | INFRA-09 | an `auth.*` type can be subscribed to |
+| No raw token in `outbox_event`, `audit_event` or a captured log line after each system email | INFRA-09, IAM-01b, IAM-07 | the raw value is found |
+| The job run twice for one event leaves at most one working link | INFRA-09 | both links work |
+| A job for workspace A carrying an event ID of workspace B finds no row and sends nothing | INFRA-09 | a mail is sent |
+| The verification mail reaches Mailpit; the test polls and fails once 60 s have passed (the PRD's deadline for TEN-01, not a wait) | INFRA-09, TEN-01 | no mail within one minute |
+| A tenant job with no, an empty or a non-UUID tenant ID is in the failed set, and a spy shows its handler never ran | TEN-02 | the handler runs, or the job retries |
+| A job for A reads none of B's rows by ID, and an insert labelled B is refused (`42501`) | TEN-02 | either succeeds |
+| `SYSTEM_JOBS` equals the registered system jobs | TEN-02, INFRA-09 | a system job exists outside the list |
+| In a sweep, A's drain throws and B is still drained | INFRA-09 | B's events wait |
+| An event of a listed type with no route is `sent` after one drain, with no job in any queue, and is not `dead` after any number of sweeps (fake clock); `enqueueOutboxEvent` with a type outside `OUTBOX_EVENT_TYPES` throws and no row is inserted; A's drain leaves B's unrouted event untouched | INFRA-09 | the row is retried or becomes `dead`, a job is added, an unlisted type is stored, or B's row changes |
+
+**Questions Mohsin checks at G0 (added, answered 11 Dec 2026 with the step 2 plan).** Sign-in
+emails (verify your address, reset your password, the failed sign-in notice, an invitation) are
+sent by the background worker a moment after the action, and are never offered to webhooks:
+**accepted.** A retried email carries a fresh link and the earlier one stops working:
+**accepted.**
 
 ## Context
 
@@ -62,6 +221,8 @@ after COMMIT: can be lost like option 2, and jobs are never enqueued from a requ
 ## Decision
 
 ### 1. `ticket_event`: one row per step
+
+> **Amended by ARCH-05 (see the amendment at the top of this file):** a chat message writes no `ticket_event`, a visitor has no `user` row, and the lock-order sentence that names `chat_session` is replaced.
 
 A row is everything one source changed on one ticket in one go. An agent's submit that sets the
 status and adds a reply is one row. Each trigger, automation or macro that then changes the
@@ -208,6 +369,10 @@ Arrives with PRV-02a as its own migration (next free number), not in this story'
 
 ### 4. `outbox_event`
 
+> **Amended by ARCH-05 (see the amendment at the top of this file):** the outbox also carries `conversation.*` events (A1, A3, A4), and the event ID is sent as `webhook-id`.
+>
+> **Amended by ARCH-06 (see the second amendment at the top of this file):** the outbox also carries the internal `auth.*` events, which are never sent to webhooks (J1 to J4); "the consumer sets the tenant" is done by the tenant-job wrapper (J5); the 30-second sweep is the system job `outbox-sweep` (J6).
+
 Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
 
 | Column | Type and rule | Meaning |
@@ -293,6 +458,8 @@ Migration `0013_outbox.sql`. Not append-only: the worker marks rows.
   the event) and `dead` rows after 30 days, per tenant.
 
 ### 6. Where the code goes
+
+> **Amended by ARCH-06 (see the second amendment at the top of this file):** INFRA-09 builds `enqueueOutboxEvent`, `drainOutbox` and the relay, with `sendEmail` and the system email job (J4).
 
 | What | Where | Built by |
 | --- | --- | --- |

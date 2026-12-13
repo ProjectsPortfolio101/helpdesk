@@ -1,0 +1,13 @@
+# Fixture: three spellings that a plain substring ban would miss: bracket access, upper case and a bracketed github.
+name: evasions
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "${{ github.event['pull_request']['title'] }}"
+          echo "${{ GITHUB.EVENT.PULL_REQUEST.BODY }}"
+          echo "${{ github['event'].comment.body }}"

@@ -140,6 +140,17 @@ and opens a PR → code-reviewer and test-engineer verify every scenario → sec
 applies → Mohsin approves `security` PRs on GitHub (G2) → orchestrator merges. Mohsin merges each
 `plan/<phase>` PR when he signs the phase gate. Full detail: `.claude/agents/orchestrator.md`.
 
+**Design check for built screens** (Mohsin, 11 Dec 2026). Every story that builds or changes a
+screen with an approved spec in `docs/design/specs/` also gets Playwright screenshot tests at 1280
+and 375 px, one per state the spec draws, tagged `@<ID>` and `@visual`; test-engineer writes them in
+Mode 1 with the other tests. When the last story of a screen spec package is in review, the
+orchestrator asks product-designer for a design check: the screenshots at the PR head against the
+package's mock-ups, each difference marked accept or fix. Fixes go back through the fix loop on that
+PR, or become follow-up issues for stories already merged. Once the designer accepts a screen, its
+screenshots become committed baselines, so a later change to an approved screen fails CI until a
+reviewed PR updates the baseline on purpose. Baselines are rendered in the Playwright Docker image,
+so the Mac mini and CI produce the same pixels.
+
 ## Pull requests
 
 Use `.github/pull_request_template.md`. Title `<ID>: <story title>`. The body starts with
