@@ -4,7 +4,7 @@
   "phases": {
     "P0": {
       "name": "Foundations",
-      "budget_usd": 1200
+      "budget_usd": 1450
     },
     "P1": {
       "name": "Core ticketing",
