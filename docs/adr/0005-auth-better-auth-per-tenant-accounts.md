@@ -134,9 +134,16 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   `checkPassword` runs a dummy argon2id check for an unknown email. A fourth method needs a
   change to this ADR. **There is no transaction per request:** the `tenant-context` plugin only
   resolves the tenant ID; the session hook runs one short `withTenant` to load the principal;
-  the use case opens its own `withTenant`. A backoff delay or a password hash never holds a
-  database connection. `packages/services/src/identity/` also holds `issueAuthToken`,
-  `claimAuthToken`, `revokeSessions` and `findActivePrincipal`.
+  the use case opens its own `withTenant`. **A backoff delay never holds a database
+  connection. One argon2id run inside a port call does** (corrected 13 Dec 2026: `checkPassword`
+  and `setPassword` hash inside the caller's `tx`, so the earlier sentence "or a password hash"
+  was false as the port is designed). It is bounded by the sign-in rate limits (INFRA-11) and
+  the held-request cap (IAM-01a). Cost: under a flood each in-flight hash holds one pool
+  connection for the length of one hash; that length is not measured. Follow-up: the first
+  `@perf` story measures it and sizes the pool. `packages/services/src/identity/` also holds
+  `issueAuthToken`, `claimAuthToken`, `revokeSessions` and `findActivePrincipal`, and
+  `findValidAuthToken(tx, hash, purpose, now)`, which IAM-02a adds: it reads a token without
+  claiming it (the pending second step survives a wrong code and is claimed on success).
 - **K7. Two-factor is our own code and tables** (IAM-02a). The Better Auth two-factor plugin is
   not enabled. `auth_two_factor`: the secret under AES-256-GCM from `node:crypto`, a key version,
   `verified` default false, `last_used_step`, `failed_count`, `locked_until`.
@@ -245,8 +252,8 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 **Not proven by the spike: the list now.** Owned, each with a check above: email verification,
 password reset, lockout, recovery codes, TOTP code reuse, invitations. Still open: session
 expiry (IAM-01a), key rotation (IAM-02b), admin reset of a second factor (IAM-02), argon2id cost
-under load, rate limits (SEC-08, INFRA-11), the Socket.IO handshake (ADR 0009), the V1 linking
-items, and a customer's session on staff operations (403 by the audience check of ADR 0008
+under load (one hash holds one connection, K6; measured by the first `@perf` story), rate
+limits (SEC-08, INFRA-11), the Socket.IO handshake (ADR 0009), the V1 linking items, and a customer's session on staff operations (403 by the audience check of ADR 0008
 section 5, tested by IAM-05; there is no `membership` to be missing).
 
 **Follow-ups this amendment causes.**
@@ -257,6 +264,7 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | How `tenant.activated_at` is written: the API role has no UPDATE on `tenant` (migration `0002`) | TEN-01, under ADR 0002 |
 | Enqueue `access.revoked` from `revokeSessions`, so a deactivated agent's socket drops | the realtime enabler before the first socket story (ADR 0009) |
 | Public routes check `tenant.activated_at` | the first KB, web form, widget and inbound email stories |
+| Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
 | G4 checklist: the cookie-signing key and the two-factor key list come from a secrets manager; invitation rows are purged | G4 gate file |
 
 **Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
