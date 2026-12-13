@@ -51,7 +51,7 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-05 Redesign the chat around conversations. Nothing changes for users yet: a chat is now a conversation that creates no ticket until someone turns it into one, as set out in ADRs 0014 to 0016. (Issue #212, PR #219)
 - ARCH-04a Choose the visual direction with four mood boards. Nothing changes for users yet: Mohsin chose direction A, calm and refined, with the Inter font; the boards are in `docs/design/moodboard`. (Issue #214, PR #222)
 - ARCH-06 The step 2 decisions are written into the architecture decision records. Nothing changes
-  for users yet: ADRs 0005 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
+  for users yet: ADRs 0002 and 0006 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
   the audit log and the API contract will work. (Issue #257, PR #258)
 - Mohsin's step 2 decisions on sign-in, two-factor sign-in and invitations are in the product
   requirements document. Nothing changes for users yet, and the repo copy remains the only master.
