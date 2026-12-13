@@ -20,7 +20,7 @@ two-factor, deactivation and the unverified-account rule are our own code.
 
 **What this amendment records.** The step 2 answers are numbered A1 to A9 in the architect's plan
 of 11 Dec 2026; Mohsin's decisions on it are in `docs/planning/step2-decisions.md` on `plan/P0`.
-The rules here are numbered K1 to K12 so that no label is used twice across the ADRs (ADR 0006
+The rules here are numbered K1 to K13 so that no label is used twice across the ADRs (ADR 0006
 already has rules A1 to A5). The stories build from the rules, not from the plan.
 
 | Step 2 answer | Rules here | Also in |
@@ -30,6 +30,7 @@ already has rules A1 to A5). The stories build from the rules, not from the plan
 | A4: how "deactivated" is stored | K9, K10 | ADR 0009 amendment |
 | A8: unverified accounts, with decision D4 (a) | K11, K12 | ADR 0008 E4 |
 | A9: one transaction per use case, not per request | K6 | ADR 0008 E3 |
+| Not a step 2 answer: the security review of PR #258, finding 3 (13 Dec 2026) | K13 | ADR 0006 J6 |
 
 **Findings.** F1: migration `0003_identity.sql` already has `"user"` with `role` (checked, four
 values, no default), `email`, `is_verified`, primary key `(tenant_id, id)` and
@@ -76,7 +77,7 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 | "Not proven by the spike" | the list | the list at the end of this amendment |
 | Questions 2, 3 and 6 | as asked on 9 Dec 2026 | what 11 Dec 2026 changed is at the end of this amendment |
 
-**Rules (K1 to K12).**
+**Rules (K1 to K13).**
 
 - **K1. One person table.** Better Auth's user model is mapped onto the existing `"user"` table
   (`emailVerified` maps to `is_verified`). There is no `auth_user` table.
@@ -232,6 +233,42 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   | Customer (`end_user`) | Held at once: grace 0 (WEB-05) |
   | Invited agent or admin | Never held: the invitation token proves the mailbox |
 
+- **K13. Ended sign-in rows are deleted by a clean-up job** (added 13 Dec 2026, security
+  review of PR #258, finding 3). K8.3 deletes an expired session only when its cookie comes
+  back; a session on a lost device, a used or expired token and an ended invitation are never
+  touched again. Those rows hold a user agent, token hashes and an invitee's email address, and
+  with no rule they are kept for good. One system job, `auth-cleanup`, on `SYSTEM_JOBS`, runs
+  once a day through `forEachTenant` (ADR 0006 J6): one `withTenant` per workspace, as
+  `helpdesk_worker`, calling one use case, `purgeEndedSignInRows(tx, now)` in
+  `packages/services/src/identity/`. It deletes:
+
+  | Table | A row is deleted when | Kept after that |
+  | --- | --- | --- |
+  | `auth_session` | it is past its idle or absolute limit for its owner's role, by the same rule and the same constants the session hook uses (IAM-01a's session-lifetime rule in `packages/domain/src/auth/`); one statement that joins `"user"` for the role | not at all: gone at the first run after the limit |
+  | `auth_token` | `used_at` is set, or `expires_at` has passed | not at all |
+  | `invitation` | it was accepted, revoked or has expired | **30 days** after `accepted_at`, `revoked_at` or `expires_at`, whichever ended it (**proposed; Mohsin to confirm**). Until then the Team page can show what became of it, and a used link still answers "already been used" (IAM-07); after it the link answers "not valid" |
+
+  1. `now` is the injected clock, never SQL `now()`. The job is safe to run twice.
+  2. **It is silent, like an expiry (K8.3, D9):** no audit row, no outbox event, no socket
+     kick. An expired session already opens nothing; the job only removes the row.
+  3. An open invitation and an unused, unexpired token are never deleted by it.
+  4. `auth_verification` (K4) is not covered: no MVP flow writes it. The V1 story that first
+     writes it adds it to this job.
+  5. **A session row holds no IP address.** `AuthPort.createSession` takes none (K6), and
+     INFRA-10 leaves Better Auth's `ipAddress` field unset. The address of a sign-in is in the
+     audit row only, and is blanked at 30 days (ADR 0007). I could not verify whether Better
+     Auth 1.7.29 fills that field by itself when a session is created through its server API;
+     INFRA-10's check below settles it.
+  6. The job's story grants `helpdesk_worker` `SELECT` and `DELETE` on the three tables where
+     INFRA-10's and IAM-07's migrations did not.
+
+  Options: one daily system job (chosen; the retention job of PRV-03 has the same shape, and
+  the rows are small); delete on the next write to the same table (no job, but a workspace
+  nobody signs in to keeps its rows for good); `pg_cron` (a stack change, and it would need a
+  role that crosses workspaces). Owner: a story the orchestrator files. Recommended: beside
+  PRV-03 in P6; **it must merge before G4**, when real personal data first arrives. Until then
+  the data is demo data (CLAUDE.md rule 7).
+
 **Nothing public before activation (K12, TEN-01; corrected 13 Dec 2026, code review of PR #258,
 finding 5).** The hold on a workspace is default deny, like the two holds on a session (ADR
 0008 E4): a public operation nobody marked is refused, so no later story can forget a check.
@@ -293,7 +330,9 @@ If the reviewer refuses either, the story stops and the orchestrator asks Mohsin
 codes that can be read back, a removed agent signing in again as a customer, and a public help
 centre run from an unproven mailbox. Cost of changing later: the table shapes (K1, K2, K4) are a
 **one-way door** once real accounts exist; the transaction rule (K6) is expensive after the
-first ten routes; the port's methods, the token module, K9 and the grace numbers are cheap. Cost
+first ten routes; the port's methods, the token module, K9, the grace numbers and the clean-up
+job with its 30 days (K13) are cheap. K13 prevents a user agent, a token hash or an invitee's
+address being kept with no time limit; it costs one daily job of three deletes per workspace. Cost
 now: about 1.5 dev-days more of our own code than the plugin route, two more keys (the two-factor
 key list and `RECOVERY_CODE_KEY`, D12) and a rotation runbook for the first. G4: nothing here blocks the move. Sessions and tokens are rows
 and there is no per-process state; all three keys come from a secrets manager. Revisit when a Better
@@ -322,6 +361,8 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | Mail for an address of a workspace with `activated_at` null is handled exactly as mail for an unknown address: no ticket, no row in that workspace; the same mail after activation creates the ticket; mail for active workspace B is unaffected | the first inbound email story (EML-01) | mail reaches a workspace before its owner verified |
 | An unverified owner inside the 24 hours with no confirmed second factor gets 403 `two_factor_enrolment_required` on an admin operation and 2xx on the five marked ones; after confirming a code the admin operation answers; at 24 h 01 min (fake clock) it is 403 `email_verification_required` | IAM-02a (TEN-01 owns the hold) | the owner reaches the admin area with one factor, or enrolment is held inside the 24 hours |
 | Only `apps/api/src/auth/**` imports `better-auth` | INFRA-03 | any other file imports it |
+| After `createSession`, and after a sign-in through the route, the `auth_session` row holds no IP address (K13.5) | INFRA-10 (the port), IAM-01a (the route) | an address is stored on a session row |
+| `purgeEndedSignInRows` with a fake clock, run inside `withTenant(A)`: an agent's session idle for 12 h 01 min is deleted and one idle for 11 h 59 min is kept; a session past the absolute limit is deleted although it was used a minute ago; a customer's session follows the customer limits; a used token and an expired token are deleted, an unused unexpired one is kept; an invitation accepted, revoked or expired 31 days ago is deleted, one ended 29 days ago is kept, an open one is kept. No `audit_event` and no `outbox_event` row is written. Workspace B's rows of the same ages are all still there, and running it for B then deletes B's only. `auth-cleanup` is in `SYSTEM_JOBS` | the clean-up story (K13) | a live row is deleted, an ended row survives a run, the job writes an audit row or an event, or a run for A changes B |
 
 **Not proven by the spike: the list now.** Owned, each with a check above: email verification,
 password reset, lockout, recovery codes, TOTP code reuse, invitations. Still open: session
@@ -339,7 +380,9 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | Enqueue `access.revoked` from `revokeSessions`, so a deactivated agent's socket drops | the realtime enabler before the first socket story (ADR 0009) |
 | Public routes check `tenant.activated_at` (**superseded 13 Dec 2026:** the `tenant-context` plugin refuses by default, "Nothing public before activation") | TEN-01 builds the refusal, the mark and the generated test; the first inbound email story (EML-01) builds the one check outside the plugin; the KB, web form and widget stories add nothing |
 | Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
-| G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; invitation rows are purged | G4 gate file |
+| G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; the clean-up job of K13 is running (it purges ended sessions, tokens and invitations) | G4 gate file |
+| The clean-up job for ended sign-in rows (K13): `auth-cleanup`, `purgeEndedSignInRows`, the grants and the fitness row above | a new story the orchestrator files; recommended beside PRV-03 (P6), and before G4 without exception |
+| Erasing a person (PRV-02a) also deletes the `invitation` rows sent to that person's address. An invitee who never accepted has no `"user"` row, so erasure does not find them: revoking the invitation and K13 remove the address within 30 days. Whether that is soon enough is a question for Mohsin | PRV-02a's refinement (orchestrator); the question goes to Mohsin |
 
 **Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
 except where a line below says otherwise.
@@ -353,6 +396,17 @@ except where a line below says otherwise.
 4. "We own the three glue pieces" (9 Dec 2026): **now four.** The fourth is two-factor (D1 (a)).
 5. New: what an owner can do before verifying their email: **D4 (a)** (K12).
 6. New: if INFRA-10 fails a proof, a new ADR proposes dropping Better Auth (the stop rule).
+7. New (13 Dec 2026), accept together with 8: until the owner has verified their email, anyone
+   opening the workspace's help centre, web form or chat widget sees the same "not found" as
+   for a workspace that does not exist, and mail sent to it is treated as mail to an unknown
+   address. Signing in, resetting a password, verifying the email and accepting an invitation
+   still work (K12). Recommended: accept.
+8. New (13 Dec 2026): old sign-in records are deleted once a day. An expired session and a
+   used or expired link go at once. **An invitation that was accepted, cancelled or has
+   expired is kept for 30 days and then deleted (proposed; Mohsin to confirm).** A shorter
+   time removes the invitee's address sooner; a longer one lets the Team page show old
+   invitations for longer. Recommended: 30 days, the time the audit log keeps an IP address
+   (K13).
 
 ## Context
 
@@ -469,7 +523,7 @@ Capability checks are **pure functions** in `packages/domain/src/permissions/`.
 
 ## Evidence
 
-> **Read with the ARCH-06 amendment at the top of this file:** this section records the spike as it ran on 9 Dec 2026, with `auth_user`, a `membership` table and Better Auth's two-factor plugin. It is the evidence for option A, not the design: the design is rules K1 to K12.
+> **Read with the ARCH-06 amendment at the top of this file:** this section records the spike as it ran on 9 Dec 2026, with `auth_user`, a `membership` table and Better Auth's two-factor plugin. It is the evidence for option A, not the design: the design is rules K1 to K13.
 
 Evidence commit (last commit containing `spikes/auth/`): `2c80ab0cc86396531b09f706d217190e2b7ee97f` on
 `story/ARCH-02c-auth-spike`. Node 26.14.0, pnpm 12.26.0, `postgres:18.7-alpine`, 9 Dec 2026. The test file

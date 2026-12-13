@@ -136,7 +136,8 @@ row; a job running with no tenant, or with every tenant at once.
   handle. One workspace failing is logged with the tenant ID only, and the loop continues. System
   jobs are a frozen list, `SYSTEM_JOBS`, compared by a test with what is registered. TEN-02
   ships it empty; INFRA-09 adds `outbox-sweep`, the 30-second sweep of section 4. Each later one
-  (retention, SLA tick, chat tick, key rotation) is added by its own story in a `security` PR.
+  (retention, SLA tick, chat tick, key rotation, and `auth-cleanup`, ADR 0005 K13) is added by
+  its own story in a `security` PR.
   The tenant list is read from the global `tenant` table until TEN-01 replaces that read with a
   definer function (`list_tenants()`), with the host lookup decided at G0.
 

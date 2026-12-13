@@ -106,7 +106,7 @@ Accepted by Mohsin on 11 Dec 2026 with the step 2 plan and decisions D1 (a), D2 
 effective when this amendment merges. It records the step 2 answers the architect's plan of
 11 Dec 2026 numbers A2 and A8 (the contract side), A5 (401 or 404) and A9 (hook order); the
 decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
-here are E1 to E7; the sign-in rules they point to are K1 to K12 in ADR 0005.
+here are E1 to E7; the sign-in rules they point to are K1 to K13 in ADR 0005.
 
 **Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
 twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
