@@ -222,6 +222,7 @@ describe('@INFRA-15 the leak check opens a fixed number of connections however m
   );
 });
 
+// Today each handle has its own connection, so these guard against carry-over only if connections are ever shared.
 describe("@INFRA-15 one tenant's context never carries over into the next query", () => {
   /** One step: which tenant's handle runs, and whether Postgres must refuse the query. */
   type Step = { who: 'a' | 'b'; refused?: true };
@@ -259,6 +260,55 @@ describe("@INFRA-15 one tenant's context never carries over into the next query"
       }
     },
   );
+});
+
+describe('@INFRA-15 un-awaited calls on one handle never share a transaction', () => {
+  const TICKET_CALLS_PER_HANDLE = 10;
+
+  it('@unit @security ten un-awaited ticket queries per handle, with a refused one between, each see only their own tenant', async () => {
+    const { a, b } = await twoTenants(stack);
+    // Warm both connections first. A handle opens its connection on the first query, so without this the
+    // parallel calls would each open their own connection, share nothing, and pass even with no queue.
+    await a.query('SELECT 1 AS one');
+    await b.query('SELECT 1 AS one');
+
+    const tickets = (handle: typeof a) =>
+      handle.query<{ tenant_id: string }>('SELECT tenant_id::text FROM public.ticket');
+    const refused = (handle: typeof a) =>
+      handle.query('SELECT tenant_id::text FROM public.table_that_does_not_exist');
+    // One refused query sits in the middle of each handle's batch. Without the queue all of a handle's
+    // calls share one transaction, the refusal aborts it, and every ticket query after it fails with
+    // 25P02. Ten identical queries alone would not show that: they all see the same tenant either way.
+    // Nothing is awaited between calls: all 22 are in flight at once.
+    const batch = (handle: typeof a) => [
+      ...Array.from({ length: TICKET_CALLS_PER_HANDLE / 2 }, () => tickets(handle)),
+      refused(handle),
+      ...Array.from({ length: TICKET_CALLS_PER_HANDLE / 2 }, () => tickets(handle)),
+    ];
+    const settled = await Promise.allSettled([...batch(a), ...batch(b)]);
+
+    const perHandle = TICKET_CALLS_PER_HANDLE + 1;
+    settled.forEach((outcome, index) => {
+      const owner = index < perHandle ? a : b;
+      const position = index % perHandle;
+      const label = `call ${position} on tenant ${owner === a ? 'A' : 'B'}`;
+      if (position === TICKET_CALLS_PER_HANDLE / 2) {
+        expect(outcome.status, `${label} must be refused`).toBe('rejected');
+        expect(String((outcome as PromiseRejectedResult).reason)).toMatch(
+          /table_that_does_not_exist/,
+        );
+        return;
+      }
+      expect(outcome.status, `${label}: ${String((outcome as PromiseRejectedResult).reason)}`).toBe(
+        'fulfilled',
+      );
+      const rows = (outcome as PromiseFulfilledResult<{ tenant_id: string }[]>).value;
+      // Rows must exist: a call that lost its tenant context returns zero rows, and for an intruder
+      // check zero rows would be a false pass.
+      expect(rows.length, `${label} saw no ticket`).toBeGreaterThan(0);
+      expect(new Set(rows.map((row) => row.tenant_id)), label).toEqual(new Set([owner.id]));
+    });
+  });
 });
 
 describe('@INFRA-15 the leak check still fails when row-level security is wrong', () => {
