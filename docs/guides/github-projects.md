@@ -9,10 +9,10 @@ phone. The PRD, ADRs and gates stay in `docs/`.
 | --- | --- | --- |
 | **Issues** | One per story, titled `<ID>: <title>`, body in the story template with the Gherkin from the PRD | Orchestrator creates and refines them at phase start |
 | **Milestones** | One per phase, P0 to P6, with a due date. The progress bar is the phase burndown | Already created; you change due dates |
-| **Labels** | `story`, phase `P0`-`P6`, `epic:<CODE>` (17), `agent:<owner>` (8), `security`, `blocked`, `needs-mohsin`, `gate`, `weekly-summary`, `dependencies` | Already created; orchestrator applies them |
+| **Labels** | `story`, phase `P0`-`P6`, `epic:<CODE>` (17), `agent:<owner>` (8), `security`, `blocked`, `needs-mohsin`, `gate`, `weekly-summary`, `dependencies` | Already created; orchestrator applies them. The `pr-policy` check adds `security` itself (see PR checks below) |
 | **Project board** "Helpdesk build" | Status per story: Backlog, Ready, In progress, In review, Needs Mohsin, Done | GitHub moves cards on add and merge; the orchestrator moves the rest with `scripts/board.sh` |
 | **Pull requests** | One per story; body starts `Closes #<issue>` | Dev agents open them; `scripts/merge-gate.sh` refuses a PR without it |
-| **Actions** | `secret-scan` (gitleaks), `codeql`, `weekly-summary`, Dependabot; `verify` CI arrives with INFRA-01 | Workflows are CODEOWNERS-protected |
+| **Actions** | `pr-policy` (checks each PR body and title, adds `security`), `secret-scan` (gitleaks), `codeql`, `weekly-summary`, Dependabot; `verify` CI arrives with INFRA-01 | Workflows are CODEOWNERS-protected |
 
 A story's life on the board:
 
@@ -121,6 +121,20 @@ Then, after the first story issue exists, test: `scripts/board.sh <issue-number>
    once it has run at least once, which `gitleaks` already has.
 4. Restart the orchestrator session on the Mac (`git pull` on `main` first) so it reads the new
    instructions.
+
+## PR checks
+
+Two checks run on every pull request to `main`. Full details, and what to do when one fails, are in
+[PR policy check](../ops/pr-policy.md).
+
+- **`pr-policy`** checks the title and the body. It fails a PR that lacks a `Closes #<issue>` line,
+  has no scenario table, or still says TODO or TBD. Edit the title or body and the check runs again.
+- **`security` label**: the check adds it when the PR changes a security path, such as the database
+  policies, sign-in code or inbound webhooks. It never removes the label. The orchestrator still adds
+  it by hand where a reviewer judges that personal data is touched.
+
+The check is advisory until Mohsin makes it required in the `main` ruleset. Until then, a failed check
+does not block a merge, but the merge gate still refuses the same faults.
 
 ## Dependabot pull requests
 
