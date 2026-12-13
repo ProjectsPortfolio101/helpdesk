@@ -45,9 +45,10 @@ older than 30 days.
 
 Follow-ups: the G0 gate file's G4 line still names `AUDIT_IP_HASH_KEY` (orchestrator); the gate
 note gave the column drop to IAM-01, and the step 2 plan moved it to INFRA-12 with the helper.
-The audit action `membership.role_changed` (section 1, and `auditActions` in the contract) keeps
-its name: it names an action, not a table, and ADR 0005 as amended has no `membership` table.
-Whether to rename it is a contract change for IAM-07's refinement, not decided here.
+The audit action for a change of role is `user.role_changed` (section 1, and `auditActions` in
+the contract): IAM-07 renames it from `membership.role_changed` in its security PR, because ADR
+0005 as amended has no `membership` table (corrected 13 Dec 2026, when IAM-07's refinement took
+the rename; until IAM-07 merges the contract still carries the old name).
 
 ## Context
 
@@ -112,7 +113,7 @@ Migration `0014_audit.sql`.
 | `tenant_id` | `uuid NOT NULL DEFAULT nullif(current_setting('app.tenant_id', true), '')::uuid REFERENCES tenant (id) ON DELETE CASCADE` | ADR 0002. |
 | `id` | `uuid NOT NULL DEFAULT uuidv7()` | ADR 0003. |
 | `area` | `text NOT NULL CHECK (area IN ('sign_in', 'team', 'rules', 'settings', 'data'))` | The screen's first filter. Fixed when the row is written. |
-| `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `membership.role_changed`, `trigger.updated`, `export.requested`, `user.erased`. |
+| `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `user.role_changed` (**amended, ARCH-06:** renamed from `membership.role_changed` by IAM-07), `trigger.updated`, `export.requested`, `user.erased`. |
 | `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in (a failed sign-in). |
 | `actor_id` | `uuid`, `CHECK ((actor_type = 'user') = (actor_id IS NOT NULL))` | Who did it. No foreign key, on purpose: nothing that happens to a user row may touch the log. |
 | `target_type` | `text CHECK (target_type ~ '^[a-z][a-z_]*$')` | The object: `user`, `trigger`, `sla_policy`, `tenant_settings`, `session`. |

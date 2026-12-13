@@ -61,6 +61,8 @@ helpdesk/
 │   │       ├── main.ts                     Starts every worker, graceful shutdown
 │   │       ├── config/                     env.ts
 │   │       ├── queues/                     <queue>.queue.ts: queue name, payload schema, Valkey connection
+│   │       │   └── tenant-job.ts           The tenant-job wrapper: checks data.tenantId, opens withTenant, passes only tx to the handler (ADR 0006 J5; TEN-02)
+│   │       ├── commands/                   Runs started by hand, never on a schedule; each starts one job that is declared like any other (first: rotate-two-factor-key.ts, IAM-02b)
 │   │       ├── schedulers/                 Job Scheduler registrations: outbox-sweep, sla-tick, automations, retention; the system jobs are the frozen list SYSTEM_JOBS (ADR 0006 J6)
 │   │       ├── outbox/                     Relay that drains outbox_event and enqueues jobs
 │   │       ├── jobs/                       One folder per area, one file per job; each is a tenant job or a system job (ADR 0006 J5, J6)
@@ -505,6 +507,8 @@ which is already its path.
 | 11 | Departures table, row 9 | "`preHandler` hooks" | "hooks (`onRequest` for the auth checks)" | ADR 0008 E3 |
 | 12 | Story changes table | | a row for ARCH-06 | this story |
 | 13 | Header, the status lines | | one line: "Changed by ARCH-06 (11 December 2026), awaiting Mohsin's approval" | so a reader of the approved map knows changes are pending |
+| 14 | Tree, `apps/worker/src/queues/` | `<queue>.queue.ts` only | adds `tenant-job.ts`, the tenant-job wrapper | ADR 0006 J5; TEN-02 builds it |
+| 15 | Tree, `apps/worker/src/` | no `commands/` | adds `commands/`: runs started by hand, never on a schedule | IAM-02b (`rotate-two-factor-key.ts`, the key rotation run) |
 
 Not changed, on purpose: the dependency table (`email` still may not import `i18n`), and the
 names `routes/identities` and `routes/sessions`.

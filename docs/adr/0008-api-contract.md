@@ -111,7 +111,9 @@ here are E1 to E7; the sign-in rules they point to are K1 to K12 in ADR 0005.
 **Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
 twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
 mark in E4 (the answer to the orchestrator's question on the gate slot), with one fitness row;
-E2 gains row 7, for a refusal that needs the body or the target record.
+E2 gains row 7, for a refusal that needs the body or the target record; the admin reset in E5
+is a POST (decision D10); the check that `/api/auth/*` answers 404 belongs to IAM-01a, the story
+that mounts the auth routes, not IAM-05.
 
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
@@ -191,7 +193,9 @@ that describes a schema to a caller who has no right to the operation.
   decision D2); each is then added by the story that serves it. Twelve are new:
   `POST /auth/verify_email`, `POST /auth/verify_email/resend`, `POST /auth/sign_in/recovery_code`,
   `POST /users/me/two_factor`, `POST /users/me/two_factor/confirm`,
-  `POST /users/me/recovery_codes`, `DELETE /users/{id}/two_factor`, `POST /invitations`,
+  `POST /users/me/recovery_codes`, `POST /users/{id}/two_factor/reset` (D10, 13 Dec 2026: the
+  admin's password travels in the body, and a body on DELETE can be dropped on the way; it was
+  listed as `DELETE /users/{id}/two_factor`), `POST /invitations`,
   `GET /invitations`, `DELETE /invitations/{id}`, `POST /invitations/inspect`,
   `DELETE /users/{id}/sessions`. Three are public and join the named public list, each with a
   protection named there: verify email, recovery-code sign-in, inspect invitation.
@@ -215,7 +219,7 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
 | A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
-| `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-05 | any path under it answers otherwise |
+| `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026).** Sending another workspace's

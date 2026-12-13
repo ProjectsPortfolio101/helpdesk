@@ -50,7 +50,8 @@ Rules every later story follows literally:
    A third role, the migrator, owns the tables and is used only by `pnpm db:migrate`. Migrations
    hold no password: operations sets each role's password outside the repo. No role with
    `BYPASSRLS` exists. A job that covers all tenants reads the `tenant` list and loops, one
-   `withTenant` per tenant.
+   `withTenant` per tenant (**amended, ARCH-06:** from TEN-01 the list comes from
+   `list_tenants()`; see "The `tenant` table is reached only through five functions" below).
 4. **`withTenant` is the only way application code reaches tenant data.** Fixed signature,
    exported from `@helpdesk/db/tenant`:
 
@@ -86,7 +87,9 @@ fails if it and the database disagree.
 
 **Global tables** (`GLOBAL_TABLES`, 2): `tenant` (id, subdomain, region: the API must turn a host
 name into a tenant before any tenant context exists; it holds no settings and no personal data;
-the API may select and insert, the worker may select, nobody may update or delete) and
+the API may select and insert, the worker may select, nobody may update or delete;
+**superseded from TEN-01, ARCH-06:** those grants are revoked and five functions take their
+place, see "The `tenant` table is reached only through five functions" below) and
 `schema_migration` (migration bookkeeping; the app roles have no rights on it).
 
 **Differences from PRD section 14**, all deliberate:
@@ -170,6 +173,50 @@ Cheap to change: the generator is test code.
 | The shipped user and invitation routes pass the same test | IAM-07 | the 404 differs from an unknown ID on a shipped route |
 | The shipped ticket routes pass the same test | TKT-01a | as above |
 
+### Note added by ARCH-06 (13 Dec 2026): the `tenant` table is reached only through five functions
+
+This records a decision already made, with the names the step 2 stories use: at G0 Mohsin
+replaced "the global `tenant` table is readable without a tenant context" by a
+`SECURITY DEFINER` host lookup built in TEN-01, following the ARCH-01a security review; the
+step 2 plan and TEN-01's refinement added the other four functions.
+Effective when TEN-01 merges; until then the grants in "Global tables" above stand.
+
+1. TEN-01's migration revokes `SELECT, INSERT` on `tenant` from `helpdesk_api` and `SELECT`
+   from `helpdesk_worker`. After it, neither app role can read or write `tenant` directly.
+2. Five functions take their place. Each is `SECURITY DEFINER` (it runs with its owner's
+   rights, not the caller's), has `SET search_path = pg_catalog, public`, is owned by the
+   migrator, reads or writes only the global `tenant` table, and has `EXECUTE` revoked from
+   PUBLIC and granted to the roles named here only.
+
+   | Function | Does | Refuses | Granted to |
+   | --- | --- | --- | --- |
+   | `resolve_tenant_by_subdomain(text)` | Returns `(id, activated_at)` for a subdomain: the host lookup of the `tenant-context` plugin, before any tenant context exists | | `helpdesk_api`, `helpdesk_worker` |
+   | `current_tenant()` | No argument. Returns `(id, subdomain, activated_at)` for `app.tenant_id` | Raises when the setting is unset | `helpdesk_api`, `helpdesk_worker` |
+   | `register_tenant(uuid, text)` | Inserts the registry row at signup, inside `withTenant` for the new ID | A duplicate subdomain; and any call where `$1` differs from `app.tenant_id` | `helpdesk_api` |
+   | `activate_tenant()` | No argument. Sets `activated_at` for the tenant in `app.tenant_id`, once, only while it is null (ADR 0005 K12) | Takes no ID, so it cannot name another tenant | `helpdesk_api` |
+   | `list_tenants()` | Returns `SETOF uuid`: the IDs only, for `forEachTenant` (ADR 0006 J6) | | `helpdesk_worker` |
+
+3. No function takes a tenant ID it does not compare with `app.tenant_id`, except the two
+   lookups, which return registry data only: IDs, the subdomain and `activated_at`. The
+   `tenant` table holds no settings and no personal data, and that stays true.
+
+Options: definer functions with named grants (chosen; a caller gets one answer per call and
+cannot list subdomains); keep the direct `SELECT` (a query bug in the API could read the full
+customer list; replaced at G0 following the ARCH-01a security review); RLS on `tenant` itself (the host
+lookup runs before a tenant is known, so it would need a bypass). Forecast: prevents one
+workspace listing, registering or activating another. Cost of changing later: cheap, the
+functions are five short SQL bodies and one migration; cost now: one migration and a grant
+test. G4: nothing here blocks the move; definer functions work the same on managed Postgres.
+Not verified here: that Postgres grants `EXECUTE` to PUBLIC on a new function by default (from
+memory; check "Privileges" in the Postgres 18 documentation), which is why the revoke is
+stated for each one.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Each app role can call only the functions granted to it; a direct `SELECT` on `tenant` fails for both; no function is executable by PUBLIC | TEN-01 | a role calls a function not granted to it, or reads the table |
+| Inside `withTenant(A)`: B stays unregistered and inactive whatever is passed to `register_tenant` and however `activate_tenant()` is called; `current_tenant()` returns A only and raises with no tenant set; `helpdesk_worker` can call neither `register_tenant` nor `activate_tenant()` | TEN-01 | B's row is created or changed, or a row of B is returned |
+| The definer lint passes all five: none reads a tenant table, each has a fixed `search_path`, none is executable by PUBLIC | TEN-02b (the lint), TEN-01 (the functions) | a function fails any of the three |
+
 ## Revisit when
 
 Search or tag filters miss PERF-07 for the largest tenant; a customer contract demands physical
@@ -178,6 +225,8 @@ separation; or a Postgres upgrade changes how policies are printed (the lint the
 ## Questions Mohsin checks at G0
 
 1. Is it acceptable that `tenant` (subdomain list) is readable without a tenant context?
+   **Answered at G0:** no; TEN-01 replaces the direct read with definer functions (the note
+   "The `tenant` table is reached only through five functions" above).
 2. Do you accept search and tag filters scanning one tenant's rows instead of using an index?
 3. Are the role names `helpdesk_api` and `helpdesk_worker` final? They are hard to rename later.
 4. Do you accept hand-written SQL migrations with a Drizzle mirror, and no drizzle-kit?

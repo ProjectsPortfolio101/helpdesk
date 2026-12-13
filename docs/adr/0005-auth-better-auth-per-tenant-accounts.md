@@ -68,7 +68,7 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 | "Where the code lives" | `schema.sql` and `schema.ts` owned by ARCH-01a; the tenant-bound database by TEN-01; `auth.ts` and its helpers by IAM-01, IAM-02; `withTenant` in `packages/services`; `requireCapability()` loads the `membership` role | INFRA-10 owns the first three; `withTenant` is `@helpdesk/db/tenant` (ADR 0002); `requireCapability()` (IAM-05) reads `"user".role` from the principal (K9) |
 | "What later stories build on" | the TEN-01, IAM-01, IAM-02 and IAM-07 lines | K3, K5, K7, K9, K10 |
 | Consequences, "Our glue" | three pieces, re-tested on every upgrade | Re-tested on every upgrade: the three pieces and the port (K6). We own four pieces, not three: the fourth is two-factor (K7), which does not touch Better Auth |
-| Consequences, G4 | "The `secrets` list" | The cookie-signing key and the two-factor key list (K7), both from a secrets manager |
+| Consequences, G4 | "The `secrets` list" | The cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` (K7), all from a secrets manager |
 | Fitness check 1 | the 5 spike tests ported by TEN-01 and IAM-01 to IAM-03 | INFRA-10 ports test 1 and the tripwires. The two TOTP tests exercised the plugin and are replaced by IAM-02a's row below. The two linking tests port with IAM-03 (V1) |
 | Fitness check 2 | "TEN-01 must add the check" | INFRA-03 adds it |
 | "Not proven by the spike" | the list | the list at the end of this amendment |
@@ -147,11 +147,17 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 - **K7. Two-factor is our own code and tables** (IAM-02a). The Better Auth two-factor plugin is
   not enabled. `auth_two_factor`: the secret under AES-256-GCM from `node:crypto`, a key version,
   `verified` default false, `last_used_step`, `failed_count`, `locked_until`.
-  `auth_recovery_code`: one row per code, a keyed hash, `used_at`. The code check is RFC 6238
+  `auth_recovery_code`: one row per code, a keyed hash (HMAC-SHA-256 under `RECOVERY_CODE_KEY`),
+  `key_version`, `used_at`. `RECOVERY_CODE_KEY` is a separate key that is never rotated in
+  normal operation (D12, 13 Dec 2026): a keyed hash cannot be re-hashed when the two-factor key
+  list rotates. `key_version` is kept (always 1), so a later change is possible by
+  regenerating the codes. The code check is RFC 6238
   with `node:crypto`; no new dependency. `last_used_step` makes a code single use (PRD IAM-02,
   "A code cannot be used twice"). Five wrong codes lock the second step for 15 minutes (PRD
-  IAM-02), and the counter is committed although the request is refused. The two-factor key list and the cookie-signing key are
-  separate settings; `config/env.ts` refuses to start if they are equal.
+  IAM-02), and the counter is committed although the request is refused. The two-factor key list (`TWO_FACTOR_KEYS`), the recovery-code key and the cookie-signing key are
+  three separate settings; `config/env.ts` refuses to start if any two-factor key equals the
+  cookie-signing key, or if `RECOVERY_CODE_KEY` equals the cookie-signing key or any two-factor
+  key.
 - **K8. Ending sessions.** `revokeSessions(tx, userId, reason)` is a plain
   `DELETE FROM auth_session WHERE user_id = $1` returning the count. It is safe because the
   cookie cache is off (decision 5) and no secondary storage is set, so every request reads the
@@ -201,9 +207,22 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   | Who | Rule |
   | --- | --- |
   | Owner, email not verified | May sign in and use the admin area for 24 hours after signup. After 24 hours only the verify screen is available (K11) |
-  | The owner's workspace | **Nothing public works until the owner's email is verified**, whatever the hour: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies and is returned by the host lookup; each public surface checks it. TEN-01 builds the column and the lookup; each later public story adds its check |
+  | The owner's workspace | **Nothing public works until the owner's email is verified**, whatever the hour: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies, by `activate_tenant()`, and is returned by the host lookup, `resolve_tenant_by_subdomain(text)`; each public surface checks it. TEN-01 builds the column and the five tenant functions (below); each later public story adds its check |
   | Customer (`end_user`) | Held at once: grace 0 (WEB-05) |
   | Invited agent or admin | Never held: the invitation token proves the mailbox |
+
+**The tenant functions (K12, TEN-01).** From TEN-01 the app roles no longer read or write the
+global `tenant` table directly (the G0 condition on ADR 0002 question 1); five `SECURITY DEFINER`
+functions do it, each with `EXECUTE` revoked from PUBLIC and granted to the named roles only.
+ADR 0002 ("The `tenant` table is reached only through five functions") holds the full rule.
+
+| Function | Returns, and what it refuses | Granted to |
+| --- | --- | --- |
+| `resolve_tenant_by_subdomain(text)` | `(id, activated_at)`: the host lookup | api, worker |
+| `current_tenant()` | `(id, subdomain, activated_at)` for `app.tenant_id`; raises when the setting is unset. The email job builds every link host from it (K5.4) | api, worker |
+| `register_tenant(uuid, text)` | Inserts the registry row at signup; refuses a duplicate subdomain, and refuses when `$1` differs from `app.tenant_id` | api |
+| `activate_tenant()` | No argument: sets `activated_at` for the tenant in `app.tenant_id`, once, only while it is null | api |
+| `list_tenants()` | `SETOF uuid`, for `forEachTenant` (ADR 0006 J6) | worker |
 
 **Stop rule (INFRA-10).** INFRA-10 writes three proofs before anything else: (P1) Better Auth
 signs in a `"user"` row through the mapping under RLS; (P2) a password set through the port signs
@@ -223,9 +242,9 @@ codes that can be read back, a removed agent signing in again as a customer, and
 centre run from an unproven mailbox. Cost of changing later: the table shapes (K1, K2, K4) are a
 **one-way door** once real accounts exist; the transaction rule (K6) is expensive after the
 first ten routes; the port's methods, the token module, K9 and the grace numbers are cheap. Cost
-now: about 1.5 dev-days more of our own code than the plugin route, one more key (the two-factor
-key list) and a rotation runbook. G4: nothing here blocks the move. Sessions and tokens are rows
-and there is no per-process state; both keys come from a secrets manager. Revisit when a Better
+now: about 1.5 dev-days more of our own code than the plugin route, two more keys (the two-factor
+key list and `RECOVERY_CODE_KEY`, D12) and a rotation runbook for the first. G4: nothing here blocks the move. Sessions and tokens are rows
+and there is no per-process state; all three keys come from a secrets manager. Revisit when a Better
 Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 
 **How it is tested.** Time uses the fake clock of `packages/testing`, never a real wait.
@@ -261,11 +280,11 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | Follow-up | Where it goes |
 | --- | --- |
 | PRD section 14: `user` still lists `password_hash` and `totp_secret_enc`; `session` lists `ip_hash` and `revoked_at` (K8 deletes the row); `deactivated_at`, `tenant.activated_at` and the tables of K4 are not listed | Mohsin's step 2 PRD pull request (decision D2). Not settled here |
-| How `tenant.activated_at` is written: the API role has no UPDATE on `tenant` (migration `0002`) | TEN-01, under ADR 0002 |
+| How `tenant.activated_at` is written: the API role has no UPDATE on `tenant` (migration `0002`) | TEN-01, under ADR 0002: `activate_tenant()` (the tenant functions, above) |
 | Enqueue `access.revoked` from `revokeSessions`, so a deactivated agent's socket drops | the realtime enabler before the first socket story (ADR 0009) |
 | Public routes check `tenant.activated_at` | the first KB, web form, widget and inbound email stories |
 | Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
-| G4 checklist: the cookie-signing key and the two-factor key list come from a secrets manager; invitation rows are purged | G4 gate file |
+| G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; invitation rows are purged | G4 gate file |
 
 **Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
 except where a line below says otherwise.
@@ -374,7 +393,7 @@ Capability checks are **pure functions** in `packages/domain/src/permissions/`.
 - **Limit of the wrapper:** a session read by anything other than its token returns the hash. IAM-04 (list and end sessions) must work by session id.
 - **Release age.** 1.7.29 was published 28 Nov 2026, 11 days before the spike, so it meets the 7-day `minimumReleaseAge`. 1.7.30 (7 Dec 2026) does not until 14 Dec; do not use it before then.
 - **Node.** `crypto.argon2` needs Node 24 or later. The project runs Node 26 (ADR 0001); Node 22 fails.
-- **G4 cloud move:** nothing here blocks it. Sessions are in Postgres and there is no per-process state. The `secrets` list can be loaded from a secrets manager at boot (**superseded, ARCH-06:** the cookie-signing key and the two-factor key list, K7). SEC-08 rate limits must be kept in Valkey so they hold across more than one API instance.
+- **G4 cloud move:** nothing here blocks it. Sessions are in Postgres and there is no per-process state. The `secrets` list can be loaded from a secrets manager at boot (**superseded, ARCH-06:** the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY`, K7). SEC-08 rate limits must be kept in Valkey so they hold across more than one API instance.
 
 ## How it is tested (fitness checks)
 
