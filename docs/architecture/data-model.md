@@ -203,8 +203,9 @@ erDiagram
   line to `user`.
 - `invitation` (IAM-07) has no line to the invited person: the account is created when the
   invitation is accepted (ADR 0005 K10).
-- `tenant` gains `activated_at` (TEN-01): set when the owner verifies their email; public
-  surfaces check it (ADR 0005 K12).
+- `tenant` gains `activated_at` (TEN-01): set when the owner verifies their email; until then
+  the `tenant-context` plugin refuses every public operation not marked
+  `allowed_before_activation` (ADR 0005 K12).
 
 Tables with no relationship beyond `tenant_id`: `trigger`, `sla_policy`, `slack_connection`,
 `email_domain`, `allow_block_rule`, `suspended_email`, `intent`. `outbox_event.payload` and

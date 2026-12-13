@@ -55,6 +55,8 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 | Unverified owner (D4) | (a) Admin area for 24 hours, nothing public until verified (chosen) | Matches the PRD scenario; meets the G0 condition "verified before the help centre is public" | A guard and a workspace flag to build |
 | | (b) Held at once, like customers | Simplest | The PRD's 24-hour scenario would mean nothing; needs a PRD edit |
 | | (c) Full use for 24 hours, public pages included | Fastest start | Fails the G0 condition |
+| Public surfaces before the owner verifies (K12) | Refused in the `tenant-context` plugin unless the operation's public-list entry is marked (chosen, 13 Dec 2026) | Default deny: an operation nobody marked is refused, and one test generated from the contract covers every later public story | One field, one branch in the plugin and one lint rule, in TEN-01 (about a quarter of a dev-day) |
+| | Each public story adds its own check (as first written) | No code in TEN-01 | A story that forgets serves an unverified workspace, and a test that uses an activated workspace does not notice |
 
 **Superseded in this ADR.** Each line below is also marked where it stands. Nothing else changes.
 
@@ -225,10 +227,38 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 
   | Who | Rule |
   | --- | --- |
-  | Owner, email not verified | May sign in and use the admin area for 24 hours after signup. After 24 hours only the verify screen is available (K11) |
-  | The owner's workspace | **Nothing public works until the owner's email is verified**, whatever the hour: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies, by `activate_tenant()`, and is returned by the host lookup, `resolve_tenant_by_subdomain(text)`; each public surface checks it. TEN-01 builds the column and the five tenant functions (below); each later public story adds its check |
+  | Owner, email not verified | May sign in and use the admin area for 24 hours after signup. **The two-factor gate limits this** (added 13 Dec 2026): the owner is staff, so until they have confirmed a second factor only the five operations marked `allowed_without_two_factor` answer (ADR 0008 E4.2), and the admin area opens once they have enrolled. Enrolment is not held during the 24 hours. After 24 hours only the verify screen is available (K11), enrolled or not |
+  | The owner's workspace | **Nothing public works until the owner's email is verified**, whatever the hour: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies, by `activate_tenant()`, and is returned by the host lookup, `resolve_tenant_by_subdomain(text)`. **Default deny** (corrected 13 Dec 2026; "each public surface checks it" and "each later public story adds its check" are superseded): the `tenant-context` plugin refuses, by the rules "Nothing public before activation" below. TEN-01 builds the column, the five tenant functions (below), the mark and the refusal |
   | Customer (`end_user`) | Held at once: grace 0 (WEB-05) |
   | Invited agent or admin | Never held: the invitation token proves the mailbox |
+
+**Nothing public before activation (K12, TEN-01; corrected 13 Dec 2026, code review of PR #258,
+finding 5).** The hold on a workspace is default deny, like the two holds on a session (ADR
+0008 E4): a public operation nobody marked is refused, so no later story can forget a check.
+
+1. **The refusal.** For a request on a workspace host whose `activated_at` is null, the
+   `tenant-context` plugin lets a `session` operation through and refuses every other
+   operation (`public`, with or without `session: 'optional'`, and `visitor_token`: every
+   operation on the named public list) unless its public-list entry is marked
+   `allowed_before_activation`. The answer is the 404 of an unknown host, byte for byte (ADR
+   0008 E2 row 1): it does not say that the workspace exists. The plugin already holds
+   `activated_at` from the host lookup, so the refusal costs no query.
+2. **The mark** is a field on the entry in `publicOperations` (ADR 0008 section 5), so it is
+   under security review. Marked, exactly eight: `signIn`, `verifySignInTwoFactor`,
+   `verifySignInRecoveryCode`, `verifyEmail`, `requestPasswordReset`, `confirmPasswordReset`,
+   `inspectInvitation`, `acceptInvitation`. They are what the owner and an invited colleague
+   need to get in during the 24 hours; none shows a customer anything. The spec lint keeps the
+   mark to those eight, so a ninth is a change to this ADR.
+3. **Outside the plugin's reach.** Operations with `base: 'apex'` or `base: 'root'` are not
+   on a workspace host, so there is nothing to refuse: `createWorkspace` and the health checks.
+   One of them finds a workspace another way: `receiveInboundEmail` (apex) takes it from the
+   recipient's address. Its use case treats a workspace whose `activated_at` is null exactly
+   as an unknown address. **This one check is not default deny by construction**; it is one
+   named row below, in a lane that is always security-reviewed
+   (`apps/api/src/routes/inbound/**`).
+4. **Sockets.** A `/visitor` socket needs a JWT from `bootstrapWidget`, which rule 1 refuses,
+   and `activated_at` is never cleared, so no visitor credential exists for an inactive
+   workspace. The `/staff` socket is a session surface and is not refused by this rule.
 
 **The tenant functions (K12, TEN-01).** From TEN-01 the app roles no longer read or write the
 global `tenant` table directly (the G0 condition on ADR 0002 question 1); five `SECURITY DEFINER`
@@ -285,6 +315,9 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | `isHeldForVerification`: owner open at 23 h 59 min and held at 24 h 01 min; customer held at 0; an invited agent never | TEN-01 | the boundary moves |
 | A held owner gets 403 on every session operation not marked `allowed_while_unverified`, generated from the contract; an unverified owner at A changes nothing for B | TEN-01 | an unmarked operation answers |
 | The host lookup reports a workspace not active until its owner verifies | TEN-01 | a public surface is served before verification |
+| For workspace A with `activated_at` null, a test generated from the contract over every operation on the named public list with `base: 'api'` (test handlers on the real contract operations, as in ADR 0002's testing note): each unmarked one answers 404, byte-identical to an unknown host; the eight marked ones answer; a session operation answers its owner. After `activate_tenant()` every one answers. Workspace B, active, answers throughout. The spec lint fails a ninth `allowed_before_activation` | TEN-01 | an unmarked public operation answers for an inactive workspace, the 404 differs from an unknown host, B is affected by A, or a ninth mark passes the lint |
+| Mail for an address of a workspace with `activated_at` null is handled exactly as mail for an unknown address: no ticket, no row in that workspace; the same mail after activation creates the ticket; mail for active workspace B is unaffected | the first inbound email story (EML-01) | mail reaches a workspace before its owner verified |
+| An unverified owner inside the 24 hours with no confirmed second factor gets 403 `two_factor_enrolment_required` on an admin operation and 2xx on the five marked ones; after confirming a code the admin operation answers; at 24 h 01 min (fake clock) it is 403 `email_verification_required` | IAM-02a (TEN-01 owns the hold) | the owner reaches the admin area with one factor, or enrolment is held inside the 24 hours |
 | Only `apps/api/src/auth/**` imports `better-auth` | INFRA-03 | any other file imports it |
 
 **Not proven by the spike: the list now.** Owned, each with a check above: email verification,
@@ -301,7 +334,7 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | PRD section 14: `user` still lists `password_hash` and `totp_secret_enc`; `session` lists `ip_hash` and `revoked_at` (K8 deletes the row); `deactivated_at`, `tenant.activated_at` and the tables of K4 are not listed | Mohsin's step 2 PRD pull request (decision D2). Not settled here |
 | How `tenant.activated_at` is written: the API role has no UPDATE on `tenant` (migration `0002`) | TEN-01, under ADR 0002: `activate_tenant()` (the tenant functions, above) |
 | Enqueue `access.revoked` from `revokeSessions`, so a deactivated agent's socket drops | the realtime enabler before the first socket story (ADR 0009) |
-| Public routes check `tenant.activated_at` | the first KB, web form, widget and inbound email stories |
+| Public routes check `tenant.activated_at` (**superseded 13 Dec 2026:** the `tenant-context` plugin refuses by default, "Nothing public before activation") | TEN-01 builds the refusal, the mark and the generated test; the first inbound email story (EML-01) builds the one check outside the plugin; the KB, web form and widget stories add nothing |
 | Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
 | G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; invitation rows are purged | G4 gate file |
 

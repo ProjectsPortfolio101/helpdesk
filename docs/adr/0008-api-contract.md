@@ -117,7 +117,9 @@ that mounts the auth routes, not IAM-05.
 
 **Corrected again on 13 Dec 2026, before this amendment merged,** after the code review and the
 security review of PR #258: E4 gains item 3, so the verification hold and the two-factor gate
-also cover optional-session operations and the `/staff` socket, with one fitness row.
+also cover optional-session operations and the `/staff` socket, with one fitness row; E2 row 1
+names the refusal for a workspace not yet active (ADR 0005 K12); E2 says who places the
+origin-check refusal.
 
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
@@ -153,7 +155,7 @@ that describes a schema to a caller who has no right to the operation.
 
   | # | Case | Answer |
   | --- | --- | --- |
-  | 1 | Unknown host | 404, before any auth code |
+  | 1 | Unknown host. Also a public or visitor operation of a workspace whose owner has not verified, unless its public-list entry is marked `allowed_before_activation` (ADR 0005 K12, "Nothing public before activation") | 404, before any auth code; the two bodies are identical |
   | 2 | A session operation with no session visible in this workspace. This includes **another workspace's cookie sent to this host** (RLS hides the row) and a deactivated person (ADR 0005 K9) | 401, the body identical to "no cookie" |
   | 3 | A held session (E4: email verification required, then two-factor enrolment required), the wrong audience, a missing capability | 403. When more than one applies, the first hook in E3's order answers |
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
@@ -162,8 +164,8 @@ that describes a schema to a caller who has no right to the operation.
   | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
   A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
-  code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 sits is not
-  fixed here; INFRA-11 states it for each limit. Row 7 is the use case's, never a hook's (E3: no
+  code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 and the
+  origin-check refusal sit is not fixed here; INFRA-11, which builds both, states it for each. Row 7 is the use case's, never a hook's (E3: no
   hook reads the body): it calls the pure rule (`canResetTwoFactor`, `canChangeTenantSettings`
   and the like) after validation and after the record is found, so such a 403 never comes
   before a 400 or a 404. Where a story has several row 7 checks it fixes their order. The order
@@ -400,7 +402,7 @@ Every error is `application/problem+json`:
   the operations: making something public takes two edits in two files, and the second is under
   security review. Each entry names its protection: `rate_limit`, `rate_limit_and_spam_check`,
   `invite_token`, `visitor_token`, `widget_key_and_rate_limit`, `provider_signature` or
-  `returns_no_data`. The list has 26 entries (**amended, ARCH-06 E5:** three more join with their stories; the list file is the count).
+  `returns_no_data`. The list has 26 entries (**amended, ARCH-06 E5:** three more join with their stories; the list file is the count). **Amended, ARCH-06:** an entry may also carry `allowed_before_activation`; an entry without it is refused for a workspace whose owner has not verified (ADR 0005 K12, "Nothing public before activation").
 - The spec lint fails any operation that can be called without a session and is not on the list
   (an operation needs a session only when every alternative in its `security` asks for one), and
   any entry with no known protection. The generator fails a list entry with no operation.
