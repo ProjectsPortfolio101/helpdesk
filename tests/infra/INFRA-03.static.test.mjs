@@ -15,6 +15,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROOT, readManifest } from './lib/infra-03.mjs';
@@ -30,14 +31,24 @@ const NEW_WORKSPACES = [
   ['evals', '@helpdesk/evals'],
 ];
 
-/** Runs a pnpm script in one workspace; fails loudly if the filter matches nothing. */
+/**
+ * The parent's environment with colour switched off for a child: FORCE_COLOR removed (so it cannot
+ * override) and NO_COLOR set. Callers still run output through stripVTControlCharacters (node:util),
+ * which removes ANSI escapes, as the guarantee if a tool ignores both.
+ */
+function colourFreeEnv() {
+  const { FORCE_COLOR: _forced, ...rest } = process.env;
+  return { ...rest, NO_COLOR: '1' };
+}
+
+/** Runs a pnpm script in one workspace; fails loudly if the filter matches nothing. Output has no ANSI codes. */
 function pnpmRun(name, script) {
   const run = spawnSync(
     'pnpm',
     ['--filter', name, '--fail-if-no-match', 'run', '--silent', script],
-    { cwd: ROOT, encoding: 'utf8', timeout: 600_000 },
+    { cwd: ROOT, encoding: 'utf8', timeout: 600_000, env: colourFreeEnv() },
   );
-  return { status: run.status, output: `${run.stdout}${run.stderr}` };
+  return { status: run.status, output: stripVTControlCharacters(`${run.stdout}${run.stderr}`) };
 }
 
 describe('@INFRA-03 New workspaces build (@unit)', () => {
@@ -55,9 +66,12 @@ describe('@INFRA-03 New workspaces build (@unit)', () => {
     const run = spawnSync('pnpm', ['exec', 'turbo', 'ls', '--output=json'], {
       cwd: ROOT,
       encoding: 'utf8',
+      env: colourFreeEnv(),
     });
-    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
-    const names = JSON.parse(run.stdout).packages.items.map((p) => p.name);
+    assert.equal(run.status, 0, stripVTControlCharacters(`${run.stdout}${run.stderr}`));
+    const names = JSON.parse(stripVTControlCharacters(run.stdout)).packages.items.map(
+      (p) => p.name,
+    );
 
     for (const [, name] of NEW_WORKSPACES) {
       assert.ok(names.includes(name), `turbo does not list ${name}; it lists ${names.join(', ')}`);
