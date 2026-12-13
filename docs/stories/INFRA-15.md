@@ -115,7 +115,10 @@ Test first applies: the counter test fails on the current helper (164 or more co
 2. How much to raise the limit. Recommend 15,000 ms on the one test (not the package), as the safety net after the fix; the connection count is the real guard. Alternative: 30,000 ms, which also covers a cold start but would let a regression to slow queries pass for longer. Not blocking
 3. If the measurement shows connection set-up is not the main cost (for example the CPU share of the parallel `@helpdesk/db` suite is), the helper change may not help. Options: (a) keep the count test as a guard, raise the limit only, and open a devops story to run the two integration suites one after the other in CI; (b) leave the suite as is and only raise the limit. Recommend (a). Blocking only if it happens
 **Docs impact:** none
-**Test mapping:** filled by test-engineer on the story branch: scenario → test file and name
+**Test mapping:** all in `packages/testing/src/tenancy/two-tenants.integration.test.ts`
+- Scenario 1 (Outline, 2 rows): `@INFRA-15 the leak check opens a fixed number of connections however many tables it covers` > `@unit at most 4 connections are opened as helpdesk_api for 1 tenant table, in both directions` and `... for every tenant table (41), in both directions`
+- Scenario 2 (Outline, 2 rows): `@INFRA-15 one tenant's context never carries over into the next query` > `@unit @security every result holds only the tenant id of the handle that ran it: A, B, A, B` and `... : A refused by Postgres (a table that does not exist), then B, then A`
+- Scenario 3 (Outline, 3 rows): `@INFRA-15 the leak check still fails when row-level security is wrong` > `@unit @security the check throws for leaky_fixture in both tenants`, `... for open_policy_fixture in both tenants`, `... for empty_fixture in both tenants`
 
 ## Definition of Ready (13 Dec 2026, draft author's ticks; the orchestrator confirms)
 

@@ -216,3 +216,103 @@ describe('@INFRA-15 the leak check opens a fixed number of connections however m
     COUNT_TEST_LIMIT_MS,
   );
 });
+
+describe("@INFRA-15 one tenant's context never carries over into the next query", () => {
+  /** One step: which tenant's handle runs, and whether Postgres must refuse the query. */
+  type Step = { who: 'a' | 'b'; refused?: true };
+  const orders: { order: string; steps: Step[] }[] = [
+    {
+      order: 'A, B, A, B',
+      steps: [{ who: 'a' }, { who: 'b' }, { who: 'a' }, { who: 'b' }],
+    },
+    {
+      order: 'A refused by Postgres (a table that does not exist), then B, then A',
+      steps: [{ who: 'a', refused: true }, { who: 'b' }, { who: 'a' }],
+    },
+  ];
+
+  it.each(orders)(
+    '@unit @security every result holds only the tenant id of the handle that ran it: $order',
+    async ({ steps }) => {
+      const tenants = await twoTenants(stack);
+
+      for (const step of steps) {
+        const handle = tenants[step.who];
+        if (step.refused) {
+          // The failed query must end its transaction and leave nothing behind for the next one.
+          await expect(
+            handle.query('SELECT tenant_id::text FROM public.table_that_does_not_exist'),
+          ).rejects.toThrow(/table_that_does_not_exist/);
+          continue;
+        }
+        const rows = await handle.query<{ tenant_id: string }>(
+          'SELECT tenant_id::text FROM public.ticket',
+        );
+        // Rows must exist, or "only my tenant" would hold for an empty answer.
+        expect(rows.length, `tenant ${step.who} saw no ticket`).toBeGreaterThan(0);
+        expect(new Set(rows.map((row) => row.tenant_id))).toEqual(new Set([handle.id]));
+      }
+    },
+  );
+});
+
+describe('@INFRA-15 the leak check still fails when row-level security is wrong', () => {
+  /** Builds one of the three fixtures as the superuser, granted to the app role, with a row per tenant. */
+  const fixtures: {
+    fixture: string;
+    message: RegExp;
+    build: (a: string, b: string) => Promise<void>;
+  }[] = [
+    {
+      fixture: 'leaky_fixture',
+      message: /leaky_fixture.*can read 1 row\(s\) of another tenant/,
+      build: async (a, b) => {
+        await admin(
+          `CREATE TABLE public.leaky_fixture (id serial PRIMARY KEY, tenant_id uuid NOT NULL)`,
+        );
+        await admin(`GRANT SELECT ON public.leaky_fixture TO helpdesk_api`);
+        await admin(`INSERT INTO public.leaky_fixture (tenant_id) VALUES ('${a}'), ('${b}')`);
+      },
+    },
+    {
+      fixture: 'open_policy_fixture',
+      message: /open_policy_fixture/,
+      build: async (a, b) => {
+        await admin(
+          `CREATE TABLE public.open_policy_fixture (id serial PRIMARY KEY, tenant_id uuid NOT NULL)`,
+        );
+        await admin(`ALTER TABLE public.open_policy_fixture ENABLE ROW LEVEL SECURITY`);
+        await admin(`ALTER TABLE public.open_policy_fixture FORCE ROW LEVEL SECURITY`);
+        await admin(`CREATE POLICY open ON public.open_policy_fixture USING (true)`);
+        await admin(`GRANT SELECT ON public.open_policy_fixture TO helpdesk_api`);
+        await admin(`INSERT INTO public.open_policy_fixture (tenant_id) VALUES ('${a}'), ('${b}')`);
+      },
+    },
+    {
+      fixture: 'empty_fixture',
+      message: /empty_fixture.*no row/,
+      build: async () => {
+        await admin(
+          `CREATE TABLE public.empty_fixture (id serial PRIMARY KEY, tenant_id uuid NOT NULL)`,
+        );
+        await admin(`GRANT SELECT ON public.empty_fixture TO helpdesk_api`);
+      },
+    },
+  ];
+
+  it.each(fixtures)(
+    '@unit @security the check throws for $fixture in both tenants',
+    async ({ fixture, message, build }) => {
+      const { a, b } = await twoTenants(stack);
+      await build(a.id, b.id);
+
+      // "In both tenants": each one as owner, then as intruder. Both directions must refuse.
+      await expect(
+        expectNoCrossTenantRows({ table: fixture, owner: a, intruder: b }),
+      ).rejects.toThrow(message);
+      await expect(
+        expectNoCrossTenantRows({ table: fixture, owner: b, intruder: a }),
+      ).rejects.toThrow(message);
+    },
+  );
+});
