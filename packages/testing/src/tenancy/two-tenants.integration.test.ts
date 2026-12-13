@@ -3,7 +3,11 @@
 //
 // The helper must be able to FAIL: the last tests build a table that leaks on purpose and check that
 // the helper reports it. A leak helper that cannot fail would make every later leak test pass for free.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+//
+// The INFRA-15 blocks at the end of the file make the helper reliable on CI: a fixed number of app-role
+// connections however many tables are checked, no tenant context carried between queries, and the
+// negative checks kept intact.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { TENANT_TABLES } from '@helpdesk/db/tables';
 import { startStack, type TestStack } from '../containers/stack';
@@ -137,4 +141,78 @@ describe('@INFRA-03 tenancy/two-tenants.ts: two workspaces with a row each', () 
       expectNoCrossTenantRows({ table: 'empty_fixture', owner: a, intruder: b }),
     ).rejects.toThrow(/empty_fixture.*no row/);
   });
+});
+
+/** Counts the connections the leak check opens as `helpdesk_api` (INFRA-15, "Counter on connections"). */
+interface ConnectionCounter {
+  /** The user name of every `pg.Client` connection opened since the counter was created, in order. */
+  users(): string[];
+  /** Stops counting and restores `pg.Client.prototype.connect`. */
+  stop(): void;
+}
+
+/**
+ * Spies on `pg.Client.prototype.connect`, which every client reaches whether it is created directly or
+ * by a pool. Create it after the seed, so the superuser connections made for setup are not counted;
+ * it also records any other user, so a test can prove the helper never logs in as a superuser.
+ */
+function countConnections(): ConnectionCounter {
+  const spy = vi.spyOn(pg.Client.prototype, 'connect');
+  return {
+    users: () =>
+      spy.mock.contexts.map((client) => {
+        const params = (client as { connectionParameters?: { user?: string } })
+          .connectionParameters;
+        return params?.user ?? '(unknown)';
+      }),
+    stop: () => {
+      spy.mockRestore();
+    },
+  };
+}
+
+describe('@INFRA-15 the leak check opens a fixed number of connections however many tables it covers', () => {
+  // The count, not the clock, is the guard. The limit is set high on purpose: with the current helper the
+  // 41-table row takes about 4 s on a fast machine, and a timeout would hide the number that matters.
+  const COUNT_TEST_LIMIT_MS = 60_000;
+
+  const rows: { name: string; pick: (all: readonly string[]) => string[] }[] = [
+    { name: '1 tenant table', pick: (all) => all.slice(0, 1) },
+    { name: 'every tenant table (41)', pick: (all) => [...all] },
+  ];
+
+  it.each(rows)(
+    '@unit at most 4 connections are opened as helpdesk_api for $name, in both directions',
+    async ({ name, pick }) => {
+      const { a, b } = await twoTenants(stack);
+      const tables = pick(TENANT_TABLES);
+      const counter = countConnections();
+      let users: string[];
+      try {
+        for (const table of tables) {
+          await expectNoCrossTenantRows({ table, owner: a, intruder: b });
+          await expectNoCrossTenantRows({ table, owner: b, intruder: a });
+        }
+      } finally {
+        users = counter.users();
+        counter.stop();
+      }
+      const appConnections = users.filter((user) => user === 'helpdesk_api').length;
+      console.info(
+        `@INFRA-15 ${name}: ${tables.length} table(s), ${appConnections} helpdesk_api connection(s)`,
+      );
+
+      // A counter that saw nothing would pass for free, so prove it is wired to the helper.
+      expect(appConnections, 'the counter saw no helpdesk_api connection at all').toBeGreaterThan(
+        0,
+      );
+      // The helper promises to log in as the app role only, never as a superuser.
+      expect(users.filter((user) => user !== 'helpdesk_api')).toEqual([]);
+      expect(
+        appConnections,
+        `${appConnections} connections were opened as helpdesk_api for ${tables.length} table(s)`,
+      ).toBeLessThanOrEqual(4);
+    },
+    COUNT_TEST_LIMIT_MS,
+  );
 });
