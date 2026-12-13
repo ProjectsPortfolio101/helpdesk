@@ -1,0 +1,12 @@
+# Fixture: PR text inside a shell comment of a run: block. GitHub expands it before bash runs, so it injects.
+name: commented-injection
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          # ${{ github.event.pull_request.body }}
+          echo "nothing else here"

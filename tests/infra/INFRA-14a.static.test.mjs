@@ -110,16 +110,31 @@ function jobsOf(lines) {
   return jobs;
 }
 
-/** The text of every `run:` and `script:` value (inline or block scalar), with its line number. */
-function scriptBodies(lines) {
+/**
+ * The text of every `run:` and `script:` value (inline or block scalar), with its line number.
+ * Reads the RAW lines, comments and blank lines included: GitHub expands `${{ }}` before the shell or
+ * the script engine sees the text, so a `# ${{ github.event.pull_request.body }}` shell comment inside a
+ * `run: |` block still injects. A block ends at the first non-blank line indented no deeper than its key.
+ */
+function scriptBodies(text) {
+  const raw = text.split('\n').map((line, index) => ({
+    text: line.replace(/\r$/, ''),
+    number: index + 1,
+  }));
   const bodies = [];
-  lines.forEach((l, i) => {
-    const m = l.text.match(/^(?:- )?(run|script):\s*(.*)$/);
+  raw.forEach((line, i) => {
+    const m = line.text.match(/^(\s*)(- )?(run|script):\s*(.*)$/);
     if (!m) return;
-    let text = m[2];
-    for (let j = i + 1; j < lines.length && lines[j].indent > l.indent; j++)
-      text += `\n${lines[j].text}`;
-    bodies.push({ key: m[1], text, number: l.number });
+    // "- run:" puts the key two columns right of the dash; the block must be deeper than the key.
+    const keyIndent = m[1].length + (m[2] ? 2 : 0);
+    let body = m[4];
+    for (let j = i + 1; j < raw.length; j++) {
+      const next = raw[j].text;
+      const indent = next.length - next.trimStart().length;
+      if (next.trim() !== '' && indent <= keyIndent) break;
+      body += `\n${next}`;
+    }
+    bodies.push({ key: m[3], text: body, number: line.number });
   });
   return bodies;
 }
@@ -153,7 +168,7 @@ function supplyChainProblems(text) {
 
 /** Problems with PR text inside run or script blocks, for one workflow text. */
 function injectionProblems(text) {
-  return scriptBodies(readLines(text))
+  return scriptBodies(text)
     .filter((b) => PR_TEXT_EXPRESSION.test(b.text))
     .map(
       (b) => `line ${b.number}: ${b.key}: block interpolates PR text, pass it through env: instead`,
@@ -355,6 +370,12 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
   test('@INFRA-14a pull_request_target with a head checkout is reported, without a checkout it is not', () => {
     assert.equal(targetCheckoutProblems(fixture('bad-target-checkout.yml')).length, 1);
     assert.deepEqual(targetCheckoutProblems(fixture('ok-target-no-checkout.yml')), []);
+  });
+
+  test('@INFRA-14a PR text inside a shell comment in a run: block is reported (GitHub still expands it)', () => {
+    const problems = injectionProblems(fixture('bad-commented-interpolation.yml'));
+    assert.equal(problems.length, 1, problems.join('\n'));
+    assert.match(problems[0], /line 10\b/, 'the report points at the run: line');
   });
 
   test('@INFRA-14a PR text in run or script blocks is reported, in env it is not', () => {
