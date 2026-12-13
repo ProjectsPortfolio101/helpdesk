@@ -148,7 +148,25 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 - **K8. Ending sessions.** `revokeSessions(tx, userId, reason)` is a plain
   `DELETE FROM auth_session WHERE user_id = $1` returning the count. It is safe because the
   cookie cache is off (decision 5) and no secondary storage is set, so every request reads the
-  row.
+  row. Three rules make it the one way a session ends (corrected 13 Dec 2026 with decision D9;
+  under D8 the audit log is the only record of an ended session):
+  1. **Every ending is audited.** Every `revokeSessions` call writes one `session.revoked` row
+     in the same transaction, with the details `reason` (the fixed code its caller passed, for
+     example `password_reset`, `role_changed`, `deactivated`, `two_factor_reset`,
+     `two_factor_enabled`, `admin`) and `sessions_revoked` (the count deleted). The row is
+     written inside the function, so no caller can leave it out; the action that caused the
+     ending (`password.reset`, `user.role_changed`, `user.deactivated`, `two_factor.reset`)
+     keeps its own row. A sign-out ends one session, not all of them: `signOut` runs
+     `DELETE FROM auth_session WHERE id = $sessionId` in its use case (plain SQL; no fourth
+     port method) and writes the same row with `reason: signed_out` and `sessions_revoked: 1`.
+  2. **Replace, never a partial delete.** There is no "all but this one". "Keep this device
+     signed in" (after two-factor enrolment is confirmed, after recovery codes are
+     regenerated) is `revokeSessions`, then `AuthPort.createSession` in the same transaction,
+     and the handler sets the new cookie. Every other device is signed out.
+  3. **An expiry deletes the row and writes nothing.** The session hook treats a session past
+     its idle or absolute limit as no session (401) and deletes it; no audit row is written, so
+     the access log (PRV-04) cannot show "session expired". Mohsin accepted this (D9);
+     recording it would be a new audit action and a new decision.
 - **K9. Deactivated.** `"user".deactivated_at`; `active` on the wire is `deactivated_at IS NULL`.
   IAM-07 deactivates by setting the column and calling `revokeSessions` in the same transaction.
   One repository function, `findActivePrincipal(tx, userId)`, is used by the session hook, by
@@ -214,6 +232,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | Tokens: reset works at 59 min and is refused at 61 min; verification works at 23 h 59 min and is refused at 24 h 01 min; two parallel claims give exactly one success; a second issue makes the first link fail; a token issued at A and claimed at B returns nothing, changes nothing at B and leaves A's token unclaimed | INFRA-10 | a used, expired or foreign token is accepted |
 | No raw token in `auth_token`, `outbox_event`, `audit_event` or a captured log line after a verification, a reset and an invitation | INFRA-09, IAM-01b, IAM-07 | the raw value is found anywhere |
 | After `revokeSessions` the next request with the old cookie is 401; the same person's account at B stays signed in | INFRA-10 | a deleted session opens a request, or B's session ends |
+| Every `revokeSessions` call, and a sign-out, leaves exactly one `session.revoked` row with `reason` and `sessions_revoked`, committed with the delete; after "keep this device signed in" every old cookie is 401 and the new one opens a request; a session past its limit (fake clock) is 401, its row is gone and no audit row was written; none of it touches the same person's sessions or audit rows at B | IAM-01a (sign-out, expiry), IAM-02a (replace), IAM-07 (a spy over every caller) | an ending has no row or two, a caller deletes sessions another way, an old cookie survives a replace, an expiry is audited, or B changes |
 | With a pool of one connection, a sign-in held in its backoff (injected sleep) does not block a second request | IAM-01a | the second request waits |
 | RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
 | A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
