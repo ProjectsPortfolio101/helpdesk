@@ -1,0 +1,420 @@
+// INFRA-14a static tests (@unit, @security): the "Checkable rules" about files rather than behaviour
+// (docs/stories/INFRA-14a.md, issue #262): the shape of .github/workflows/pr-policy.yml, the supply-chain
+// and injection rules over every workflow, and the wiring of the new tests into `pnpm verify`.
+// Needs node only: no YAML library (the repo has none and the story adds no dependency), so the checker
+// below reads the indentation of the files. It is itself tested against good and bad samples in
+// tests/infra/fixtures/INFRA-14a/workflows/, so a checker that can never fail would fail here.
+// Run: node --test tests/infra/INFRA-14a.static.test.mjs
+// The interface the workflow calls is written in the header of INFRA-14a.policy.test.mjs.
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ROOT } from './lib/infra-03.mjs';
+
+const WORKFLOWS = join(ROOT, '.github', 'workflows');
+const FIXTURE_WORKFLOWS = join(ROOT, 'tests', 'infra', 'fixtures', 'INFRA-14a', 'workflows');
+const PR_POLICY_YML = join(WORKFLOWS, 'pr-policy.yml');
+const fixture = (name) => readFileSync(join(FIXTURE_WORKFLOWS, name), 'utf8');
+
+// ---------------------------------------------------------------------------------------------------
+// A small indentation-based reader. It understands exactly the YAML shapes GitHub workflows use here:
+// "key: value", "key:" followed by a deeper block, inline lists "[a, b]" and inline maps "{ a: b }".
+// ---------------------------------------------------------------------------------------------------
+
+/** Lines of a YAML text without comment-only or blank lines, each with its indentation. */
+function readLines(text) {
+  return text
+    .split('\n')
+    .map((raw, index) => ({ raw: raw.replace(/\r$/, ''), number: index + 1 }))
+    .filter(({ raw }) => raw.trim() !== '' && !raw.trim().startsWith('#'))
+    .map(({ raw, number }) => ({
+      indent: raw.length - raw.trimStart().length,
+      text: raw.trim(),
+      number,
+    }));
+}
+
+/**
+ * The lines nested under `key:` at the given indentation (the first match), or null when absent.
+ * Block-scalar bodies ("run: |") are nested lines too, so callers get their text as well.
+ */
+function childrenOf(lines, key, indent = 0) {
+  const start = lines.findIndex((l) => l.indent === indent && new RegExp(`^${key}:`).test(l.text));
+  if (start === -1) return null;
+  const out = [];
+  for (let i = start + 1; i < lines.length && lines[i].indent > indent; i++) out.push(lines[i]);
+  return out;
+}
+
+/** The inline value after "key:" on its own line, or null. */
+function inlineValue(lines, key, indent = 0) {
+  const line = lines.find((l) => l.indent === indent && new RegExp(`^${key}:`).test(l.text));
+  const value = line?.text.slice(key.length + 1).trim();
+  return value ? value : null;
+}
+
+/** Items of a list written inline ("[a, b]") or as "- item" lines under a key's children. */
+function listItems(inline, children) {
+  if (inline?.startsWith('[')) {
+    return inline
+      .slice(1, -1)
+      .split(',')
+      .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
+      .filter(Boolean);
+  }
+  return (children ?? [])
+    .filter((l) => l.text.startsWith('- '))
+    .map((l) =>
+      l.text
+        .slice(2)
+        .trim()
+        .replace(/^['"]|['"]$/g, ''),
+    );
+}
+
+/** A permissions map as { name: level }, from "{ a: read }" inline or from nested "a: read" lines. */
+function permissionsOf(lines, indent) {
+  const inline = inlineValue(lines, 'permissions', indent);
+  const children = childrenOf(lines, 'permissions', indent);
+  if (inline === null && children === null) return null;
+  if (inline?.startsWith('{')) {
+    return Object.fromEntries(
+      inline
+        .slice(1, -1)
+        .split(',')
+        .map((pair) => pair.split(':').map((s) => s.trim()))
+        .filter(([k]) => k),
+    );
+  }
+  if (inline !== null) return { __scalar: inline }; // "read-all" and "write-all"
+  return Object.fromEntries(
+    children.map((l) => {
+      const [k, ...v] = l.text.split(':');
+      return [k.trim(), v.join(':').trim()];
+    }),
+  );
+}
+
+/** The job ids under `jobs:` mapped to their lines (children, indentation 4 and deeper). */
+function jobsOf(lines) {
+  const jobLines = childrenOf(lines, 'jobs') ?? [];
+  const jobs = {};
+  let current = null;
+  for (const l of jobLines) {
+    if (l.indent === 2 && l.text.endsWith(':')) {
+      current = l.text.slice(0, -1);
+      jobs[current] = [];
+    } else if (current) jobs[current].push(l);
+  }
+  return jobs;
+}
+
+/** The text of every `run:` and `script:` value (inline or block scalar), with its line number. */
+function scriptBodies(lines) {
+  const bodies = [];
+  lines.forEach((l, i) => {
+    const m = l.text.match(/^(?:- )?(run|script):\s*(.*)$/);
+    if (!m) return;
+    let text = m[2];
+    for (let j = i + 1; j < lines.length && lines[j].indent > l.indent; j++)
+      text += `\n${lines[j].text}`;
+    bodies.push({ key: m[1], text, number: l.number });
+  });
+  return bodies;
+}
+
+/** Expressions that carry text a PR author controls. */
+const PR_TEXT_EXPRESSION =
+  /\$\{\{[^}]*(github\.event\.pull_request\.(title|body|head\.ref|head\.label)|github\.head_ref)[^}]*\}\}/;
+
+/** Every `uses:` line of a workflow with its line number. */
+function usesLines(lines) {
+  return lines
+    .map((l) => ({ ...l, match: l.text.match(/^(?:- )?uses:\s*(\S+)(.*)$/) }))
+    .filter((l) => l.match);
+}
+
+/** Problems with unpinned actions and missing top-level permissions, for one workflow text. */
+function supplyChainProblems(text) {
+  const lines = readLines(text);
+  const problems = [];
+  for (const l of usesLines(lines)) {
+    const [, ref, rest] = l.match;
+    if (ref.startsWith('./')) continue; // a local action lives in this repository
+    if (!/@[0-9a-f]{40}$/.test(ref))
+      problems.push(`line ${l.number}: "${ref}" is not pinned to a 40-character commit SHA`);
+    else if (!/^\s*#\s*v?\d/.test(rest))
+      problems.push(`line ${l.number}: "${ref}" has no version comment`);
+  }
+  if (permissionsOf(lines, 0) === null) problems.push('no top-level permissions: block');
+  return problems;
+}
+
+/** Problems with PR text inside run or script blocks, for one workflow text. */
+function injectionProblems(text) {
+  return scriptBodies(readLines(text))
+    .filter((b) => PR_TEXT_EXPRESSION.test(b.text))
+    .map(
+      (b) => `line ${b.number}: ${b.key}: block interpolates PR text, pass it through env: instead`,
+    );
+}
+
+/** Problems with pull_request_target plus a checkout of the PR head, for one workflow text. */
+function targetCheckoutProblems(text) {
+  if (!/\bpull_request_target\b/.test(text)) return [];
+  const lines = readLines(text);
+  const problems = [];
+  lines.forEach((l, i) => {
+    if (!/uses:\s*actions\/checkout@/.test(l.text)) return;
+    // The step's own lines: from the "uses" line (or its "- " start) to the next step.
+    const stepStart = l.text.startsWith('- ') ? l.indent : l.indent - 2;
+    let end = i + 1;
+    while (end < lines.length && lines[end].indent > stepStart) end++;
+    const step = lines
+      .slice(i, end)
+      .map((x) => x.text)
+      .join('\n');
+    if (
+      /ref:\s*.*(pull_request\.head|head_ref|refs\/pull\/|github\.event\.pull_request)/.test(step)
+    ) {
+      problems.push(`line ${l.number}: pull_request_target with a checkout of the PR head`);
+    }
+  });
+  return problems;
+}
+
+/** Problems with the pr-policy workflow's own shape, for one workflow text. Empty means it conforms. */
+function prPolicyProblems(text) {
+  const lines = readLines(text);
+  const problems = [];
+
+  // Trigger: pull_request only, with the five types, branch main and no path filter.
+  const on = childrenOf(lines, 'on') ?? [];
+  if (/\bpull_request_target\b/.test(text))
+    problems.push('uses pull_request_target; this story uses plain pull_request');
+  const prIndent = on.find((l) => /^pull_request:/.test(l.text))?.indent;
+  if (prIndent === undefined) problems.push('on: has no pull_request trigger');
+  else {
+    const pr = childrenOf(on, 'pull_request', prIndent) ?? [];
+    const types = listItems(
+      inlineValue(pr, 'types', prIndent + 2),
+      childrenOf(pr, 'types', prIndent + 2),
+    );
+    for (const t of ['opened', 'edited', 'synchronize', 'reopened', 'ready_for_review']) {
+      if (!types.includes(t)) problems.push(`pull_request types lack "${t}"`);
+    }
+    const branches = listItems(
+      inlineValue(pr, 'branches', prIndent + 2),
+      childrenOf(pr, 'branches', prIndent + 2),
+    );
+    if (branches.join() !== 'main')
+      problems.push(`pull_request branches must be exactly [main], got [${branches}]`);
+    if (pr.some((l) => /^(paths|paths-ignore|branches-ignore):/.test(l.text))) {
+      problems.push(
+        'pull_request has a path or branch filter, so the required check could stay pending',
+      );
+    }
+  }
+
+  // Permissions: read-only by default, write only on the label job.
+  const top = permissionsOf(lines, 0);
+  if (top === null) problems.push('no top-level permissions: block');
+  else if (JSON.stringify(top) !== JSON.stringify({ contents: 'read' })) {
+    problems.push(
+      `top-level permissions must be exactly { contents: read }, got ${JSON.stringify(top)}`,
+    );
+  }
+  const jobs = jobsOf(lines);
+  const policyJob = jobs['pr-policy'];
+  const labelJob = jobs['security-label'];
+  if (!policyJob) problems.push('no job with the id "pr-policy" (the status name)');
+  if (!labelJob) problems.push('no job with the id "security-label"');
+  if (policyJob) {
+    const perms = permissionsOf(policyJob, 4);
+    if (JSON.stringify(perms) !== JSON.stringify({ contents: 'read' })) {
+      problems.push(
+        `job pr-policy must declare permissions { contents: read } only, got ${JSON.stringify(perms)}`,
+      );
+    }
+    const name = inlineValue(policyJob, 'name', 4);
+    if (name !== null && name.replace(/^['"]|['"]$/g, '') !== 'pr-policy') {
+      problems.push(`job pr-policy has display name "${name}", which would change the status name`);
+    }
+    const jobText = policyJob.map((l) => l.text).join('\n');
+    for (const [variable, expr] of [
+      ['PR_TITLE', 'github.event.pull_request.title'],
+      ['PR_BODY', 'github.event.pull_request.body'],
+      ['PR_HEAD_REF', 'github.event.pull_request.head.ref'],
+    ]) {
+      if (
+        !new RegExp(`${variable}:\\s*\\$\\{\\{\\s*${expr.replaceAll('.', '\\.')}\\s*\\}\\}`).test(
+          jobText,
+        )
+      ) {
+        problems.push(`job pr-policy must set env ${variable}: \${{ ${expr} }}`);
+      }
+    }
+    if (!/scripts\/pr-policy\.mjs\s+check\b/.test(jobText))
+      problems.push('job pr-policy does not run "scripts/pr-policy.mjs check"');
+  }
+  if (labelJob) {
+    const perms = permissionsOf(labelJob, 4) ?? {};
+    for (const [k, v] of [
+      ['pull-requests', 'write'],
+      ['issues', 'write'],
+    ]) {
+      if (perms[k] !== v) problems.push(`job security-label must declare ${k}: ${v}`);
+    }
+    const extra = Object.keys(perms).filter(
+      (k) => !['contents', 'pull-requests', 'issues'].includes(k),
+    );
+    if (extra.length) problems.push(`job security-label has unexpected permissions: ${extra}`);
+    if (perms.contents !== undefined && perms.contents !== 'read')
+      problems.push('job security-label must not write contents');
+    const guard = inlineValue(labelJob, 'if', 4) ?? '';
+    const sameRepo =
+      /github\.event\.pull_request\.head\.repo\.full_name\s*==\s*github\.repository/.test(guard) ||
+      /github\.event\.pull_request\.head\.repo\.full_name\s*==\s*github\.event\.pull_request\.base\.repo\.full_name/.test(
+        guard,
+      ) ||
+      /github\.event\.pull_request\.head\.repo\.id\s*==\s*github\.event\.pull_request\.base\.repo\.id/.test(
+        guard,
+      );
+    if (!sameRepo)
+      problems.push(
+        'job security-label must run only when the head repository equals the base repository (if:)',
+      );
+    const jobText = labelJob.map((l) => l.text).join('\n');
+    if (!/scripts\/pr-policy\.mjs\s+label\b/.test(jobText))
+      problems.push('job security-label does not run "scripts/pr-policy.mjs label"');
+  }
+  for (const [id, jobLines] of Object.entries(jobs)) {
+    if (
+      id !== 'security-label' &&
+      permissionsOf(jobLines, 4) &&
+      /write/.test(JSON.stringify(permissionsOf(jobLines, 4)))
+    ) {
+      problems.push(`job ${id} has a write permission; only security-label may`);
+    }
+  }
+
+  // Concurrency: one group per PR, newest edit wins.
+  const concurrency = childrenOf(lines, 'concurrency') ?? [];
+  const group = concurrency.find((l) => l.text.startsWith('group:'))?.text ?? '';
+  const cancel = concurrency.find((l) => l.text.startsWith('cancel-in-progress:'))?.text ?? '';
+  if (!/github\.event\.pull_request\.number|github\.head_ref|github\.ref\b/.test(group)) {
+    problems.push(
+      'concurrency.group must include the PR number (or ref), so each PR has its own group',
+    );
+  }
+  if (!/cancel-in-progress:\s*true\s*$/.test(cancel))
+    problems.push('concurrency.cancel-in-progress must be true');
+
+  // No secret except the per-run token.
+  for (const m of text.matchAll(/secrets\.([A-Za-z0-9_]+)/g)) {
+    if (m[1] !== 'GITHUB_TOKEN') problems.push(`uses secrets.${m[1]}; 14a uses only GITHUB_TOKEN`);
+  }
+
+  problems.push(...supplyChainProblems(text), ...injectionProblems(text));
+  return problems;
+}
+
+const workflowFiles = () =>
+  readdirSync(WORKFLOWS)
+    .filter((f) => /\.ya?ml$/.test(f))
+    .sort();
+
+describe('@INFRA-14a The workflow checker accepts a good sample and reports every break in a bad one (@unit)', () => {
+  test('@INFRA-14a the good sample has no problems', () => {
+    assert.deepEqual(prPolicyProblems(fixture('good-pr-policy.yml')), []);
+  });
+
+  test('@INFRA-14a the bad sample is reported for each rule it breaks', () => {
+    const problems = prPolicyProblems(fixture('bad-pr-policy.yml')).join('\n');
+    for (const expected of [
+      /types lack "edited"/,
+      /branches must be exactly \[main\]/,
+      /path or branch filter/,
+      /no top-level permissions/,
+      /job pr-policy must declare permissions/,
+      /job security-label must declare pull-requests: write/,
+      /must run only when the head repository equals the base repository/,
+      /not pinned to a 40-character commit SHA/,
+      /interpolates PR text/,
+      /concurrency\.group/,
+      /cancel-in-progress must be true/,
+      /secrets\.DEPLOY_KEY/,
+      /does not run "scripts\/pr-policy\.mjs check"/,
+    ]) {
+      assert.match(problems, expected, `checker missed: ${expected}\nreported:\n${problems}`);
+    }
+  });
+
+  test('@INFRA-14a pull_request_target with a head checkout is reported, without a checkout it is not', () => {
+    assert.equal(targetCheckoutProblems(fixture('bad-target-checkout.yml')).length, 1);
+    assert.deepEqual(targetCheckoutProblems(fixture('ok-target-no-checkout.yml')), []);
+  });
+
+  test('@INFRA-14a PR text in run or script blocks is reported, in env it is not', () => {
+    assert.equal(
+      injectionProblems(fixture('bad-interpolation.yml')).length,
+      2,
+      'one run: and one script:',
+    );
+    assert.deepEqual(injectionProblems(fixture('ok-env-interpolation.yml')), []);
+  });
+});
+
+describe('@INFRA-14a The pr-policy workflow follows the story rules (@unit)', () => {
+  test('@INFRA-14a .github/workflows/pr-policy.yml exists', () => {
+    assert.ok(existsSync(PR_POLICY_YML), '.github/workflows/pr-policy.yml does not exist yet');
+  });
+
+  test('@INFRA-14a trigger, permissions, label job guard, env passing and concurrency conform', () => {
+    const problems = prPolicyProblems(readFileSync(PR_POLICY_YML, 'utf8'));
+    assert.deepEqual(problems, [], `pr-policy.yml breaks the story rules:\n${problems.join('\n')}`);
+  });
+});
+
+describe('@INFRA-14a Every workflow in the repository is pinned and injection-safe (@unit @security)', () => {
+  test('@INFRA-14a pr-policy.yml is among the workflow files checked (guards against checking nothing)', () => {
+    assert.ok(workflowFiles().includes('pr-policy.yml'), `found ${workflowFiles()}`);
+  });
+
+  for (const name of workflowFiles()) {
+    test(`@INFRA-14a ${name}: every uses: is a 40-character SHA with a version comment, top-level permissions exist`, () => {
+      const problems = supplyChainProblems(readFileSync(join(WORKFLOWS, name), 'utf8'));
+      assert.deepEqual(problems, []);
+    });
+
+    test(`@INFRA-14a ${name}: no pull_request_target together with a checkout of the PR head`, () => {
+      assert.deepEqual(targetCheckoutProblems(readFileSync(join(WORKFLOWS, name), 'utf8')), []);
+    });
+
+    test(`@INFRA-14a ${name}: no PR text in a run: or script: block`, () => {
+      assert.deepEqual(injectionProblems(readFileSync(join(WORKFLOWS, name), 'utf8')), []);
+    });
+  }
+});
+
+describe('@INFRA-14a The new tests run inside pnpm verify through test:infra-static (@unit)', () => {
+  const pkg = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+
+  test('@INFRA-14a the test:infra-static script runs the INFRA-14a test files', () => {
+    const script = pkg().scripts['test:infra-static'];
+    const covers = (file) =>
+      script.includes(file) || script.includes('tests/infra/INFRA-14a.*.test.mjs');
+    for (const file of [
+      'tests/infra/INFRA-14a.policy.test.mjs',
+      'tests/infra/INFRA-14a.static.test.mjs',
+      'tests/infra/INFRA-14a.parity.test.mjs',
+    ]) {
+      assert.ok(covers(file), `test:infra-static does not run ${file}`);
+    }
+  });
+
+  test('@INFRA-14a scripts/verify.sh still runs test:infra-static', () => {
+    assert.match(readFileSync(join(ROOT, 'scripts', 'verify.sh'), 'utf8'), /\btest:infra-static\b/);
+  });
+});
