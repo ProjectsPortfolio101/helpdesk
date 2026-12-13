@@ -6,7 +6,8 @@
   ADR 0003 (IDs) and ADR 0006 (append-only by grants, the `helpdesk_maintenance` role).
 - **Amended on 11 Dec 2026 (ARCH-06) to record the G0 decisions of 10 Dec 2026:** no IP hash;
   the IP and the user agent are blanked at 30 days. See "Amendment" below. Lines it replaces are
-  marked **Superseded (G0, 10 Dec 2026)** where they stand.
+  marked **Superseded (G0, 10 Dec 2026)** where they stand. The amendment also lists the audit
+  actions the step 2 stories add or change (13 Dec 2026).
 - Longer than one page on purpose: it carries the columns the build run follows literally.
 
 ## Amendment (G0 decisions of 10 Dec 2026, recorded by ARCH-06 on 11 Dec 2026): no IP hash
@@ -49,6 +50,44 @@ The audit action for a change of role is `user.role_changed` (section 1, and `au
 the contract): IAM-07 renames it from `membership.role_changed` in its security PR, because ADR
 0005 as amended has no `membership` table (corrected 13 Dec 2026, when IAM-07's refinement took
 the rename; until IAM-07 merges the contract still carries the old name).
+
+**Audit actions the step 2 stories add or change** (added 13 Dec 2026, code review of PR #258,
+finding 2). `recordAuditEvent` throws on an unlisted action and drops an unlisted key (section
+3), so each row below must be in `auditActions`
+(`packages/api-spec/src/events/event-payloads.ts`) before its first caller runs. On `main`
+today `session.revoked` allows `details: ['reason']` only, the role change is still
+`membership.role_changed`, and none of the new actions exists (read in the file at commit
+`1705700`). Each story makes its change in its own contract change, in a `security` PR.
+
+| Action | Area | Keys allowed | Change | Story |
+| --- | --- | --- | --- | --- |
+| `session.revoked` | `sign_in` | details `reason`, `sessions_revoked` | gains `sessions_revoked` (ADR 0005 K8) | IAM-01a |
+| `password.reset` | `sign_in` | details `sessions_revoked` | new | IAM-01b |
+| `email.verified` | `sign_in` | none | new | TEN-01 |
+| `workspace.created` | `settings` | after `subdomain`, `timezone` | new | TEN-01 |
+| `user.role_changed` | `team` | before `role`; after `role`; details `sessions_revoked` | renamed from `membership.role_changed`, keys unchanged | IAM-07 |
+| `user.deactivated` | `team` | details `sessions_revoked` | new | IAM-07 |
+| `invitation.created` | `team` | after `role`, `group_id` | new | IAM-07 |
+| `invitation.accepted` | `team` | details `existing_account`, `sessions_revoked` | new | IAM-07 |
+| `invitation.revoked` | `team` | none | new | IAM-07 |
+
+- Already listed and used unchanged by step 2: `session.created`, `session.failed`,
+  `two_factor.enabled`, `two_factor.reset`, `recovery_codes.regenerated`.
+- The area `team` for `user.deactivated` and the three `invitation.*` actions is inferred from
+  the file's `team` group, which is IAM-07's; the story gives the keys and not the area. The
+  orchestrator confirms it in IAM-07 before the story is Ready.
+- `reason` on `session.revoked` is one of nine fixed codes, never text: `signed_out`,
+  `password_reset`, `two_factor_enabled`, `recovery_codes_regenerated`, `two_factor_reset`,
+  `role_changed`, `deactivated`, `admin`, `invitation_accepted` (ADR 0005 K8). A tenth is added
+  by the story that adds its caller, in the comment above `auditActions`.
+- The row's actor, IP address and user agent come from the `audit` argument of
+  `revokeSessions` (ADR 0005 K8); its target is the person whose sessions ended.
+- No row holds an email address, a name, a token or a link (section 1). An invitation is
+  named by its ID as the row's target, never by the invitee's address.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Each action in the table above is in `auditActions` with exactly that area and those keys (a contract test), and an integration test reads the row back after the action with every listed key present and no other; the same action at workspace B writes nothing into A's log | the story named in the table | an action is unlisted (the helper throws), a listed key is dropped, an unlisted key is stored, or a row crosses |
 
 ## Context
 

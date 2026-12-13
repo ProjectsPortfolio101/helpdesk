@@ -168,14 +168,17 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   row. Three rules make it the one way a session ends (corrected 13 Dec 2026 with decision D9;
   under D8 the audit log is the only record of an ended session):
   1. **Every ending is audited.** Every `revokeSessions` call writes one `session.revoked` row
-     in the same transaction, with the details `reason` (the fixed code its caller passed, for
-     example `password_reset`, `role_changed`, `deactivated`, `two_factor_reset`,
-     `two_factor_enabled`, `admin`) and `sessions_revoked` (the count deleted). The row's
+     in the same transaction, with the details `reason` (the fixed code its caller passed:
+     `password_reset`, `role_changed`, `deactivated`, `two_factor_reset`,
+     `two_factor_enabled`, `recovery_codes_regenerated`, `admin` or `invitation_accepted`;
+     the list, with the stories, is in ADR 0007's amendment) and `sessions_revoked` (the count
+     deleted). The row's
      target is the person whose sessions ended (`target_type: 'user'`, `target_id: userId`).
      **Its actor, IP address and user agent are those of `audit`, which every caller passes:
      the same actor and request as the row of the action that caused the ending.** An admin
-     who deactivates Aisha is the actor and Aisha is the target; a person who resets their own
-     password or confirms their own second factor is both. The function reads nothing from an
+     who deactivates Aisha is the actor and Aisha is the target; a person who confirms their
+     own second factor is both. For a password reset, where nobody is signed in, the actor is
+     the one IAM-01b gives its `password.reset` row. The function reads nothing from an
      ambient request context (K6), and `audit` is required, so a call without it does not
      compile. The parameter and the write arrive together, in the story that adds the write
      (IAM-01a by its refinement, once INFRA-12's `recordAuditEvent` exists); until then the
