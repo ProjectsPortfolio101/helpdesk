@@ -199,7 +199,9 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   `packages/domain/src/auth/`, says whether the session is held. A held session gets 403
   `email_verification_required` on every session operation except those the contract marks
   `allowed_while_unverified`: `getSession`, `signOut`, `resendVerificationEmail`. Default deny: a
-  new operation is held unless marked. The ARCH-02c review asked for `requireEmailVerification`;
+  new operation is held unless marked. The hold is not for session operations only: on an
+  optional-session operation a held session counts as no session, and the `/staff` socket
+  refuses a held person (ADR 0008 E4.3, ADR 0009; corrected 13 Dec 2026). The ARCH-02c review asked for `requireEmailVerification`;
   the PRD scenario (the owner signs in and sees only verify-email) cannot pass with it, so the
   security reviewer confirms on the INFRA-10 or TEN-01 PR that this guard protects equally.
 - **K12. Who is held, and when (D4 (a)).**

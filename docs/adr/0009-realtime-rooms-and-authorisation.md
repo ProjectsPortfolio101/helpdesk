@@ -4,8 +4,10 @@
 - **Amended by ARCH-05 (#212, 10 Dec 2026):** rooms and join rights for conversations, the
   read-only colleague and a cap on watched chats. See "Amendment" below.
 - **Amended by ARCH-06 (11 Dec 2026):** the staff principal is read from `"user".role` through
-  `findActivePrincipal` (no `membership` table), and the `/staff` handshake rate limit moves to
-  CHT-05a. Effective when the amendment merges. See the second "Amendment" below.
+  `findActivePrincipal` (no `membership` table), the `/staff` handshake and re-validation
+  refuse a person held for email verification or without a confirmed second factor, and the
+  `/staff` handshake rate limit moves to CHT-05a. Effective when the amendment merges. See the
+  second "Amendment" below.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02b (#114). Builds on ADR 0001 (Socket.IO 4.8, Redis Streams adapter,
   connection state recovery), ADR 0002 (tenancy), ADR 0005 (sessions), ADR 0007 (audit) and
@@ -111,16 +113,27 @@ each is marked where it stands.
 | Where | Said | Now |
 | --- | --- | --- |
 | Section 3, step 3 | "Inside the tenant transaction for that workspace ... (ADR 0005 item 4)" | One short `withTenant` for that workspace, calling the same function as the REST session hook. ADR 0005 item 4 is superseded by ADR 0005 K6 |
-| Section 3, step 4 | "The user must have a `membership` row (owner, admin or agent)" | `findActivePrincipal` (ADR 0005 K9) must return a person whose `"user".role` is `owner`, `admin` or `agent`. A customer's session is refused, as before. A deactivated person has no principal |
-| Section 7, re-validation (a) | "the user is active and has a membership" | `findActivePrincipal` still returns a staff role |
+| Section 3, step 4 | "The user must have a `membership` row (owner, admin or agent)" | `findActivePrincipal` (ADR 0005 K9) must return a person whose `"user".role` is `owner`, `admin` or `agent`, **and who is neither held for verification (`isHeldForVerification`, ADR 0005 K11) nor gated for two-factor (`two_factor_enabled` is false)**; otherwise `unauthorized` (corrected 13 Dec 2026, security review of PR #258, finding 1; ADR 0008 E4.3). A customer's session is refused, as before. A deactivated person has no principal |
+| Section 7, re-validation (a) | "the user is active and has a membership" | `findActivePrincipal` still returns a staff role, **and the person is still neither held nor gated**: the same check as step 4, with the injected clock. If it fails the socket is disconnected |
 | Section 7, the kick for "a deactivated agent (IAM-07)" | how the kick is raised was left to ADR 0010 section 8 | Unchanged, with one owner named: the realtime enabler before the first socket story adds the `access.revoked` enqueue to `revokeSessions` (ADR 0005 K8). Until then the 60-second bound is the guarantee |
 | Follow-ups, handshake rate limits | "CHT-01 (`/visitor`), IAM-05 (`/staff`)" | CHT-01 (`/visitor`), **CHT-05a (`/staff`)**: it is realtime-lane code, and no socket exists when IAM-05 merges |
 
 | Check | Story | Fails when |
 | --- | --- | --- |
 | `/staff` handshake: a deactivated agent with a live session row is refused `unauthorized`; a customer's session is refused; the same email at workspace B, active there, connects and joins only B's rooms | the first story that attaches Socket.IO | a deactivated person or a customer connects, or B is affected by A |
+| `/staff` handshake, held and gated: a staff person with a live session and `two_factor_enabled` false is refused `unauthorized`; an unverified owner is refused at 24 h 01 min after signup and connects at 23 h 59 min once enrolled (fake clock); an enrolled, verified agent connects (the positive control); the same email at workspace B, enrolled there, connects and joins only B's rooms | the first story that attaches Socket.IO | a held or gated person holds a `/staff` socket, or B is affected by A |
+| Re-validation, held and gated: an owner connected at 23 h 59 min is disconnected by the first re-validation after 24 h (fake clock, no real wait); a connected agent whose `two_factor_enabled` is set to false directly by the test helper, so that no session ends and no kick is sent, is disconnected within 60 seconds (fake clock) | the first story that attaches Socket.IO | a socket outlives the hold or the gate by more than 60 seconds |
 
-Forecast: prevents the socket server keeping its own idea of who is staff. Cheap to change.
+The handshake and re-validation use the two rules REST uses (`isHeldForVerification` in
+`packages/domain/src/auth/`, and the two-factor gate of ADR 0008 E4.2) on the principal
+`findActivePrincipal` already returns; no new query. A person can become gated while connected
+only by an admin's reset or by accepting an invitation on an existing account, and both end
+every session (ADR 0005 K8, K10), so the kick applies; re-validation is the bound if the kick
+is missed. An owner becomes held when the 24 hours pass; re-validation is the only signal, so
+the bound is 60 seconds.
+
+Forecast: prevents the socket server keeping its own idea of who is staff, and a stolen staff
+password opening the live stream before a second factor exists. Cheap to change.
 
 ## Context
 
@@ -282,7 +295,7 @@ In this order; any failure is `unauthorized`:
 3. **Superseded in part (ARCH-06):** one short `withTenant`; "ADR 0005 item 4" is now ADR 0005 K6. Inside the tenant transaction for that workspace, read the session from the request's cookie
    with the same function the REST `session` hook calls in `apps/api/src/auth/` (ADR 0005 item
    4). A cookie from another workspace finds no row under RLS.
-4. **Superseded (ARCH-06):** `findActivePrincipal` must return a person whose `"user".role` is `owner`, `admin` or `agent` (ADR 0005 K2, K9). The user must have a `membership` row (owner, admin or agent). A customer's session is refused.
+4. **Superseded (ARCH-06):** `findActivePrincipal` must return a person whose `"user".role` is `owner`, `admin` or `agent` (ADR 0005 K2, K9), and who is neither held for verification nor gated for two-factor (ADR 0008 E4.3; the second amendment above). The user must have a `membership` row (owner, admin or agent). A customer's session is refused.
 5. Set the context and join the rooms of section 5.
 
 Never read from `auth`, the query string or any header: a workspace, a user ID or a role.
@@ -398,7 +411,7 @@ A right can end three ways; each has a bound.
 - **Re-validation.** Every socket has one timer. Every 60 seconds, and at `expiresAt` if that is
   sooner, it runs `revalidate(tx, context, rooms)` in one tenant transaction: (a) the principal is
   still good, with the same checks as the handshake steps that read the database (staff: the
-  session row exists and has not expired, the user is active and has a membership (**superseded, ARCH-06:** `findActivePrincipal` still returns a staff role); visitor:
+  session row exists and has not expired, the user is active and has a membership (**superseded, ARCH-06:** `findActivePrincipal` still returns a staff role, and the person is neither held nor gated, ADR 0008 E4.3); visitor:
   `expiresAt` has not passed, the chat is `queued` or `active`, its credentials have not ended
   and `socket.data.gen` passes the generation check of section 9); (b) each watched room still
   passes `authoriseJoin`. If (a) fails the socket is disconnected. For each room that fails (b)

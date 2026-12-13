@@ -115,6 +115,10 @@ E2 gains row 7, for a refusal that needs the body or the target record; the admi
 is a POST (decision D10); the check that `/api/auth/*` answers 404 belongs to IAM-01a, the story
 that mounts the auth routes, not IAM-05.
 
+**Corrected again on 13 Dec 2026, before this amendment merged,** after the code review and the
+security review of PR #258: E4 gains item 3, so the verification hold and the two-factor gate
+also cover optional-session operations and the `/staff` socket, with one fitness row.
+
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
 that describes a schema to a caller who has no right to the operation.
@@ -189,6 +193,20 @@ that describes a schema to a caller who has no right to the operation.
      is gated unless marked; a spec-lint rule keeps the mark to those five, so a sixth is a
      change to this ADR. No flag, header or setting turns the gate off. The gate reads the
      principal the session hook loaded and opens no transaction.
+  3. **Both holds apply wherever a principal is loaded, not only on session operations**
+     (corrected 13 Dec 2026, security review of PR #258, finding 1). A person is *held* when
+     `isHeldForVerification` is true (ADR 0005 K11) and *gated* when they are staff and
+     `two_factor_enabled` is false (item 2). Three surfaces load a principal. Each uses those
+     two rules and keeps no copy of its own:
+
+     | Surface | What a held or gated person gets |
+     | --- | --- |
+     | A `session` operation | 403 (items 1 and 2), unless the operation carries the mark |
+     | A public operation with `session: 'optional'` (section 5: help centre reads, search, feedback, web form suggestions) | **Counts as no session.** On such an operation the verification-hold hook and the two-factor-gate hook clear the principal instead of answering 403. The handler sees no user; the answer is the one a request with no cookie gets, headers included; the CSRF hook, which runs after both (E3), judges the request as signed out, as it does an expired cookie (D11). Never a 401 and never a 403 |
+     | The `/staff` socket | Refused `unauthorized` at the handshake and disconnected at re-validation (ADR 0009 section 3 step 4 and section 7) |
+
+     The two marks exist only on session operations; neither opens the other two surfaces. A
+     fourth surface that loads a principal is a change to this ADR.
 - **E5. New operations wait for their PRD section 15 row** (Mohsin's step 2 PRD pull request,
   decision D2); each is then added by the story that serves it. Twelve are new:
   `POST /auth/verify_email`, `POST /auth/verify_email/resend`, `POST /auth/sign_in/recovery_code`,
@@ -219,6 +237,7 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
 | A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
+| On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
 
