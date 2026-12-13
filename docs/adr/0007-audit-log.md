@@ -4,7 +4,90 @@
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-01b (#113). Designs PRV-04, which is built in P6. Builds on ADR 0002 (tenancy),
   ADR 0003 (IDs) and ADR 0006 (append-only by grants, the `helpdesk_maintenance` role).
+- **Amended on 11 Dec 2026 (ARCH-06) to record the G0 decisions of 10 Dec 2026:** no IP hash;
+  the IP and the user agent are blanked at 30 days. See "Amendment" below. Lines it replaces are
+  marked **Superseded (G0, 10 Dec 2026)** where they stand. The amendment also lists the audit
+  actions the step 2 stories add or change (13 Dec 2026).
 - Longer than one page on purpose: it carries the columns the build run follows literally.
+
+## Amendment (G0 decisions of 10 Dec 2026, recorded by ARCH-06 on 11 Dec 2026): no IP hash
+
+Mohsin decided at gate G0 on 10 Dec 2026 (question 1, option C): the real IP address is kept for
+30 days and then deleted, and **no hash of it is kept** in the audit log (it matches PRIV-01).
+The same day he decided question 2 (option B): the user agent is blanked at 30 days with the IP,
+by the same purge. Both are in the gate file and in PRD section 14 (the `audit_event` row); this
+ADR's text was never changed. This amendment changes it; effective when it merges. Not taken:
+this ADR as first written (in clear for 30 days, then a keyed hash until day 400) and the PRD's
+earlier row (a hash only).
+
+| # | Where | Said | Now |
+| --- | --- | --- | --- |
+| 1 | Section 1, the `ip_hash` row | the column, and the key `AUDIT_IP_HASH_KEY` | **Dropped.** The column exists from migration `0014` and is removed by INFRA-12's migration. No code writes it. There is no `AUDIT_IP_HASH_KEY` |
+| 2 | Section 1, the `user_agent` row | "Kept for the row's life" | Blanked at 30 days with `ip` (G0 question 2, option B) |
+| 3 | Section 3 | the helper "computes `ip_hash`, cuts the user agent" | The helper cuts the user agent and writes `ip` and `user_agent` only. INFRA-12 builds `recordAuditEvent` and the helper that records a failed action in its own transaction; TEN-01 is the first caller |
+| 4 | Section 4 | `UPDATE (ip, ip_hash, user_agent)`; the purge "sets `ip = NULL`"; erasure "blanks `ip`, `ip_hash` and `user_agent`" | `UPDATE (ip, user_agent)`; the purge sets `ip = NULL` and `user_agent = NULL` on rows older than 30 days; erasure blanks `ip` and `user_agent` |
+| 5 | Section 5 | the IP filter "reads that row's `ip_hash` and matches it exactly" | It reads that row's `ip` and matches it exactly inside the date range. It works for the 30 days the address exists; after that an address cannot be searched, and the PRV-04 screen says so |
+| 6 | "Differences from PRD section 14" | `ip` "in clear for 30 days; the PRD lists only `ip_hash`" | No difference is left on these columns: the PRD row now lists `ip` and `user_agent`, cleared after 30 days, and no hash |
+| 7 | Consequences | "inside Better Auth's request transaction (ADR 0005)" | Inside the use case's own tenant transaction, with the same `tx` as the change. There is no transaction per request (ADR 0005 K6) |
+| 8 | Consequences, G4 | "`AUDIT_IP_HASH_KEY` moves to the secrets manager" | No such key exists. Nothing in this ADR blocks the G4 move |
+| 9 | Questions 1, 2 and 4 | open | Answered: 1 is C, 2 is B (both above); 4 is yes, without the hash |
+
+**Forecast.** Prevents an identifier that links a person's sessions being kept for 400 days.
+Cheap to change today: nothing writes the column yet. After real rows exist, bringing a hash
+back cannot cover the rows already written. Cost: "same address as this entry" finds nothing
+older than 30 days.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| `audit_event` has no `ip_hash` column after the migration; the down file restores it; the up, down, up round trip passes | INFRA-12 | the column remains, or the down fails |
+| `recordAuditEvent` keeps only the allowlisted keys and throws on an unlisted action; workspace A's rows are invisible to B; UPDATE and DELETE are refused (`42501`) | INFRA-12 | an unlisted key is stored, or a row crosses |
+| With rows backdated through the fixture's migrator connection to 31 and 29 days: the purge blanks `ip` and `user_agent` on the 31-day row only, and leaves B's 31-day row alone | PRV-04 | the user agent survives, or a row of B changes |
+| `same_ip_as` returns A's rows with that address inside 30 days, none older, and never a row of B | PRV-04 | an older row or a foreign row is returned |
+
+Follow-ups: the G0 gate file's G4 line still names `AUDIT_IP_HASH_KEY` (orchestrator); the gate
+note gave the column drop to IAM-01, and the step 2 plan moved it to INFRA-12 with the helper.
+The audit action for a change of role is `user.role_changed` (section 1, and `auditActions` in
+the contract): IAM-07 renames it from `membership.role_changed` in its security PR, because ADR
+0005 as amended has no `membership` table (corrected 13 Dec 2026, when IAM-07's refinement took
+the rename; until IAM-07 merges the contract still carries the old name).
+
+**Audit actions the step 2 stories add or change** (added 13 Dec 2026, code review of PR #258,
+finding 2). `recordAuditEvent` throws on an unlisted action and drops an unlisted key (section
+3), so each row below must be in `auditActions`
+(`packages/api-spec/src/events/event-payloads.ts`) before its first caller runs. On `main`
+today `session.revoked` allows `details: ['reason']` only, the role change is still
+`membership.role_changed`, and none of the new actions exists (read in the file at commit
+`1705700`). Each story makes its change in its own contract change, in a `security` PR.
+
+| Action | Area | Keys allowed | Change | Story |
+| --- | --- | --- | --- | --- |
+| `session.revoked` | `sign_in` | details `reason`, `sessions_revoked` | gains `sessions_revoked` (ADR 0005 K8) | IAM-01a |
+| `password.reset` | `sign_in` | details `sessions_revoked` | new | IAM-01b |
+| `email.verified` | `sign_in` | none | new | TEN-01 |
+| `workspace.created` | `settings` | after `subdomain`, `timezone` | new | TEN-01 |
+| `user.role_changed` | `team` | before `role`; after `role`; details `sessions_revoked` | renamed from `membership.role_changed`, keys unchanged | IAM-07 |
+| `user.deactivated` | `team` | details `sessions_revoked` | new | IAM-07 |
+| `invitation.created` | `team` | after `role`, `group_id` | new | IAM-07 |
+| `invitation.accepted` | `team` | details `existing_account`, `sessions_revoked` | new | IAM-07 |
+| `invitation.revoked` | `team` | none | new | IAM-07 |
+
+- Already listed and used unchanged by step 2: `session.created`, `session.failed`,
+  `two_factor.enabled`, `two_factor.reset`, `recovery_codes.regenerated`.
+- The area `team` for `user.deactivated` and the three `invitation.*` actions is inferred from
+  the file's `team` group, which is IAM-07's; the story gives the keys and not the area. The
+  orchestrator confirms it in IAM-07 before the story is Ready.
+- `reason` on `session.revoked` is one of nine fixed codes, never text: `signed_out`,
+  `password_reset`, `two_factor_enabled`, `recovery_codes_regenerated`, `two_factor_reset`,
+  `role_changed`, `deactivated`, `admin`, `invitation_accepted` (ADR 0005 K8). A tenth is added
+  by the story that adds its caller, in the comment above `auditActions`.
+- The row's actor, IP address and user agent come from the `audit` argument of
+  `revokeSessions` (ADR 0005 K8); its target is the person whose sessions ended.
+- No row holds an email address, a name, a token or a link (section 1). An invitation is
+  named by its ID as the row's target, never by the invitee's address.
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| Each action in the table above is in `auditActions` with exactly that area and those keys (a contract test), and an integration test reads the row back after the action with every listed key present and no other; the same action at workspace B writes nothing into A's log | the story named in the table | an action is unlisted (the helper throws), a listed key is dropped, an unlisted key is stored, or a row crosses |
 
 ## Context
 
@@ -69,7 +152,7 @@ Migration `0014_audit.sql`.
 | `tenant_id` | `uuid NOT NULL DEFAULT nullif(current_setting('app.tenant_id', true), '')::uuid REFERENCES tenant (id) ON DELETE CASCADE` | ADR 0002. |
 | `id` | `uuid NOT NULL DEFAULT uuidv7()` | ADR 0003. |
 | `area` | `text NOT NULL CHECK (area IN ('sign_in', 'team', 'rules', 'settings', 'data'))` | The screen's first filter. Fixed when the row is written. |
-| `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `membership.role_changed`, `trigger.updated`, `export.requested`, `user.erased`. |
+| `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `user.role_changed` (**amended, ARCH-06:** renamed from `membership.role_changed` by IAM-07), `trigger.updated`, `export.requested`, `user.erased`. |
 | `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in (a failed sign-in). |
 | `actor_id` | `uuid`, `CHECK ((actor_type = 'user') = (actor_id IS NOT NULL))` | Who did it. No foreign key, on purpose: nothing that happens to a user row may touch the log. |
 | `target_type` | `text CHECK (target_type ~ '^[a-z][a-z_]*$')` | The object: `user`, `trigger`, `sla_policy`, `tenant_settings`, `session`. |
@@ -77,8 +160,8 @@ Migration `0014_audit.sql`.
 | `before`, `after` | `jsonb` (nullable) | The object before and after, for changes to roles, rules, settings and identities. NULL for sign-ins. |
 | `details` | `jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(details) = 'object')` | Facts about the action with no personal data: counts for an erasure or a retention run, the reason a sign-in failed, how the person signed in. A linked or unlinked provider is in `after` or `before`. |
 | `ip` | `inet` (nullable) | The caller's address. Personal data: blanked after 30 days. NULL for worker jobs. |
-| `ip_hash` | `text CHECK (ip_hash ~ '^[0-9a-f]{64}$')` | HMAC-SHA-256 of the tenant ID and the address, hex, with the key `AUDIT_IP_HASH_KEY` from the environment (a secrets manager at G4). Differs per workspace. Kept for the row's life. |
-| `user_agent` | `text CHECK (char_length(user_agent) <= 512)` | The browser string, cut to 512 characters by the helper. Kept for the row's life. |
+| `ip_hash` | `text CHECK (ip_hash ~ '^[0-9a-f]{64}$')` | **Superseded (G0, 10 Dec 2026; amendment row 1: dropped).** HMAC-SHA-256 of the tenant ID and the address, hex, with the key `AUDIT_IP_HASH_KEY` from the environment (a secrets manager at G4). Differs per workspace. Kept for the row's life. |
+| `user_agent` | `text CHECK (char_length(user_agent) <= 512)` | The browser string, cut to 512 characters by the helper. Kept for the row's life. **Superseded (G0, 10 Dec 2026; amendment row 2: blanked at 30 days).** |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | The time. A `BEFORE INSERT` trigger, `audit_event_stamp()`, always sets it to `now()`: an entry cannot be backdated. |
 
 `PRIMARY KEY (tenant_id, id)`. RLS enabled and forced with the exact ADR 0002 policy.
@@ -103,6 +186,8 @@ database seals the workspace, not the role within it.
 
 ### 3. Written in the same transaction as the action
 
+> **Superseded in part (G0, 10 Dec 2026; amendment row 3):** the helper does not compute `ip_hash`; it writes `ip` and `user_agent` only. INFRA-12 builds it.
+
 `recordAuditEvent(tx, { action, actor, target?, before?, after?, details?, request? })` lives in
 `packages/services/src/privacy/record-audit-event.ts` (security-reviewed lane). The list of
 actions, each with its area and the keys it may keep in `before`, `after` and `details`, is pure
@@ -119,6 +204,8 @@ webhook URLs, secrets, tokens and password-reset links are never on any action's
   second, separate `withTenant` after the first has ended, or the entry would roll back with it.
 
 ### 4. The 400 days and the 30 days
+
+> **Superseded in part (G0, 10 Dec 2026; amendment row 4):** read `UPDATE (ip, ip_hash, user_agent)` as `UPDATE (ip, user_agent)`; the purge blanks `ip` and `user_agent` at 30 days; erasure blanks `ip` and `user_agent`.
 
 Arrives with PRV-04 as its own migration (next free number), not in this story's build. It
 follows the pattern of ADR 0006 section 3 and extends the grants of `helpdesk_maintenance` with
@@ -152,6 +239,8 @@ Every list is `ORDER BY created_at DESC, id DESC` with a cursor on `(created_at,
 | `audit_event_actor_idx (tenant_id, actor_id, created_at DESC, id DESC)` | "Everything Marco did" |
 | `audit_event_target_idx (tenant_id, target_type, target_id, created_at DESC, id DESC)` | "Who changed this rule" (RUL-07, journey J5) |
 
+> **Superseded in part (G0, 10 Dec 2026; amendment row 5):** the filter matches the row's `ip`, not `ip_hash`, so it works only for the 30 days the address exists.
+
 Filtering by IP is "same address as this row": the API takes an audit event ID (`same_ip_as`,
 ADR 0008), reads that row's `ip_hash` and matches it exactly inside the date range. An address is
 never typed into a URL, where it would reach access logs. It has no index of its own: a workspace's log is small (a few hundred rows a day at most).
@@ -170,6 +259,8 @@ also go into that workspace's own log.
 
 ### Differences from PRD section 14
 
+> **Superseded in part (G0, 10 Dec 2026; amendment row 6):** the PRD row now lists `ip` and `user_agent`, cleared after 30 days, and no hash.
+
 `audit_event` gains `area`, `actor_type`, `details`, `ip` (in clear for 30 days; the PRD lists
 only `ip_hash`) and `user_agent` (the PRV-04 scenario stores it; the table omitted it).
 
@@ -182,9 +273,9 @@ only `ip_hash`) and `user_agent` (the PRV-04 scenario stores it; the table omitt
 - No protection against someone with the migrator's or a superuser's login; the grants stop the
   application, not the database administrator. The nightly encrypted backup (SEC-09) is the
   second copy until G4.
-- IAM stories must call `recordAuditEvent` inside Better Auth's request transaction (ADR 0005)
+- **Superseded (ARCH-06; amendment row 7: the use case's own transaction).** IAM stories must call `recordAuditEvent` inside Better Auth's request transaction (ADR 0005)
   for sign-in, two-factor, identity and session events.
-- G4: nothing blocks the move. `AUDIT_IP_HASH_KEY` moves to the secrets manager; changing the key
+- G4: nothing blocks the move. **Superseded (G0, 10 Dec 2026; amendment row 8: no such key).** `AUDIT_IP_HASH_KEY` moves to the secrets manager; changing the key
   stops old and new hashes of one address matching.
 
 ## How it is tested (fitness checks)
@@ -212,6 +303,8 @@ option 2 or 3 above); one workspace's log passes 5 million rows; a staff console
 the design needs a filter this table has no index for.
 
 ## Questions Mohsin checks at G0
+
+> **Answered at G0 (10 Dec 2026; amendment row 9):** question 1 is C (30 days in clear, then deleted, no hash); question 2 is B (blanked at 30 days with the IP); question 4 is yes, without the hash. The questions below are kept as they were asked.
 
 1. IP addresses: in clear for 30 days, then only a keyed hash until day 400. The PRD table says
    hash only; the PRV-04 scenario says "IP". Is this the right reading?
