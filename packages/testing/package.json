@@ -1,0 +1,27 @@
+{
+  "name": "@helpdesk/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run --passWithNoTests integration.test"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@helpdesk/db": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.2",
+    "pg": "8.23.1",
+    "testcontainers": "^12.2.2"
+  },
+  "devDependencies": {
+    "@helpdesk/typescript-config": "workspace:*",
+    "@types/pg": "^8.23.1"
+  }
+}

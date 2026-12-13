@@ -27,6 +27,7 @@
     "#src/*": "./src/*.ts"
   },
   "dependencies": {
+    "@helpdesk/domain": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "pg": "8.23.1"
   },
