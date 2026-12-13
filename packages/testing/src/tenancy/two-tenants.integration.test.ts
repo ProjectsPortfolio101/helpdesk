@@ -90,6 +90,11 @@ describe('@INFRA-03 tenancy/two-tenants.ts: two workspaces with a row each', () 
     expect(after[0]?.n).toBe(before[0]?.n);
   });
 
+  // INFRA-15: explicit 15,000 ms limit (Vitest's default is 5,000 ms). On CI this test took 5,572 ms and
+  // failed (run 49162131003, attempt 1), then 3,636 ms (attempt 2) and 4,420 ms (run 49157866015), because
+  // the helper opened a connection for each of its 164 queries. The helper now keeps one connection per
+  // tenant and the test takes well under a second; the limit is only the safety net, about three times the
+  // worst time seen. The real guard is the connection-count test below, which fails on the number itself.
   it('@unit expectNoCrossTenantRows passes for every tenant table when RLS holds, in both directions', async () => {
     const { a, b } = await twoTenants(stack);
 
@@ -97,7 +102,7 @@ describe('@INFRA-03 tenancy/two-tenants.ts: two workspaces with a row each', () 
       await expectNoCrossTenantRows({ table, owner: a, intruder: b });
       await expectNoCrossTenantRows({ table, owner: b, intruder: a });
     }
-  });
+  }, 15_000);
 
   it('@unit expectNoCrossTenantRows fails on a table with no row-level security, naming the table', async () => {
     const { a, b } = await twoTenants(stack);
@@ -172,8 +177,8 @@ function countConnections(): ConnectionCounter {
 }
 
 describe('@INFRA-15 the leak check opens a fixed number of connections however many tables it covers', () => {
-  // The count, not the clock, is the guard. The limit is set high on purpose: with the current helper the
-  // 41-table row takes about 4 s on a fast machine, and a timeout would hide the number that matters.
+  // The count, not the clock, is the guard. The limit stays high on purpose: a helper that went back to one
+  // connection per query would take several seconds here, and a timeout would hide the number that matters.
   const COUNT_TEST_LIMIT_MS = 60_000;
 
   const rows: { name: string; pick: (all: readonly string[]) => string[] }[] = [
@@ -315,4 +320,28 @@ describe('@INFRA-15 the leak check still fails when row-level security is wrong'
       ).rejects.toThrow(message);
     },
   );
+});
+
+describe('@INFRA-15 handles do not leave connections behind', () => {
+  /** Counts the app-role sessions the server holds right now, read as the superuser. */
+  const appSessions = async (): Promise<number> =>
+    Number(
+      (
+        await admin<{ n: string }>(
+          `SELECT count(*)::text AS n FROM pg_stat_activity WHERE usename = 'helpdesk_api'`,
+        )
+      )[0]?.n,
+    );
+
+  it('@unit stack.reset() closes the connection a handle kept open', async () => {
+    const { a } = await twoTenants(stack);
+    await a.query('SELECT 1 AS one');
+    // Without this, "no sessions after reset" would also pass if the handle never kept one.
+    expect(await appSessions()).toBe(1);
+
+    await stack.reset();
+
+    // The server ends a session a moment after the client says goodbye, so wait for the real condition.
+    await expect.poll(appSessions).toBe(0);
+  });
 });
