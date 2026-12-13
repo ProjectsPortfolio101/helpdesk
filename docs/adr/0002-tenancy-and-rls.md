@@ -5,8 +5,11 @@
 - Story: ARCH-01a (#11). Builds on ADR 0001. TEN-02 (#14) builds the API side on this.
 - Amended by ARCH-01c (#162), 9 Dec 2026: section "Migrations under forced RLS" (needs security
   review), and the tenant table count (41 since ARCH-01b).
-- Amended by ARCH-06, 11 Dec 2026: one testing note in "How it is tested", the API leak test
-  generated from the contract. Nothing else in this ADR changes.
+- Amended by ARCH-06, 11 and 13 Dec 2026: two notes in "How it is tested" (the API leak test
+  generated from the contract; the `tenant` table reached only through five functions, which
+  is the larger change), and four lines marked where they stand: decision 3 (the tenant list
+  comes from `list_tenants()`), decision 4 (where `tenantId` comes from), the grants under
+  "Global tables", and question 1. Nothing else in this ADR changes.
 - Longer than one page on purpose: it carries the table lists and the PRD differences.
 
 ## Context
@@ -63,7 +66,11 @@ Rules every later story follows literally:
    It opens one transaction, runs `set_config('app.tenant_id', tenantId, true)` (transaction-local,
    so it is safe behind a transaction-mode pooler), then runs `fn`. It throws a `TypeError` if
    `tenantId` is not a UUID and an `Error` if nested: pass `tx` down instead. `tenantId` comes from
-   the session or the job payload, never from a request body. Repositories take `tx` as their first
+   the session or the job payload, never from a request body (**superseded in part, ARCH-06:**
+   in the API it comes from the request's host, resolved by the `tenant-context` plugin before
+   the session is read, ADR 0005 K6 and ADR 0008 E3; in the worker from the job payload,
+   through the tenant-job wrapper, ADR 0006 J5; never from a request body, as before).
+   Repositories take `tx` as their first
    argument. `connectDatabase()` (`@helpdesk/db/client`) refuses to start on a role that is a
    superuser, has `BYPASSRLS`, owns a table or is a member of any role. Migration `0001` revokes
    every membership a pre-existing app role carries, and fails if one cannot be revoked.
