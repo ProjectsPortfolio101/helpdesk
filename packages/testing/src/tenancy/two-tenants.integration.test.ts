@@ -177,9 +177,10 @@ function countConnections(): ConnectionCounter {
 }
 
 describe('@INFRA-15 the leak check opens a fixed number of connections however many tables it covers', () => {
-  // The count, not the clock, is the guard. The limit stays high on purpose: a helper that went back to one
-  // connection per query would take several seconds here, and a timeout would hide the number that matters.
-  const COUNT_TEST_LIMIT_MS = 60_000;
+  // The count, not the clock, is the guard. The limit is the 15,000 ms the story justifies for the slow
+  // test: a helper that went back to one connection per query took 3.6 to 5.6 s here on CI, so the count
+  // is still reported with room to spare, and a hung connection cannot hold the suite for long.
+  const COUNT_TEST_LIMIT_MS = 15_000;
 
   const rows: { name: string; pick: (all: readonly string[]) => string[] }[] = [
     { name: '1 tenant table', pick: (all) => all.slice(0, 1) },
