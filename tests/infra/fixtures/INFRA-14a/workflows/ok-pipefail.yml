@@ -1,0 +1,16 @@
+# Fixture: pipes that are covered (shell: bash, or set -euo pipefail first), and text that only looks
+# like a pipe (inside quotes, or "||"). None may be reported.
+name: pipes-ok
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        run: node scripts/pr-policy.mjs label | tee out.txt
+      - run: |
+          set -euo pipefail
+          node scripts/pr-policy.mjs label | tee out.txt
+      - run: gh pr view --json files --jq '.files[] | .path' || true

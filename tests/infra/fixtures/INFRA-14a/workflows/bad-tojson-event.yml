@@ -1,0 +1,11 @@
+# Fixture: the whole event payload serialised into a shell command, which carries every outsider-written field.
+name: tojson-injection
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '${{ toJSON(github.event) }}' > event.json

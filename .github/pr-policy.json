@@ -1,0 +1,23 @@
+{
+  "exemptPrefixes": ["prd/", "meta/", "plan/", "renovate/", "dependabot/"],
+  "securityPaths": [
+    "packages/db/**/rls*",
+    "packages/db/migrations/**",
+    "apps/api/src/auth/**",
+    "apps/api/src/plugins/**",
+    "apps/api/src/realtime/**",
+    "apps/api/src/routes/inbound/**",
+    "packages/realtime/**",
+    "packages/services/src/chat/**",
+    "packages/services/src/privacy/**",
+    "packages/email/**",
+    "packages/ai/**",
+    "apps/api/src/routes/uploads/**",
+    "apps/api/src/routes/webhooks/**",
+    "apps/worker/src/jobs/webhooks/**",
+    "packages/services/src/webhooks/**",
+    "apps/api/src/routes/privacy/**",
+    "apps/worker/src/jobs/privacy/**",
+    "apps/worker/src/jobs/retention/**"
+  ]
+}

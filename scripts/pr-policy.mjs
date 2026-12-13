@@ -1,0 +1,329 @@
+// PR policy check and security-label step for GitHub pull requests (INFRA-14a, issue #262).
+// Pure functions plus a thin CLI: `node scripts/pr-policy.mjs check|label`. Node built-ins only.
+// Why it exists: scripts/merge-gate.sh is the last place a malformed PR body is noticed, and the `security`
+// label (which switches on the security gate) was applied by hand. This moves both to the moment a PR opens.
+//
+// Security decisions (read before editing):
+//  - PR title, body, head ref, labels and file names are untrusted text. They reach this script only through
+//    environment variables and a file, are only ever compared and never executed: no child process, no
+//    eval, no dynamic code. A test greps this file for those.
+//  - Output never repeats PR text. GitHub Actions reads workflow commands (lines starting with "::") from a
+//    step's stdout, so echoing a hostile title could mask values or set variables. Messages hold rule ids,
+//    fixed wording, counts and values from the policy file only (the one exception is the story ID, which
+//    HEAD_SOURCE limits to letters, digits and "-").
+
+import { readFileSync, realpathSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// The four constants below must equal those in scripts/merge-gate.sh. INFRA-14a.parity.test.mjs reads the
+// gate and fails if either side changes alone, so a PR that passes this check cannot fail the gate on them.
+
+/** The gate's closing-keyword regex (flags `i`), with POSIX `[[:space:]]` written as `\s`. */
+export const CLOSE_KEYWORD_SOURCE = '(close[sd]?|fix(e[sd])?|resolve[sd]?)\\s+#[0-9]+';
+/** Text the gate looks for (`grep -q`) to find the scenario-to-test table header. */
+export const SCENARIO_TABLE_TEXT = '| Scenario';
+/** Placeholder markers the gate refuses (`grep -Eq`), case-sensitive. */
+export const TODO_SOURCE = 'TODO|TBD';
+/** Head branches the gate merges; group 2 is the story ID. */
+export const HEAD_SOURCE = '^(story|design|adr)/([A-Z]+-[0-9]+[a-z]?)-';
+
+/** The ids of every rule the check can report, as they appear in failure messages. */
+export const RULE_IDS = Object.freeze([
+  'missing-closes',
+  'closes-not-first',
+  'missing-scenario-table',
+  'todo-marker',
+  'title-id-mismatch',
+  'title-format',
+  'unknown-branch-kind',
+]);
+
+/** What each rule means for the person who must fix the PR. Fixed text: never built from PR content. */
+const EXPLANATIONS = {
+  'missing-closes': 'the body needs a line that starts with "Closes #<issue number>".',
+  'closes-not-first':
+    'another closing keyword (close, fix, resolve plus #<number>) appears before the "Closes #" line; the merge gate reads the first one.',
+  'missing-scenario-table': `the body needs the scenario table, a line containing "${SCENARIO_TABLE_TEXT}".`,
+  'todo-marker': 'the body still contains TODO or TBD.',
+  'title-id-mismatch': 'the title starts with a different story ID than the branch name.',
+  'title-format': 'the title must read "<ID>: <story title>", with the ID from the branch name.',
+  'unknown-branch-kind':
+    'the branch must start with story/, design/ or adr/ followed by <ID>- (or an exempt prefix from .github/pr-policy.json).',
+};
+
+/**
+ * Whether one line of a PR body is the closing line: it starts with `Closes #` and then a digit.
+ * A trailing CR (a body saved by the GitHub web editor uses CRLF) is not part of the line.
+ *
+ * @param {string} line one line of the body, already split on LF.
+ * @returns {boolean}
+ */
+function isClosingLine(line) {
+  return /^Closes #[0-9]/.test(line.replace(/\r$/, ''));
+}
+
+/**
+ * Applies the title, body and head rules of the merge gate to one PR.
+ *
+ * Rules run in this order: the head decides the kind; an exempt head is never checked further; an unknown
+ * head yields the single violation `unknown-branch-kind`; a story head runs the title and body rules, and
+ * every broken rule is reported (each rule id at most once).
+ *
+ * @param {object} input
+ * @param {string} input.title the PR title.
+ * @param {string} input.body the PR body, "" when GitHub sends none.
+ * @param {string} input.head the head branch name.
+ * @param {{ exemptPrefixes: string[] }} input.policy parsed `.github/pr-policy.json`.
+ * @returns {{ passed: boolean, exemptPrefix: string | null, violations: { rule: string, message: string }[], message: string }}
+ *   `message` is one string for people. It never repeats the title, body or head.
+ */
+export function checkPr({ title, body, head, policy }) {
+  const headMatch = new RegExp(HEAD_SOURCE).exec(head);
+
+  if (!headMatch) {
+    const exemptPrefix = policy.exemptPrefixes.find((prefix) => head.startsWith(prefix)) ?? null;
+    if (exemptPrefix !== null) {
+      return {
+        passed: true,
+        exemptPrefix,
+        violations: [],
+        message: `pr-policy: exempt because of the prefix "${exemptPrefix}"; no story to check.`,
+      };
+    }
+    return finish([{ rule: 'unknown-branch-kind', message: EXPLANATIONS['unknown-branch-kind'] }]);
+  }
+
+  const violations = [];
+  const add = (rule) => violations.push({ rule, message: EXPLANATIONS[rule] });
+
+  // The ID is limited by HEAD_SOURCE to [A-Za-z0-9-], so it is safe to place in a regex and a message.
+  const id = headMatch[2];
+  if (!new RegExp(`^${id}: .+`).test(title)) {
+    add(/^[A-Z]+-[0-9]+[a-z]?: .+/.test(title) ? 'title-id-mismatch' : 'title-format');
+  }
+
+  // Line by line, as grep does: `\s` would otherwise let "Closes\n#5" match across a line end.
+  const lines = body.split('\n');
+  const closingIndex = lines.findIndex(isClosingLine);
+  if (closingIndex === -1) {
+    add('missing-closes');
+  } else {
+    const keyword = new RegExp(CLOSE_KEYWORD_SOURCE, 'i');
+    const firstKeywordIndex = lines.findIndex((line) => keyword.test(line));
+    if (firstKeywordIndex !== closingIndex) add('closes-not-first');
+  }
+  if (!body.includes(SCENARIO_TABLE_TEXT)) add('missing-scenario-table');
+  if (new RegExp(TODO_SOURCE).test(body)) add('todo-marker');
+
+  return finish(violations);
+}
+
+/**
+ * Builds the result object for a story or unknown-kind PR.
+ *
+ * @param {{ rule: string, message: string }[]} violations
+ * @returns {{ passed: boolean, exemptPrefix: null, violations: { rule: string, message: string }[], message: string }}
+ */
+function finish(violations) {
+  if (violations.length === 0) {
+    return {
+      passed: true,
+      exemptPrefix: null,
+      violations,
+      message:
+        'pr-policy: passed. The title, closing line and scenario table follow the merge gate.',
+    };
+  }
+  const lines = violations.map(({ rule, message }) => `- ${rule}: ${message}`);
+  return {
+    passed: false,
+    exemptPrefix: null,
+    violations,
+    message: `pr-policy: failed, ${violations.length} rule(s) broken.\n${lines.join('\n')}`,
+  };
+}
+
+/** Per-glob-segment regular expressions, built once: `*` stays inside one path segment. */
+const segmentCache = new Map();
+
+/**
+ * @param {string} segment one segment of a glob, without "/".
+ * @returns {RegExp} anchored regex where `*` is any run of characters and everything else is literal.
+ */
+function segmentRegExp(segment) {
+  let re = segmentCache.get(segment);
+  if (!re) {
+    const body = segment
+      .split(/\*+/)
+      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[^/]*');
+    re = new RegExp(`^${body}$`);
+    segmentCache.set(segment, re);
+  }
+  return re;
+}
+
+/**
+ * Matches a repo-relative path against one glob of `.github/pr-policy.json`.
+ *
+ * `**` as a whole segment matches zero or more directories (a trailing `**` needs at least one more
+ * segment, a file). `*` matches any characters inside one segment, never "/". Every other character is
+ * literal, so "." is a dot. The whole path must match. No braces and no `?`.
+ *
+ * @param {string} path repo-relative path with "/" separators.
+ * @param {string} glob the pattern.
+ * @returns {boolean}
+ */
+export function matchesGlob(path, glob) {
+  const pathParts = path.split('/');
+  const globParts = glob.split('/');
+
+  const walk = (gi, pi) => {
+    if (gi === globParts.length) return pi === pathParts.length;
+    if (globParts[gi] === '**') {
+      if (gi === globParts.length - 1) return pi < pathParts.length;
+      for (let skip = pi; skip <= pathParts.length; skip += 1) {
+        if (walk(gi + 1, skip)) return true;
+      }
+      return false;
+    }
+    if (pi === pathParts.length) return false;
+    return segmentRegExp(globParts[gi]).test(pathParts[pi]) && walk(gi + 1, pi + 1);
+  };
+  return walk(0, 0);
+}
+
+/**
+ * Decides whether the `security` label must be added to a PR. It never asks for a removal: once a PR is
+ * marked security the label stays, so an edit cannot switch the security gate off.
+ *
+ * @param {object} input
+ * @param {string[]} input.changedFiles repo-relative paths; a rename lists both names.
+ * @param {string[]} input.labels the PR's current label names.
+ * @param {string[]} input.securityPaths globs from the policy file.
+ * @returns {{ add: string[], remove: string[], message: string }} `remove` is always `[]`. `add` is
+ *   `["security"]` whenever a changed file matches, even if the label is present (the API call is
+ *   idempotent). The message never repeats a file name.
+ */
+export function securityLabelStep({ changedFiles, labels, securityPaths }) {
+  const hit = changedFiles.some((file) => securityPaths.some((glob) => matchesGlob(file, glob)));
+  const has = labels.includes('security');
+  let message;
+  if (hit) {
+    message = has
+      ? 'security-label: a security path changed; the "security" label is already on the PR.'
+      : 'security-label: a security path changed; the "security" label is wanted.';
+  } else if (has) {
+    message =
+      'security-label: no security path changed now, but the "security" label is kept; automation never removes it.';
+  } else {
+    message = 'security-label: no security path changed; no label needed.';
+  }
+  return { add: hit ? ['security'] : [], remove: [], message };
+}
+
+/** Raised for usage and input errors; the CLI turns it into exit code 2. */
+class UsageError extends Error {}
+
+/**
+ * @param {string} name environment variable name.
+ * @returns {string} its value.
+ * @throws {UsageError} when it is unset or empty.
+ */
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (value === undefined || value === '') throw new UsageError(`${name} is required`);
+  return value;
+}
+
+/**
+ * Reads and validates the policy file. An explicit PR_POLICY_PATH that is relative is resolved against
+ * the repository root (the folder above this script), never the working directory.
+ *
+ * @returns {{ exemptPrefixes: string[], securityPaths: string[] }}
+ * @throws {UsageError} when the file is unreadable, not JSON, or lacks the two string lists.
+ */
+function loadPolicy() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const path = resolve(root, process.env.PR_POLICY_PATH || '.github/pr-policy.json');
+  let policy;
+  try {
+    policy = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new UsageError(`cannot read the policy file: ${error.code ?? 'invalid JSON'}`);
+  }
+  for (const key of ['exemptPrefixes', 'securityPaths']) {
+    const list = policy?.[key];
+    if (!Array.isArray(list) || !list.every((item) => typeof item === 'string' && item !== '')) {
+      throw new UsageError(`the policy file needs "${key}" as a list of non-empty strings`);
+    }
+  }
+  return policy;
+}
+
+/**
+ * Runs one CLI command and returns what to print and the exit code.
+ *
+ * @param {string | undefined} command `check` or `label`.
+ * @returns {{ out: string, code: number }}
+ * @throws {UsageError} for a bad command or missing input.
+ */
+function runCommand(command) {
+  if (command === 'check') {
+    const title = requiredEnv('PR_TITLE');
+    const head = requiredEnv('PR_HEAD_REF');
+    const body = process.env.PR_BODY ?? '';
+    const result = checkPr({ title, body, head, policy: loadPolicy() });
+    return { out: result.message, code: result.passed ? 0 : 1 };
+  }
+  if (command === 'label') {
+    const filesPath = requiredEnv('PR_CHANGED_FILES_PATH');
+    const rawLabels = process.env.PR_LABELS ?? '';
+    let labels;
+    try {
+      labels = rawLabels === '' ? [] : JSON.parse(rawLabels);
+    } catch {
+      throw new UsageError('PR_LABELS must be a JSON array of strings');
+    }
+    if (!Array.isArray(labels) || !labels.every((label) => typeof label === 'string')) {
+      throw new UsageError('PR_LABELS must be a JSON array of strings');
+    }
+    let changedFiles;
+    try {
+      changedFiles = readFileSync(filesPath, 'utf8')
+        .split('\n')
+        .map((line) => line.replace(/\r$/, ''))
+        .filter((line) => line !== '');
+    } catch (error) {
+      throw new UsageError(`cannot read the changed-file list: ${error.code ?? 'error'}`);
+    }
+    const { securityPaths } = loadPolicy();
+    const step = securityLabelStep({ changedFiles, labels, securityPaths });
+    const lines = [step.message, ...step.add.map((label) => `add-label: ${label}`)];
+    return { out: lines.join('\n'), code: 0 };
+  }
+  throw new UsageError('usage: node scripts/pr-policy.mjs check|label');
+}
+
+/** True when this file is the entry point, so importing it in a test does not run the CLI. */
+function isEntryPoint() {
+  if (!process.argv[1]) return false;
+  try {
+    return pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
+  try {
+    const { out, code } = runCommand(process.argv[2]);
+    console.log(out);
+    process.exitCode = code;
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    console.error(`pr-policy: ${error.message}`);
+    process.exitCode = 2;
+  }
+}

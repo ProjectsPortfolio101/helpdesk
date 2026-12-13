@@ -1,0 +1,8 @@
+{
+  "no-security-paths": [
+    "apps/web/src/app/page.tsx",
+    "docs/guides/github-projects.md",
+    "packages/db/src/schema/tickets.ts",
+    "packages/services/src/tickets/create-ticket.ts"
+  ]
+}
