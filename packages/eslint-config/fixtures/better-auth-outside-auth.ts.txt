@@ -1,0 +1,5 @@
+// INFRA-03 fixture for the better-auth package rule. Linted as apps/api/src/routes/auth/login.routes.ts.
+// Only apps/api/src/auth/** may import better-auth.
+import { betterAuth } from 'better-auth';
+
+export const auth = betterAuth({});
