@@ -110,7 +110,8 @@ here are E1 to E7; the sign-in rules they point to are K1 to K12 in ADR 0005.
 
 **Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
 twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
-mark in E4 (the answer to the orchestrator's question on the gate slot), with one fitness row.
+mark in E4 (the answer to the orchestrator's question on the gate slot), with one fitness row;
+E2 gains row 7, for a refusal that needs the body or the target record.
 
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
@@ -152,10 +153,15 @@ that describes a schema to a caller who has no right to the operation.
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
   | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
   | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
+  | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
   A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
   code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 sits is not
-  fixed here; INFRA-11 states it for each limit.
+  fixed here; INFRA-11 states it for each limit. Row 7 is the use case's, never a hook's (E3: no
+  hook reads the body): it calls the pure rule (`canResetTwoFactor`, `canChangeTenantSettings`
+  and the like) after validation and after the record is found, so such a 403 never comes
+  before a 400 or a 404. Where a story has several row 7 checks it fixes their order. The order
+  of row 7 against row 6 is not fixed here; the first story whose operation has both states it.
 - **E3. Auth hooks run before body validation.** Tenant context, session (or the visitor token:
   section 5 has one auth hook that reads `access.kind`), verification hold, two-factor gate,
   CSRF and capability run as `onRequest` hooks, in that order, before the body is parsed: six
@@ -206,6 +212,7 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | B's cookie on A's host: 401, byte-identical to no cookie; a database read as the API role with tenant A set finds none of B's sessions | IAM-01a | the status or the body differs |
 | B's session on B's host with A's record ID: 404, byte-identical to an unknown ID; A's rows are unchanged; A's own request succeeds | TEN-02 (the generated leak test, ADR 0002), IAM-05, and the enabler story of ADR 0014 section 17 for conversation operations | the status or the body differs, or A's row changes |
 | An agent's malformed body to an admin operation is 403, not 400 | IAM-05 | the answer is 400 |
+| A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
 | A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-05 | any path under it answers otherwise |
