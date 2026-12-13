@@ -151,6 +151,17 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 - **K7. Two-factor is our own code and tables** (IAM-02a). The Better Auth two-factor plugin is
   not enabled. `auth_two_factor`: the secret under AES-256-GCM from `node:crypto`, a key version,
   `verified` default false, `last_used_step`, `failed_count`, `locked_until`.
+  **The IV and what the ciphertext is bound to** (added 13 Dec 2026, security review of
+  PR #258, finding 4). The IV (the value that must never repeat under one key) is 12 fresh
+  random bytes from `crypto.randomBytes(12)` for every encryption, never a counter and never
+  derived from the row. `secret_enc` stores IV, ciphertext and the 16-byte authentication tag
+  together, in that order. The additional authenticated data (bytes that are not secret but
+  must match for decryption to succeed) is the UTF-8 text
+  `<tenant_id>:<user_id>:<key_version>`, with both UUIDs in lower case and the version in
+  decimal, so a ciphertext copied to another person's row, another workspace or another key
+  version fails to decrypt. The key rotation run (IAM-02b) decrypts with the old version and
+  encrypts again with a new IV and the new version in the bound text. A decryption failure is
+  an error that refuses the code; it is never treated as "no second factor".
   `auth_recovery_code`: one row per code, a keyed hash (HMAC-SHA-256 under `RECOVERY_CODE_KEY`),
   `key_version`, `used_at`. `RECOVERY_CODE_KEY` is a separate key that is never rotated in
   normal operation (D12, 13 Dec 2026): a keyed hash cannot be re-hashed when the two-factor key
@@ -351,6 +362,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | After `revokeSessions` the next request with the old cookie is 401; the same person's account at B stays signed in | INFRA-10 | a deleted session opens a request, or B's session ends |
 | Every `revokeSessions` call, and a sign-out, leaves exactly one `session.revoked` row with `reason` and `sessions_revoked`, committed with the delete; the row's actor is the admin, and its target the person, when an admin ended the sessions (deactivation, role change, two-factor reset, the admin's session end), and its IP address and user agent are the admin's request's; after "keep this device signed in" every old cookie is 401 and the new one opens a request; a session past its limit (fake clock) is 401, its row is gone and no audit row was written; none of it touches the same person's sessions or audit rows at B | IAM-01a (sign-out, expiry), IAM-02a (replace), IAM-07 (a spy over every caller; the admin as actor), IAM-02b (the admin as actor of a reset) | an ending has no row or two, a row names the person as the actor of an admin's action, a caller deletes sessions another way, an old cookie survives a replace, an expiry is audited, or B changes |
 | With a pool of one connection, a sign-in held in its backoff (injected sleep) does not block a second request | IAM-01a | the second request waits |
+| The two-factor cipher: two encryptions of one secret for one person give different bytes (a fresh IV each time); `secret_enc` copied from person P to person Q in the same workspace, from A's row to the same person's row at B, or kept while `key_version` is changed, fails to decrypt and the code is refused, never accepted and never read as "not enrolled"; after the rotation run every row decrypts under the new version and its IV has changed | IAM-02a (the cipher), IAM-02b (the rotation run) | an IV repeats, a moved ciphertext decrypts, or a failed decryption opens the gate |
 | RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
 | A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
 | After `deactivateUser`: sign-in gives the generic error, a reset sends no mail, the old cookie is 401, six open tickets are unchanged | IAM-07 | any side door opens |
