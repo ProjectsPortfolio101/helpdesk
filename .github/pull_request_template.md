@@ -2,6 +2,14 @@
 
 Closes #<issue>
 
+## For Mohsin
+
+<Three to five plain sentences: what this PR changes for Mohsin, what he is approving (for a
+`security` PR, gate G2), and anything that happens after merge.>
+
+Final head: `<40-character commit SHA>` · reviews that name it: code review, QA<, security>.
+Rounds: <one line per fix round: what changed and why, or "none">.
+
 ## Story
 
 <ID> <title> · story file: `docs/stories/<ID>.md` · owner agent: <name>
@@ -29,3 +37,12 @@ Closes #<issue>
 ## Screenshots (UI stories, 1280 px and 375 px)
 
 ## Notes for reviewers
+
+## Deferred, and where it is tracked
+
+| Item | Postponed by | Tracked in |
+| --- | --- | --- |
+| <what was left for later> | <review, ADR, Mohsin> | #<issue> |
+
+<Or: "Nothing deferred.">
+
