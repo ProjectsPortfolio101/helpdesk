@@ -104,7 +104,7 @@ Scenario: Without the board credential the automation skips and does not fail
 | `needs-mohsin` rule | Issue event `labeled` with the label `needs-mohsin`; applies to issues only. Does nothing when the Status is `Done` |
 | Dependencies | The `**Depends on:**` line of an issue body (story template). Every `#<number>` on that line is a dependency. `none` or no number means no dependency |
 | Clear `blocked` | Remove the label `blocked` only from open issues that have it, name the closed issue on the `Depends on` line, and whose dependencies are all closed (a dependency "stubbed" but still open keeps the label, which is the safe direction) |
-| Board credential | An installation token of the organisation's board GitHub App, minted per job with `actions/create-github-app-token` from repository variable `BOARD_APP_CLIENT_ID` and repository secret `BOARD_APP_PRIVATE_KEY` (created by Mohsin, 13 Dec 2026). App permissions: organisation Projects read and write; repository Issues and Pull requests read-only. Removing the `blocked` label uses the workflow's own `GITHUB_TOKEN` with `issues: write`, not the App |
+| Board credential | An installation token of the organisation's board GitHub App, minted per job with `actions/create-github-app-token` from repository variable `BOARD_APP_CLIENT_ID` and the secret `BOARD_APP_PRIVATE_KEY` of the GitHub environment `board`, whose deployment branches are limited to `main` (moved by Mohsin, 14 Dec 2026) (created by Mohsin, 13 Dec 2026). App permissions: organisation Projects read and write; repository Issues and Pull requests read-only. Removing the `blocked` label uses the workflow's own `GITHUB_TOKEN` with `issues: write`, not the App |
 | Built-in workflows that already cover rules | Item added to project → Backlog; Item reopened → Backlog; Item closed → Done; Pull request merged → Done; Auto-add (`is:issue label:story`). Enabled per `docs/guides/github-projects.md` section 4. Sources and dates in the Test approach section |
 
 ## Checkable rules
@@ -143,8 +143,8 @@ Order on the branch: test-engineer first (failing tests), then devops-engineer, 
 - Endpoints: GitHub GraphQL (`closingIssuesReferences`, project items, `updateProjectV2ItemFieldValue`) and REST (`DELETE /repos/{repo}/issues/{n}/labels/blocked`, issue search by label)
 - Socket events: none
 - Ticket events: none
-- Jobs and webhooks: workflow `board`, events `pull_request` and `issues`
-- Secrets and variables the workflow reads: variable `BOARD_APP_CLIENT_ID`, secret `BOARD_APP_PRIVATE_KEY` (both exist); optional variables `BOARD_OWNER`, `BOARD_NUMBER`
+- Jobs and webhooks: workflow `board`, events `pull_request_target` and `issues`
+- Secrets and variables the workflow reads: variable `BOARD_APP_CLIENT_ID`, secret `BOARD_APP_PRIVATE_KEY` (an environment secret of `board`; both exist); optional variables `BOARD_OWNER`, `BOARD_NUMBER`
 - ADRs to read: 0001 (supply chain)
 
 ## Security and privacy
@@ -155,7 +155,7 @@ Order on the branch: test-engineer first (failing tests), then devops-engineer, 
   - `pull_request_target` plus checkout of PR code with the App key available → the PR job uses `pull_request_target` so that it runs `main`'s copy of the workflow; it never checks out, installs or runs anything from the PR head (it checks out the base SHA), and the Checkable rule forbids the combination in every workflow
   - Script injection through a PR title, body or label name → text reaches the script only through `env:`, never inline in `run:`; the same static test as 14a
   - The App token written to logs or left in the checkout → `actions/checkout` with `persist-credentials: false`, the token minted in the one step that uses it, expiring on its own after one hour
-  - A stolen key writing to every project in the organisation → the App is installed on this repository only and has the Projects permission only; Mohsin can revoke the key in the App settings at once
+  - A stolen key writing to every project in the organisation → the App's organisation Projects permission covers every project in the organisation (installing it on one repository narrows only its repository permissions); the key is reachable only from `main`'s workflow file through the `board` environment, and Mohsin can revoke it in the App settings at once
   - A card pulled out of Needs Mohsin by a PR event, hiding it from Mohsin's daily check → scenario "A card the PR events must not touch stays where it is"
   - Pin every third-party action to a full commit SHA, including the App-token action (`actions/create-github-app-token`; devops-engineer resolves the SHA and checks the input names in its README at that SHA)
 - Security review: recommended, yes (it holds a write credential). CODEOWNERS covers `/.github/`, so Mohsin approves it anyway; `scripts/board-automation.mjs` is not covered (see 14a open question 5)
