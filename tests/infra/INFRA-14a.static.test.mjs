@@ -401,10 +401,18 @@ function prPolicyProblems(text) {
   if (!policyJob) problems.push('no job with the id "pr-policy" (the status name)');
   if (!labelJob) problems.push('no job with the id "security-label"');
   if (policyJob) {
+    // INFRA-14e: the job lists the PR's files, so `pull-requests: read` may sit next to `contents: read`.
+    // Anything else, above all a write permission, is still refused.
     const perms = permissionsOf(policyJob, 4);
-    if (JSON.stringify(perms) !== JSON.stringify({ contents: 'read' })) {
+    const permsOk =
+      perms !== null &&
+      perms.contents === 'read' &&
+      Object.keys(perms).every(
+        (k) => k === 'contents' || (k === 'pull-requests' && perms[k] === 'read'),
+      );
+    if (!permsOk) {
       problems.push(
-        `job pr-policy must declare permissions { contents: read } only, got ${JSON.stringify(perms)}`,
+        `job pr-policy must declare permissions { contents: read }, optionally plus { pull-requests: read }, got ${JSON.stringify(perms)}`,
       );
     }
     const name = inlineValue(policyJob, 'name', 4);

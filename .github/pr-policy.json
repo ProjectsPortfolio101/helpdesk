@@ -1,5 +1,10 @@
 {
   "exemptPrefixes": ["prd/", "meta/", "plan/", "renovate/", "dependabot/"],
+  "docsOnlyExempt": {
+    "headPrefixes": ["docs/", "design/"],
+    "files": ["CHANGELOG.md"],
+    "folders": ["docs/"]
+  },
   "securityPaths": [
     "packages/db/**/rls*",
     "packages/db/migrations/**",

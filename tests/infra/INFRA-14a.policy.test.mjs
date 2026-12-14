@@ -7,8 +7,9 @@
 // ----------------------------------------------------------------------------------------
 // scripts/pr-policy.mjs, ES module, Node built-ins only. Exports:
 //
-//   RULE_IDS: readonly string[]  the seven ids: missing-closes, closes-not-first, missing-scenario-table,
-//                                todo-marker, title-id-mismatch, title-format, unknown-branch-kind
+//   RULE_IDS: readonly string[]  the nine ids: missing-closes, closes-not-first, missing-scenario-table,
+//                                todo-marker, title-id-mismatch, title-format, unknown-branch-kind,
+//                                exempt-branch-touches-code, file-list-truncated (both added by INFRA-14e)
 //   CLOSE_KEYWORD_SOURCE   '(close[sd]?|fix(e[sd])?|resolve[sd]?)\\s+#[0-9]+'  (flags i; the gate's regex,
 //                          with [[:space:]] written as \s)
 //   SCENARIO_TABLE_TEXT    '| Scenario'
@@ -176,12 +177,14 @@ describe('@INFRA-14a A PR that breaks a rule fails and the message names the rul
     });
   }
 
-  test('@INFRA-14a the seven rule ids are exported and each Examples row uses one of them', async () => {
+  test('@INFRA-14a the nine rule ids are exported and each Examples row uses one of them', async () => {
     const { RULE_IDS } = await loadScript();
     assert.deepEqual(
       [...RULE_IDS].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       [
         'closes-not-first',
+        'exempt-branch-touches-code',
+        'file-list-truncated',
         'missing-closes',
         'missing-scenario-table',
         'title-format',
