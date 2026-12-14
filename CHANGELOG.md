@@ -23,6 +23,7 @@ All notable changes to this project are recorded here. The format follows
   and checks that refuse forbidden imports and drifted design tokens now run in `pnpm verify`. (Issue
   #260, PR #261)
 - INFRA-14a GitHub now checks every pull request when it opens or is edited. The `pr-policy` check names the rule a PR breaks: a missing `Closes #` line, a missing scenario table, a TODO marker, or a wrong title or branch. A second job adds the `security` label by itself when a PR touches a security-sensitive path. It uses `main`'s copy of the rules, so a PR cannot weaken its own label, and it never removes the label. (Issue #262, PR #265)
+- INFRA-14b GitHub moves board cards and clears `blocked` by itself. Story cards on the "Helpdesk build" board move to In progress when their pull request opens as a draft, to In review when it is marked ready, and to Needs Mohsin when the `needs-mohsin` label is added; when a story closes, `blocked` is removed from issues whose dependencies are all closed. (Issue #263, PR #290)
 
 ### Changed
 
