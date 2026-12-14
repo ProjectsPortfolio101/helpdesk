@@ -171,7 +171,7 @@ Scenario: Breached password is refused
 
 @TEN-01 @ui
 Scenario: Unverified owner is held at verification
-  Given I signed up more than 24 hours ago and have not verified my email
+  Given I signed up and have not verified my email
   When I sign in
   Then the only screen I can reach is verify-email, with a resend option
 
@@ -211,7 +211,7 @@ Scenario: Signup works with a keyboard and a screen reader
 | Verification email within 1 minute | Delivered to Mailpit within 60 s of signup in the integration test |
 | Breached-password list | A bundled list of the 100,000 most common breached passwords, checked offline (proposed) |
 | Reserved subdomains | admin, api, app, help, mail, status, support, www and any name under 3 characters (proposed) |
-| Unverified for more than 24 hours | 24 hours after signup with no verification |
+| Not verified | Signup is complete but the email is not yet verified; the owner is held at verify-email from the first sign-in, with no grace period (Mohsin, 14 Dec 2026) |
 
 **Out of scope:** billing, plan selection, custom domains.
 
