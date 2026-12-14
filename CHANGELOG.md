@@ -35,6 +35,9 @@ All notable changes to this project are recorded here. The format follows
   Note: #164 was merged by hand, reverted in #170 to pass the merge gate, and re-applied in #171.
   (Issue #162, PR #171)
 - INFRA-05b Tidy up after the spend dashboard. The "Build spend" dashboard file is now written in one step, so it never shows a half-written file, and the build's board script points at the "Helpdesk build" board. (Issue #218, PR #220)
+- INFRA-15 The two-tenant leak test passes reliably on CI. The check that one workspace cannot read another workspace's data now opens 2 database connections instead of 164, and its slowest test has a 15-second limit. (Issue #272, PR #275)
+- INFRA-16 Renovate never offers a snapshot build of the database library. Updates to `drizzle-orm` and `drizzle-kit` now come in their own pull request at an exact version, and they are never merged automatically. (Issue #279, PR #280)
+- INFRA-14e The PR check passes changelog and design pull requests and refuses code hidden in them. Such a pull request passes `pr-policy` when it changes only `CHANGELOG.md` or files under `docs/`, and any other file on its branch fails the check and is named. (Issue #274, PR #282)
 
 ### Decided
 
