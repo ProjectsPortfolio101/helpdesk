@@ -55,3 +55,9 @@ to 15% (saves about $500 over P1 to P6); run the chat stories on Sonnet unless a
 
 **Recommendation:** option 1, P1 at $1,200, with the 80% warning at $960 and a cost-per-story check
 after the first ten P1 stories.
+
+## Decision (Mohsin, 14 Dec 2026)
+
+Option 1: P1 is set at $1,200 when P1 starts (Mohsin edits `.claude/budget.json`; 80% warning at $960);
+P2 to P6 are re-forecast at the G1-P1 gate from P1's measured cost per story. The orchestrator also
+targets a 15% share of spend.
