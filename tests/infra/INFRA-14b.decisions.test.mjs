@@ -42,6 +42,15 @@
 //     getIssue({ repo, number })             -> { number, state: 'open'|'closed', labels: [name], body }
 //     listOpenIssuesWithLabel({ repo, label }) -> [{ number, state, labels: [name], body }]
 //     removeLabel({ repo, number, label })   -> void   (an issue WRITE)
+//   Round 1 additions (14 Dec 2026), same interface, no new method:
+//     - Mode 'pr' also reads the labels of each linked issue with getIssue({ repo, number }) and treats an issue
+//       that carries `needs-mohsin` like the Status "Needs Mohsin": no write, and an output line that contains
+//       "protected" and "needs-mohsin". The labels are read again just before the write, because the label can
+//       arrive while the job runs; the second read wins.
+//     - A card that already has the target Status gets no setStatus call (modes 'pr' and 'label').
+//     - removeLabel that fails because the label is already gone (an error whose message holds "HTTP 404", and
+//       whose `status` is 404) is not a failure: the run goes on to the next issue, ends 0 and says so. Any other
+//       failure (for example "HTTP 403") still rejects.
 //   Output lines carry these tokens: no-linked-issue, not-on-board, protected-status (together with the
 //   Status name), dependency-open (together with the open dependency as #<n>), and the phrase
 //   "board credential is missing".
@@ -74,9 +83,17 @@ const ITEM_ID = (n) => `PVTI_example_${n}`;
  * A fake API client that records every call as { method, args } in `client.calls`. Data comes from the
  * options; asking for something the test did not set up throws, so a wrong call shows up as a failure.
  */
-function fakeClient({ pr, items = {}, issues = {}, blocked = [] } = {}) {
+function fakeClient({
+  pr,
+  items = {},
+  issues = {},
+  blocked = [],
+  labelReads = {},
+  removeLabelErrors = {},
+} = {}) {
   const calls = [];
   const record = (method, args) => calls.push({ method, args });
+  const readsOf = {};
   return {
     calls,
     async getProject(args) {
@@ -97,6 +114,22 @@ function fakeClient({ pr, items = {}, issues = {}, blocked = [] } = {}) {
     },
     async getIssue(args) {
       record('getIssue', args);
+      const sequence = labelReads[args.number];
+      if (sequence) {
+        // The label lists of successive reads of one issue; the last list repeats once they run out.
+        const at = readsOf[args.number] ?? 0;
+        readsOf[args.number] = at + 1;
+        return {
+          number: args.number,
+          state: 'open',
+          labels: structuredClone(sequence[Math.min(at, sequence.length - 1)]),
+          body: '',
+        };
+      }
+      // In PR runs the script may read the labels of the issues a PR closes; with nothing set up they have none.
+      if (!issues[args.number] && pr) {
+        return { number: args.number, state: 'open', labels: [], body: '' };
+      }
       assert.ok(issues[args.number], `the fake client has no issue #${args.number}`);
       return structuredClone(issues[args.number]);
     },
@@ -106,6 +139,7 @@ function fakeClient({ pr, items = {}, issues = {}, blocked = [] } = {}) {
     },
     async removeLabel(args) {
       record('removeLabel', args);
+      if (removeLabelErrors[args.number]) throw removeLabelErrors[args.number];
     },
   };
 }
@@ -431,6 +465,165 @@ describe('@INFRA-14b Closing an issue clears blocked only when every dependency 
     assert.deepEqual(parseDependencies(null), []);
     // The story's own line: every #<number> on it counts, prose included (a closed one never keeps the label).
     assert.deepEqual(parseDependencies(body('depends-none-open')), [260]);
+  });
+});
+
+describe('@INFRA-14b A PR event does not move an issue that carries needs-mohsin (@unit @security)', () => {
+  /** A PR event for PR #40 closing #20 (and #21 when two) with the given label lists per read of each issue. */
+  const withLabels = ({ current, draft, labelReads, prFile, items }) => {
+    const pr = json(
+      `prs/${prFile ?? (draft ? 'pr-draft-closes-20.json' : 'pr-ready-closes-20.json')}`,
+    );
+    return runOnce({
+      mode: 'pr',
+      env: { PR_NUMBER: '40' },
+      client: fakeClient({
+        pr,
+        items: items ?? { 20: { itemId: ITEM_ID(20), status: current } },
+        labelReads,
+      }),
+    });
+  };
+
+  for (const current of ['Backlog', 'Ready', 'In progress', 'In review', null]) {
+    test(`@INFRA-14b a PR event does not move an issue with the needs-mohsin label: Status ${JSON.stringify(current)}`, async () => {
+      for (const draft of [true, false]) {
+        const { code, text, client } = await withLabels({
+          current,
+          draft,
+          labelReads: { 20: [['story', 'needs-mohsin']] },
+        });
+        const where = `draft ${draft}`;
+        assert.equal(code, 0, where);
+        assert.deepEqual(writes(client), [], `${where}: no board change`);
+        assert.match(text, /protected/i, `${where}: the output says the card is protected`);
+        assert.match(text, /needs-mohsin/, `${where}: the output names the label:\n${text}`);
+        assert.match(text, /#20\b/, `${where}: the output names the issue`);
+      }
+    });
+  }
+
+  test('@INFRA-14b the needs-mohsin label that appears between the first read and the write still protects the card', async () => {
+    const { code, text, client } = await withLabels({
+      current: 'Ready',
+      draft: false,
+      // The first read sees no label; the second, just before the write, does.
+      labelReads: { 20: [['story'], ['story', 'needs-mohsin']] },
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(writes(client), [], 'the late label stops the write');
+    assert.match(text, /protected/i);
+    assert.match(text, /needs-mohsin/);
+  });
+
+  test('@INFRA-14b without the label the card moves, and the labels were read again before the write', async () => {
+    const { code, client } = await withLabels({
+      current: 'Ready',
+      draft: false,
+      labelReads: { 20: [['story'], ['story', 'security']] },
+    });
+    assert.equal(code, 0);
+    assert.equal(writes(client).length, 1, 'other labels do not protect the card');
+    const reads = client.calls.flatMap((c, i) => (c.method === 'getIssue' ? [i] : []));
+    const write = client.calls.findIndex((c) => c.method === 'setStatus');
+    assert.ok(reads.length >= 2, `the labels are read at least twice, got ${reads.length}`);
+    assert.ok(Math.max(...reads) < write, 'the last label read comes before the write');
+  });
+
+  test('@INFRA-14b a PR that closes two issues protects only the one that carries the label', async () => {
+    const { code, client } = await withLabels({
+      prFile: 'pr-ready-closes-20-and-21.json',
+      items: {
+        20: { itemId: ITEM_ID(20), status: 'Ready' },
+        21: { itemId: ITEM_ID(21), status: 'Ready' },
+      },
+      labelReads: { 20: [['needs-mohsin']], 21: [['story']] },
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(
+      writes(client).map((c) => [c.args.itemId, c.args.optionId]),
+      [[ITEM_ID(21), optionId('In review')]],
+    );
+  });
+});
+
+describe('@INFRA-14b A card that already has the target Status is not written again (@unit)', () => {
+  const rows = [
+    { current: 'In review', draft: false },
+    { current: 'In progress', draft: true },
+  ];
+  for (const { current, draft } of rows) {
+    test(`@INFRA-14b a PR event makes no write when the card is already "${current}" (draft ${draft})`, async () => {
+      const { code, client } = await prRun({ current, draft });
+      assert.equal(code, 0);
+      assert.deepEqual(
+        client.calls.filter((c) => c.method === 'setStatus'),
+        [],
+        'no setStatus call',
+      );
+    });
+  }
+
+  test('@INFRA-14b the needs-mohsin label makes no write when the card is already in Needs Mohsin', async () => {
+    const client = fakeClient({ items: { 20: { itemId: ITEM_ID(20), status: 'Needs Mohsin' } } });
+    const { code } = await runOnce({
+      mode: 'label',
+      env: { ISSUE_NUMBER: '20', LABEL_NAME: 'needs-mohsin' },
+      client,
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(
+      client.calls.filter((c) => c.method === 'setStatus'),
+      [],
+      'no setStatus call',
+    );
+  });
+});
+
+describe('@INFRA-14b A blocked label that is already gone is done, not a failure (@unit)', () => {
+  const gone = (number) =>
+    Object.assign(new Error(`gh api failed: gh: Label does not exist (HTTP 404) for #${number}`), {
+      status: 404,
+    });
+  const twoBlocked = [
+    issue(30, 'open', ['blocked'], body('depends-10-11')),
+    issue(35, 'open', ['blocked'], body('depends-10-11')),
+  ];
+  const closedBoth = { 10: issue(10, 'closed', [], ''), 11: issue(11, 'closed', [], '') };
+
+  test('@INFRA-14b removeLabel answering 404 ends the run successfully and the next issue is still cleared', async () => {
+    const client = fakeClient({
+      blocked: twoBlocked,
+      issues: closedBoth,
+      removeLabelErrors: { 30: gone(30) },
+    });
+    const { code, text } = await runOnce({ mode: 'unblock', env: { ISSUE_NUMBER: '10' }, client });
+    assert.equal(code, 0);
+    assert.deepEqual(
+      writes(client).map((c) => c.args.number),
+      [30, 35],
+      'both removals were tried',
+    );
+    assert.match(text, /#30\b/, 'the output names the issue whose label was already gone');
+  });
+
+  test('@INFRA-14b any other removeLabel failure still fails the run', async () => {
+    const forbidden = Object.assign(
+      new Error('gh api failed: Resource not accessible (HTTP 403)'),
+      {
+        status: 403,
+      },
+    );
+    const client = fakeClient({
+      blocked: twoBlocked,
+      issues: closedBoth,
+      removeLabelErrors: { 30: forbidden },
+    });
+    await loadScript();
+    await assert.rejects(
+      runOnce({ mode: 'unblock', env: { ISSUE_NUMBER: '10' }, client }),
+      /HTTP 403/,
+    );
   });
 });
 
