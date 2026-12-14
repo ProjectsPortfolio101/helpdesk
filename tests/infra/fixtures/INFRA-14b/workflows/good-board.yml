@@ -1,11 +1,13 @@
 # A workflow that satisfies every INFRA-14b static rule (docs/stories/INFRA-14b.md), used by
 # tests/infra/INFRA-14b.static.test.mjs to prove its checker accepts a good file and rejects each mutation
 # of it. It is a reference shape for the real .github/workflows/board.yml, not a copy to ship: the SHA of
-# the App-token action below is a placeholder.
+# the App-token action below is a placeholder. Round 1 (14 Dec 2026): the PR job runs on pull_request_target
+# (the base branch's copy of the workflow), both App-token jobs declare `environment: board` (the key is a
+# secret of that environment, limited to main), and the unblock job runs only for a closed `story` issue.
 name: board
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, converted_to_draft, ready_for_review]
   issues:
     types: [labeled, closed]
@@ -20,8 +22,9 @@ concurrency:
 jobs:
   pr-card:
     runs-on: ubuntu-latest
+    environment: board
     timeout-minutes: 5
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
     steps:
@@ -58,6 +61,7 @@ jobs:
 
   label-card:
     runs-on: ubuntu-latest
+    environment: board
     timeout-minutes: 5
     if: github.event_name == 'issues' && github.event.action == 'labeled'
     permissions:
@@ -97,7 +101,7 @@ jobs:
   unblock:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.event_name == 'issues' && github.event.action == 'closed'
+    if: github.event_name == 'issues' && github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'story')
     permissions:
       contents: read
       issues: write

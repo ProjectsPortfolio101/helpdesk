@@ -15,6 +15,10 @@
 // need the App token minted in their own job; "unblock" removes the `blocked` label with the workflow's own
 // GITHUB_TOKEN and must hold no App credential. Reading note: the story calls the label-removing job "the
 // label job" in its Checkable rules; here that is the "unblock" job (see the open question in the hand-back).
+// Round 1 (14 Dec 2026, security review): the PR job runs on `pull_request_target`, so the base branch's copy of
+// the workflow runs and a same-repository PR cannot edit the workflow that reads the App key; the key is a secret
+// of the GitHub environment `board` (deployment branches: main only), so every job that mints the token, and
+// every job in any workflow that reads the key, declares `environment: board`.
 // Rules this file adds that the story does not spell out, each from a sentence of the story: a job holding
 // the App token has no write permission of its own (the App writes, GITHUB_TOKEN does not), and every job that
 // runs the script has a checkout before it.
@@ -237,41 +241,60 @@ function injectionProblems(text) {
   );
 }
 
-/** Rule: no pull_request_target together with a checkout of the PR head. */
+/** Any spelling of "the PR's own code": its head ref or SHA, its repository, a refs/pull ref, the merge commit. */
+const PR_HEAD = /pull_request\.head\b|\bhead_ref\b|refs\/pull\/|merge_commit_sha/;
+/** A run: command that fetches PR code or installs packages (an install executes package scripts). */
+const PR_CODE_COMMAND =
+  /\bgh\s+pr\s+checkout\b|\bgit\s+(?:fetch|checkout|switch|pull|merge|cherry-pick)\b|\b(?:npm|pnpm|yarn|bun)\s+(?:ci|install|i|add)\b|\b(?:npx|pnpx|corepack)\b/;
+
+/**
+ * Rule: in a workflow that uses pull_request_target (which runs with secrets), no step checks out, installs or
+ * runs anything from the PR head. A checkout may name the base SHA (data the base branch already holds) but not
+ * the head ref, head repository, a refs/pull ref or the merge commit; a run: step may not fetch PR code, switch
+ * branches or install packages, and may not name the PR head.
+ */
 function targetCheckoutProblems(text) {
   if (!/\bpull_request_target\b/.test(text)) return [];
-  const lines = readLines(text);
   const problems = [];
-  lines.forEach((l, i) => {
-    if (!/uses:\s*actions\/checkout@/.test(l.text)) return;
-    const stepStart = l.text.startsWith('- ') ? l.indent : l.indent - 2;
-    let end = i + 1;
-    while (end < lines.length && lines[end].indent > stepStart) end++;
-    const step = lines
-      .slice(i, end)
-      .map((x) => x.text)
-      .join('\n');
-    if (
-      /ref:\s*.*(pull_request\.head|head_ref|refs\/pull\/|github\.event\.pull_request)/.test(step)
-    ) {
-      problems.push(`line ${l.number}: pull_request_target with a checkout of the PR head`);
+  for (const [id, jobLines] of Object.entries(jobsOf(readLines(text)))) {
+    for (const step of stepsOf(jobLines)) {
+      const where = `job ${id} line ${step[0].number}`;
+      if ((inlineValue(step, 'uses', 8) ?? '').startsWith('actions/checkout@')) {
+        const named = ['ref', 'repository']
+          .map((key) => stepWith(step, key) ?? '')
+          .filter((value) => PR_HEAD.test(value));
+        if (named.length)
+          problems.push(
+            `${where}: pull_request_target with a checkout of the PR head: ${named.join(', ')}`,
+          );
+      }
+      const run = stepRun(step) ?? '';
+      if (PR_CODE_COMMAND.test(run) || PR_HEAD.test(run)) {
+        problems.push(
+          `${where}: pull_request_target with a run: step that fetches, installs or runs PR code`,
+        );
+      }
     }
-  });
+  }
   return problems;
 }
 
-/** Rule: the triggers are exactly the two events of the story, each with exactly its types. */
+/**
+ * Rule: the triggers are exactly the two events of the story, each with exactly its types. The PR event is
+ * `pull_request_target` (the base branch's copy of the workflow runs); plain `pull_request` is refused because
+ * it runs the PR's own copy of the workflow, which could read the App key.
+ */
 function triggerProblems(text) {
   const on = childrenOf(readLines(text), 'on') ?? [];
   const problems = [];
   const events = on.filter((l) => l.indent === 2).map((l) => l.text.replace(/:.*$/, ''));
-  if ([...events].sort((a, b) => a.localeCompare(b)).join() !== 'issues,pull_request') {
+  if ([...events].sort((a, b) => a.localeCompare(b)).join() !== 'issues,pull_request_target') {
     problems.push(
-      `on: must hold exactly the events issues and pull_request, got [${events.join()}]`,
+      `on: must hold exactly the events issues and pull_request_target, got [${events.join()}]`,
     );
   }
   const expected = {
-    pull_request: ['converted_to_draft', 'opened', 'ready_for_review', 'reopened'],
+    pull_request_target: ['converted_to_draft', 'opened', 'ready_for_review', 'reopened'],
     issues: ['closed', 'labeled'],
   };
   for (const [event, want] of Object.entries(expected)) {
@@ -310,6 +333,111 @@ const SAME_REPO = [
   /github\.event\.pull_request\.head\.repo\.id\s*==\s*github\.event\.pull_request\.base\.repo\.id/,
 ];
 
+/** The job's `environment:` name (inline, `{ name: x }` or a nested `name:`), or null when it declares none. */
+function environmentOf(jobLines) {
+  const unquote = (v) => v.replace(/\s+#.*$/, '').replace(/^['"]|['"]$/g, '');
+  const inline = inlineValue(jobLines, 'environment', 4);
+  if (inline !== null) {
+    const named = inline.match(/^\{\s*name:\s*([^,}]+?)\s*[,}]/);
+    return unquote(named ? named[1] : inline);
+  }
+  const name = (childrenOf(jobLines, 'environment', 4) ?? []).find(
+    (l) => l.indent === 6 && l.text.startsWith('name:'),
+  );
+  return name ? unquote(name.text.slice('name:'.length).trim()) : null;
+}
+
+/** Rule: every job that mints the App token declares `environment: board`. */
+function environmentProblems(text) {
+  const problems = [];
+  for (const [id, jobLines] of Object.entries(jobsOf(readLines(text)))) {
+    if (!stepsOf(jobLines).some(isMintStep)) continue;
+    const environment = environmentOf(jobLines);
+    if (environment !== 'board') {
+      problems.push(
+        `job ${id} mints the App token, so it must declare environment: board, got ${JSON.stringify(environment)}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Any way a job can read the App private key: by name, through the whole secrets object, or by inheriting all. */
+const KEY_READ =
+  /secrets\.BOARD_APP_PRIVATE_KEY|secrets\s*\[|\btoJSON\(\s*secrets\s*\)|^secrets:\s*inherit\b/m;
+
+/**
+ * Rule (run over EVERY workflow file): the App private key is read only in a job that declares
+ * `environment: board`, and never at workflow level. Without it a PR that edits its own workflow file
+ * could read a repository secret; an environment limited to main cannot be reached from a PR branch.
+ */
+function secretEnvironmentProblems(text) {
+  const lines = readLines(text);
+  const problems = [];
+  const jobs = jobsOf(lines);
+  const inJob = new Set(Object.values(jobs).flatMap((jobLines) => jobLines.map((l) => l.number)));
+  for (const l of lines) {
+    if (!inJob.has(l.number) && KEY_READ.test(l.text)) {
+      problems.push(
+        `line ${l.number}: the App private key is read outside any job (workflow level)`,
+      );
+    }
+  }
+  for (const [id, jobLines] of Object.entries(jobs)) {
+    if (!KEY_READ.test(jobLines.map((l) => l.text).join('\n'))) continue;
+    if (environmentOf(jobLines) !== 'board') {
+      problems.push(`job ${id} reads the App private key without environment: board`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Rule: a job that runs on a pull request (the "pr" job, or any job whose `if:` names pull_request_target)
+ * runs only when the head repository equals the base repository, so a fork PR gets no App token.
+ */
+function sameRepoGuardProblems(text) {
+  const problems = [];
+  for (const [id, jobLines] of Object.entries(jobsOf(readLines(text)))) {
+    const guard = inlineValue(jobLines, 'if', 4) ?? '';
+    if (jobMode(jobLines) !== 'pr' && !/pull_request_target/.test(guard)) continue;
+    if (!SAME_REPO.some((re) => re.test(guard))) {
+      problems.push(
+        `job ${id} must run only when the head repository equals the base repository (if: github.event.pull_request.head.repo.full_name == github.repository)`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Rule: the unblock job runs only for a closed issue that carries the `story` label. */
+function unblockStoryProblems(text) {
+  const jobs = Object.entries(jobsOf(readLines(text))).filter(
+    ([, jobLines]) => jobMode(jobLines) === 'unblock',
+  );
+  if (!jobs.length) return ['no job runs "node scripts/board-automation.mjs unblock"'];
+  const problems = [];
+  for (const [id, jobLines] of jobs) {
+    const guard = inlineValue(jobLines, 'if', 4) ?? '';
+    const story =
+      /(?<!!\s*)\bcontains\(\s*github\.event\.issue\.labels\.\*\.name\s*,\s*'story'\s*\)(?!\s*==\s*false)/;
+    if (!story.test(guard)) {
+      problems.push(
+        `job ${id} must run only for an issue that carries the story label (if: ... && contains(github.event.issue.labels.*.name, 'story'))`,
+      );
+    }
+    if (/\|\|/.test(guard)) {
+      problems.push(
+        `job ${id}: the if: must be a chain of && conditions, an || would let it run without the story label`,
+      );
+    }
+    if (!/github\.event\.action\s*==\s*'closed'/.test(guard)) {
+      problems.push(`job ${id} must run only for a closed issue (github.event.action == 'closed')`);
+    }
+  }
+  return problems;
+}
+
 /**
  * Rules for the jobs that write to the board ("pr" and "label"): the App token is minted inside each of them
  * from the repository variable and secret; the "pr" job runs only when the head repository equals the base
@@ -333,14 +461,6 @@ function boardJobProblems(text) {
     if (mints.length && mode !== 'pr' && mode !== 'label') {
       problems.push(`job ${id} mints the App token but runs no board mode that needs it`);
     }
-    if (mode === 'pr') {
-      const guard = inlineValue(jobLines, 'if', 4) ?? '';
-      if (!SAME_REPO.some((re) => re.test(guard))) {
-        problems.push(
-          `job ${id} must run only when the head repository equals the base repository (if: github.event.pull_request.head.repo.full_name == github.repository)`,
-        );
-      }
-    }
     for (const st of mints) {
       const t = stepText(st);
       if (!/vars\.BOARD_APP_CLIENT_ID/.test(t))
@@ -357,6 +477,7 @@ function boardJobProblems(text) {
       }
     }
   }
+  problems.push(...sameRepoGuardProblems(text));
   for (const l of lines) {
     if (/BOARD_APP_/.test(l.text) && !mintLineNumbers.has(l.number)) {
       problems.push(`line ${l.number}: BOARD_APP_* is used outside an App-token step`);
@@ -569,7 +690,11 @@ const RULES = {
   supplyChain: supplyChainProblems,
   defaultPermissions: defaultPermissionProblems,
   boardJobs: boardJobProblems,
+  sameRepoGuard: sameRepoGuardProblems,
+  environment: environmentProblems,
+  secretEnvironment: secretEnvironmentProblems,
   unblockJob: unblockJobProblems,
+  unblockStory: unblockStoryProblems,
   injection: injectionProblems,
   targetCheckout: targetCheckoutProblems,
   checkout: checkoutProblems,
@@ -600,14 +725,14 @@ describe('@INFRA-14b The workflow checker accepts a good sample and reports each
       'a PR type is added',
       'ready_for_review]\n  issues',
       'ready_for_review, synchronize]\n  issues',
-      /pull_request types/,
+      /pull_request_target types/,
     ],
     [
       'triggers',
       'a PR type is removed',
       'reopened, converted_to_draft, ready_for_review',
       'reopened, ready_for_review',
-      /pull_request types/,
+      /pull_request_target types/,
     ],
     [
       'triggers',
@@ -622,6 +747,174 @@ describe('@INFRA-14b The workflow checker accepts a good sample and reports each
       '  issues:\n    types: [labeled, closed]\n',
       '  issues:\n    types: [labeled, closed]\n  workflow_dispatch:\n',
       /exactly the events/,
+    ],
+    [
+      'triggers',
+      'the PR event is plain pull_request, which runs the PR copy of the workflow',
+      '  pull_request_target:\n    types',
+      '  pull_request:\n    types',
+      /exactly the events issues and pull_request_target/,
+    ],
+    [
+      'triggers',
+      'pull_request is added next to pull_request_target',
+      '  issues:\n    types: [labeled, closed]\n',
+      '  pull_request:\n    types: [opened]\n  issues:\n    types: [labeled, closed]\n',
+      /exactly the events/,
+    ],
+    [
+      'environment',
+      'the pr job declares no environment',
+      "    environment: board\n    timeout-minutes: 5\n    if: github.event_name == 'pull_request_target'",
+      "    timeout-minutes: 5\n    if: github.event_name == 'pull_request_target'",
+      /job pr-card mints the App token, so it must declare environment: board, got null/,
+    ],
+    [
+      'environment',
+      'the label job declares no environment',
+      "    environment: board\n    timeout-minutes: 5\n    if: github.event_name == 'issues' && github.event.action == 'labeled'",
+      "    timeout-minutes: 5\n    if: github.event_name == 'issues' && github.event.action == 'labeled'",
+      /job label-card mints the App token, so it must declare environment: board/,
+    ],
+    [
+      'environment',
+      'the pr job names another environment',
+      'runs-on: ubuntu-latest\n    environment: board',
+      'runs-on: ubuntu-latest\n    environment: production',
+      /must declare environment: board, got "production"/,
+    ],
+    [
+      'environment',
+      'the environment name is an expression',
+      'runs-on: ubuntu-latest\n    environment: board',
+      'runs-on: ubuntu-latest\n    environment: ${{ github.base_ref }}',
+      /must declare environment: board/,
+    ],
+    [
+      'secretEnvironment',
+      'the unblock job reads the App key without an environment',
+      'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+      'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          APP_KEY: ${{ secrets.BOARD_APP_PRIVATE_KEY }}',
+      /job unblock reads the App private key without environment: board/,
+    ],
+    [
+      'secretEnvironment',
+      'a new job reads the App key without an environment',
+      'node scripts/board-automation.mjs unblock\n',
+      'node scripts/board-automation.mjs unblock\n\n  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo "${{ secrets.BOARD_APP_PRIVATE_KEY }}"\n',
+      /job extra reads the App private key without environment: board/,
+    ],
+    [
+      'secretEnvironment',
+      'the App key is read at workflow level',
+      'concurrency:',
+      'env:\n  KEY: ${{ secrets.BOARD_APP_PRIVATE_KEY }}\n\nconcurrency:',
+      /outside any job/,
+    ],
+    [
+      'secretEnvironment',
+      'a job takes the whole secrets object',
+      'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+      'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          ALL: ${{ toJSON(secrets) }}',
+      /job unblock reads the App private key without environment: board/,
+    ],
+    [
+      'secretEnvironment',
+      'a job reads the key by a computed secret name',
+      'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+      "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          K: ${{ secrets[format('BOARD_APP_{0}', 'PRIVATE_KEY')] }}",
+      /job unblock reads the App private key without environment: board/,
+    ],
+    [
+      'sameRepoGuard',
+      'the pull_request_target job loses its same-repository guard',
+      ' && github.event.pull_request.head.repo.full_name == github.repository\n    permissions',
+      '\n    permissions',
+      /head repository equals the base repository/,
+    ],
+    [
+      'sameRepoGuard',
+      'a second pull_request_target job has no guard',
+      'node scripts/board-automation.mjs unblock\n',
+      "node scripts/board-automation.mjs unblock\n\n  extra:\n    runs-on: ubuntu-latest\n    if: github.event_name == 'pull_request_target'\n    steps:\n      - run: echo hi\n",
+      /job extra must run only when the head repository equals/,
+    ],
+    [
+      'targetCheckout',
+      'the pr job checks out the PR head SHA',
+      'ref: ${{ github.event.pull_request.base.sha }}',
+      'ref: ${{ github.event.pull_request.head.sha }}',
+      /checkout of the PR head/,
+    ],
+    [
+      'targetCheckout',
+      'the pr job checks out refs/pull/N/merge',
+      'ref: ${{ github.event.pull_request.base.sha }}',
+      'ref: refs/pull/${{ github.event.number }}/merge',
+      /checkout of the PR head/,
+    ],
+    [
+      'targetCheckout',
+      'the pr job checks out the head repository',
+      'ref: ${{ github.event.pull_request.base.sha }}\n',
+      'ref: ${{ github.event.pull_request.base.sha }}\n          repository: ${{ github.event.pull_request.head.repo.full_name }}\n',
+      /checkout of the PR head/,
+    ],
+    [
+      'targetCheckout',
+      'a step runs gh pr checkout',
+      'node scripts/board-automation.mjs pr',
+      'gh pr checkout "$PR_NUMBER"\n          node scripts/board-automation.mjs pr',
+      /fetches, installs or runs PR code/,
+    ],
+    [
+      'targetCheckout',
+      'a step fetches a pull ref',
+      'node scripts/board-automation.mjs pr',
+      'git fetch origin refs/pull/1/head\n          node scripts/board-automation.mjs pr',
+      /fetches, installs or runs PR code/,
+    ],
+    [
+      'targetCheckout',
+      'a step installs packages',
+      'node scripts/board-automation.mjs pr',
+      'pnpm install\n          node scripts/board-automation.mjs pr',
+      /fetches, installs or runs PR code/,
+    ],
+    [
+      'unblockStory',
+      'the unblock job no longer requires the story label',
+      " && contains(github.event.issue.labels.*.name, 'story')",
+      '',
+      /carries the story label/,
+    ],
+    [
+      'unblockStory',
+      'the story label condition is negated',
+      "&& contains(github.event.issue.labels.*.name, 'story')",
+      "&& !contains(github.event.issue.labels.*.name, 'story')",
+      /carries the story label/,
+    ],
+    [
+      'unblockStory',
+      'the condition names another label',
+      "'story')",
+      "'bug')",
+      /carries the story label/,
+    ],
+    [
+      'unblockStory',
+      'the story label is joined with ||',
+      "&& contains(github.event.issue.labels.*.name, 'story')",
+      "|| contains(github.event.issue.labels.*.name, 'story')",
+      /chain of && conditions/,
+    ],
+    [
+      'unblockStory',
+      'the unblock job no longer requires a closed issue',
+      " && github.event.action == 'closed'",
+      '',
+      /closed issue/,
     ],
     [
       'supplyChain',
@@ -908,12 +1201,23 @@ describe('@INFRA-14b The workflow checker accepts a good sample and reports each
   }
 
   test('@INFRA-14b pull_request_target with a checkout of the PR head is reported', () => {
-    const mutated = GOOD.replace('on:\n  pull_request:', 'on:\n  pull_request_target:').replace(
+    const mutated = GOOD.replace(
       'ref: ${{ github.event.pull_request.base.sha }}',
       'ref: ${{ github.event.pull_request.head.sha }}',
     );
     assert.equal(targetCheckoutProblems(mutated).length, 1);
+    // The good sample really uses pull_request_target, so this empty result is not a vacuous one.
+    assert.match(GOOD, /\n {2}pull_request_target:\n/);
     assert.deepEqual(targetCheckoutProblems(GOOD), []);
+  });
+
+  test('@INFRA-14b an environment written as a nested name: or as { name: board } is accepted', () => {
+    const nested = GOOD.replaceAll('environment: board', 'environment:\n      name: board');
+    const braces = GOOD.replaceAll('environment: board', 'environment: { name: board }');
+    for (const text of [nested, braces]) {
+      assert.deepEqual(environmentProblems(text), []);
+      assert.deepEqual(secretEnvironmentProblems(text), []);
+    }
   });
 
   test('@INFRA-14b a hashFiles condition is accepted as the file test, as is a negated [ -f ] test', () => {
@@ -938,8 +1242,22 @@ describe('@INFRA-14b The board workflow follows the story rules (@unit @security
   const checkable = [
     [
       'triggers',
-      'Triggers: pull_request opened, reopened, converted_to_draft, ready_for_review; issues labeled, closed',
+      'Triggers: pull_request_target opened, reopened, converted_to_draft, ready_for_review; issues labeled, closed',
     ],
+    ['environment', 'Every job that mints the App token declares environment: board'],
+    [
+      'secretEnvironment',
+      'The App private key is read only in a job that declares environment: board',
+    ],
+    [
+      'sameRepoGuard',
+      'The pull_request_target job runs only when the head repository equals the base repository',
+    ],
+    [
+      'targetCheckout',
+      'The pull_request_target job never checks out, installs or runs anything from the PR head',
+    ],
+    ['unblockStory', 'The unblock job runs only for a closed issue that carries the story label'],
     [
       'supplyChain',
       'Every uses: is a full 40-character commit SHA with a version comment; a top-level permissions block exists',
@@ -967,6 +1285,14 @@ describe('@INFRA-14b The board workflow follows the story rules (@unit @security
   ];
   for (const [rule, title] of checkable) {
     test(`@INFRA-14b ${title}`, () => {
+      if (rule === 'targetCheckout' || rule === 'sameRepoGuard') {
+        // Both rules pass trivially on a workflow with no pull_request_target job; the story needs one.
+        assert.match(
+          boardText(),
+          /^ {2}pull_request_target:/m,
+          'board.yml has no pull_request_target trigger, so this rule would prove nothing',
+        );
+      }
       const problems = RULES[rule](boardText());
       assert.deepEqual(
         problems,
@@ -986,6 +1312,9 @@ describe('@INFRA-14b Every workflow in the repository is pinned and injection-sa
     const read = () => readFileSync(join(WORKFLOWS, name), 'utf8');
     test(`@INFRA-14b ${name}: no pull_request_target together with a checkout of the PR head`, () => {
       assert.deepEqual(targetCheckoutProblems(read()), []);
+    });
+    test(`@INFRA-14b ${name}: the App private key is read only in a job with environment: board`, () => {
+      assert.deepEqual(secretEnvironmentProblems(read()), []);
     });
     test(`@INFRA-14b ${name}: no PR or issue text interpolated with \${{ }} in a run: or script: block`, () => {
       assert.deepEqual(injectionProblems(read()), []);
