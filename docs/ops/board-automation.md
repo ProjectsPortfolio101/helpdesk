@@ -1,0 +1,86 @@
+# Board automation
+
+The `board` workflow moves story cards on the **Helpdesk build** project and clears the `blocked`
+label when the stories it waits for are closed. It needs a GitHub App credential to write to the
+project. This page covers the one-time setup, what the credential can reach, how to switch the
+automation off or revoke the key, what moves by itself, and what to check when nothing happens.
+
+For who moves each Status, see [GitHub projects](../guides/github-projects.md).
+
+## One-time setup
+
+Mohsin does these steps once. The App was created on 13 Dec 2026 and its key was moved on 14 Dec 2026.
+
+1. Create an organisation GitHub App for the `ProjectsPortfolio101` organisation, with these
+   permissions:
+   - Organisation **Projects**: read and write.
+   - Repository **Issues**: read-only.
+   - Repository **Pull requests**: read-only.
+2. Install the App on the `helpdesk` repository.
+3. Add the App's client ID as the repository variable `BOARD_APP_CLIENT_ID`.
+4. Generate a private key for the App. Add its full text as the secret `BOARD_APP_PRIVATE_KEY`
+   in the GitHub environment `board`.
+5. In the `board` environment, limit the deployment branches to `main`. This means only the
+   workflow code already on `main` can read the key.
+6. Optional: add the repository variables `BOARD_OWNER` and `BOARD_NUMBER` if the project is not
+   organisation `ProjectsPortfolio101`, project 2. The defaults are those two values.
+
+Do not paste the private key into an issue, a pull request, a chat or a file in the repository.
+
+## What the key can reach
+
+- The App's organisation **Projects** permission covers every project in the organisation, not only
+  **Helpdesk build**. Installing the App on one repository narrows only its repository permissions.
+- Only the `board` workflow file and the script on `main` can use the key. A pull request from
+  another branch cannot read it.
+- The PR job runs only for pull requests from the same repository into `main`. Pull requests from
+  forks get no board credential and no board change.
+
+## How to revoke the key
+
+Use this if the key may have leaked.
+
+1. In the organisation, open **Settings**, then **Developer settings**, then **GitHub Apps**.
+2. Open the board App.
+3. Under **Private keys**, delete the key.
+4. Generate a new key, and put it in the `board` environment as `BOARD_APP_PRIVATE_KEY`.
+
+Revoking the key stops every board change until a new key is in place.
+
+## How to switch the automation off
+
+Delete the repository variable `BOARD_APP_CLIENT_ID`. The workflow then skips with a notice and
+still ends green, so no pull request shows a failed check. Add the variable back to turn it on again.
+
+With the automation off, move cards by hand with `scripts/board.sh`.
+
+## What moves automatically
+
+| Event | What changes | Who does it |
+| --- | --- | --- |
+| Pull request opened, reopened or marked draft, linked to an issue on the board | The card moves to **In progress** (draft) or **In review** (ready for review) | `board` workflow |
+| `needs-mohsin` label added to an issue | The card moves to **Needs Mohsin** | `board` workflow |
+| Issue closed, and it has the `story` label | Its label `blocked` is removed from any open issue that names it on a `**Depends on:**` line, but only when every issue on that line is closed | `board` workflow |
+| Item added, reopened, closed, or pull request merged | Backlog or Done | GitHub's built-in project workflows |
+
+A pull request event never moves a card out of **Needs Mohsin** or **Done**. It does not move an
+issue that carries `needs-mohsin`. A removed `blocked` label does not start any other workflow.
+
+An open or missing dependency keeps `blocked` on the issue. This is deliberate: the label stays
+until the work it waits for is really done.
+
+## Troubleshooting
+
+**The log says the board credential is missing.** The repository variable `BOARD_APP_CLIENT_ID` is
+not set, or the secret `BOARD_APP_PRIVATE_KEY` is not in the `board` environment. The run is green
+on purpose. Set the variable and the secret, then run the workflow again.
+
+**A card did not move after I opened a pull request.** Check that the pull request is into `main`.
+A pull request into any other branch is ignored. Check that the issue is in the **Helpdesk build**
+project and that the pull request body has a `Closes #<n>` line.
+
+**A card did not move out of Needs Mohsin.** This is expected. Move it by hand, or with
+`scripts/board.sh`.
+
+**The `blocked` label stayed.** One of the issues on the `**Depends on:**` line is still open, or
+the closed issue does not carry the `story` label. Check the issue's dependency line.
