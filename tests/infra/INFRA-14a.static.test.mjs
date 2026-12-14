@@ -247,12 +247,17 @@ function targetCheckoutProblems(text) {
     const stepStart = l.text.startsWith('- ') ? l.indent : l.indent - 2;
     let end = i + 1;
     while (end < lines.length && lines[end].indent > stepStart) end++;
-    const step = lines
+    // The one safe form (INFRA-14b): the BASE commit, which the PR author cannot change. The whole line must be
+    // exactly that expression, so a look-alike such as "base.sha_x" or "head.sha # base.sha" is still refused.
+    const SAFE_REF =
+      /^\s*(?:-\s+)?ref:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}\s*$/;
+    const unsafe = lines
       .slice(i, end)
+      .filter((x) => !SAFE_REF.test(x.text))
       .map((x) => x.text)
       .join('\n');
     if (
-      /ref:\s*.*(pull_request\.head|head_ref|refs\/pull\/|github\.event\.pull_request)/.test(step)
+      /ref:\s*.*(pull_request\.head|head_ref|refs\/pull\/|github\.event\.pull_request)/.test(unsafe)
     ) {
       problems.push(`line ${l.number}: pull_request_target with a checkout of the PR head`);
     }
@@ -580,6 +585,47 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
   test('@INFRA-14a pull_request_target with a head checkout is reported, without a checkout it is not', () => {
     assert.equal(targetCheckoutProblems(fixture('bad-target-checkout.yml')).length, 1);
     assert.deepEqual(targetCheckoutProblems(fixture('ok-target-no-checkout.yml')), []);
+  });
+
+  test('@INFRA-14a pull_request_target: a checkout of the base SHA passes, every other PR ref is refused', () => {
+    const withRef = (ref) =>
+      fixture('bad-target-checkout.yml').replace(
+        'ref: ${{ github.event.pull_request.head.sha }}',
+        `ref: ${ref}`,
+      );
+    const base = '${{ github.event.pull_request.base.sha }}';
+    assert.deepEqual(targetCheckoutProblems(withRef(base)), [], 'base.sha is the one safe form');
+    assert.deepEqual(
+      targetCheckoutProblems(withRef('${{github.event.pull_request.base.sha}}')),
+      [],
+    );
+    const refused = {
+      'head.sha': '${{ github.event.pull_request.head.sha }}',
+      'head.ref': '${{ github.event.pull_request.head.ref }}',
+      merge_commit_sha: '${{ github.event.pull_request.merge_commit_sha }}',
+      head_ref: '${{ github.head_ref }}',
+      'refs/pull/N/head': 'refs/pull/${{ github.event.number }}/head',
+      'refs/pull/N/merge': 'refs/pull/7/merge',
+      'base.sha_x look-alike': '${{ github.event.pull_request.base.sha_x }}',
+      'base.sha.suffix look-alike': '${{ github.event.pull_request.base.sha.x }}',
+      'head.sha with a base.sha comment': '${{ github.event.pull_request.head.sha }} # base.sha',
+      'base.sha in the wrong place':
+        '${{ github.event.pull_request.head.sha || github.event.pull_request.base.sha }}',
+      'base.sha followed by head.sha': `${base}${'${{ github.event.pull_request.head.sha }}'}`,
+    };
+    for (const [name, ref] of Object.entries(refused)) {
+      assert.equal(targetCheckoutProblems(withRef(ref)).length, 1, `${name}: must be refused`);
+    }
+    // A safe ref line does not hide an unsafe one in the same step.
+    const both = fixture('bad-target-checkout.yml').replace(
+      'ref: ${{ github.event.pull_request.head.sha }}',
+      `ref: ${base}\n          ref: refs/pull/7/merge`,
+    );
+    assert.equal(
+      targetCheckoutProblems(both).length,
+      1,
+      'a second, unsafe ref line is still refused',
+    );
   });
 
   test('@INFRA-14a PR text inside a shell comment in a run: block is reported (GitHub still expands it)', () => {
