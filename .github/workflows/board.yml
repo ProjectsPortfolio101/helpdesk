@@ -4,18 +4,25 @@
 #   label-card  the label needs-mohsin is added to an issue: Needs Mohsin.
 #   unblock     an issue closes: `blocked` is removed from issues whose dependencies are all closed.
 # Safety, in short (each point is checked by tests/infra/INFRA-14b.static.test.mjs):
-#   - Plain `pull_request` and `issues` events only; the variant that runs with secrets on a PR's code is never used.
+#   - The PR job runs on `pull_request_target`, so GitHub runs this file as it is on the default branch and a PR
+#     cannot edit the workflow that reads the App key. It never fetches, checks out, installs or runs PR code.
+#   - The App's private key is a secret of the GitHub environment `board`, whose deployment branches are limited to
+#     `main`. Every job that mints the token declares `environment: board`, so only `main`'s workflow can reach it.
 #   - The board is an organisation project, which the per-run GITHUB_TOKEN cannot write. The two board jobs mint a
-#     short-lived installation token of the board GitHub App (one hour, this repository, projects write) in the job
-#     that needs it, and hand it only to the step that runs the script. Those jobs have no write permission of their
-#     own. The unblock job has no App credential: it removes the label with GITHUB_TOKEN (issues: write).
-#   - The script is always the base commit's copy, never the PR's own, so a PR cannot change what judges it.
+#     short-lived installation token of the board GitHub App (one hour, projects write) in the job that needs it,
+#     and hand it only to the step that runs the script. The App's organisation Projects permission covers every
+#     project in the organisation, not only this one; the environment is what keeps the key from a PR. Those jobs
+#     have no write permission of their own. The unblock job has no App credential: it removes the label with
+#     GITHUB_TOKEN (issues: write), and only for a closed issue that carries the `story` label.
+#   - The script is the default branch's copy, never the PR's own, so a PR cannot change what judges it: under
+#     `pull_request_target` and `issues` both this file and the script come from `main`; the PR job also checks
+#     out the base SHA explicitly.
 #   - PR and issue text reaches the script only through `env:`, never inside a `run:` block.
 #   - No credential (variable BOARD_APP_CLIENT_ID unset): the token step is skipped, the script says so and the run is green.
 name: board
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, converted_to_draft, ready_for_review]
   issues:
     types: [labeled, closed]
@@ -33,9 +40,12 @@ concurrency:
 jobs:
   pr-card:
     runs-on: ubuntu-latest
+    # The key lives in this environment (deployment branches: main only).
+    environment: board
     timeout-minutes: 5
-    # A fork PR gets no secret from GitHub anyway; the explicit test keeps the job from starting at all.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Under pull_request_target secrets reach fork PRs too, so this test is what keeps a fork PR out: the job
+    # does not start unless the PR comes from this repository.
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
     steps:
@@ -79,6 +89,7 @@ jobs:
 
   label-card:
     runs-on: ubuntu-latest
+    environment: board
     timeout-minutes: 5
     if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'needs-mohsin'
     permissions:
@@ -122,7 +133,8 @@ jobs:
   unblock:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.event_name == 'issues' && github.event.action == 'closed'
+    # Only stories carry a `blocked` label that this job manages; a closed pull request or any other issue is ignored.
+    if: github.event_name == 'issues' && github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'story')
     # No App credential here: removing a label on this repository is an issues write of the run's own token.
     permissions:
       contents: read
