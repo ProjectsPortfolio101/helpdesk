@@ -112,7 +112,7 @@ Scenario Outline: <same behaviour, varied data>
 - [ ] Every scenario has the story tag, one level tag, a Given, one When and a Then
 - [ ] Every number, threshold and term in a scenario is in Definitions and values
 - [ ] Dependencies are merged or explicitly stubbed
-- [ ] Size is S, M or L with at most 8 scenarios; anything larger has been split
+- [ ] Size is S, M or L; anything larger has been split (there is no limit on the number of scenarios: every acceptance criterion gets its test; Mohsin, 14 Dec 2026)
 - [ ] Owner agent is confirmed, and Work by lane lists every agent and path the story needs
 - [ ] Affected tables, endpoints, events and ADRs are named in Interfaces
 - [ ] Out of scope is filled in

@@ -131,7 +131,7 @@ clicks or selectors · every scenario has a Given, exactly one When and a Then �
 Then: use a Scenario Outline, or two scenarios · numbers instead of adjectives, and every number,
 threshold or term in a scenario appears in Definitions and values · one level tag per scenario ·
 each scenario stands alone · cover happy, alternative or edge, error, and permission or tenant
-isolation; UI stories add accessibility · 3 to 8 scenarios (more means split) · Scenario Outline when
+isolation; UI stories add accessibility · 3 or more scenarios, with no upper limit (Mohsin, 14 Dec 2026) · Scenario Outline when
 only data varies · a check on settings or files with no action is a Checkable rule, not a scenario.
 
 **Lanes:** a story is one user outcome, one branch and one PR. When it needs more than one agent,
@@ -146,7 +146,7 @@ its row.
 - [ ] Every scenario has the story tag, one level tag, a Given, one When and a Then
 - [ ] Every number, threshold and term in a scenario is in Definitions and values
 - [ ] Dependencies are merged or explicitly stubbed
-- [ ] Size is S, M or L with at most 8 scenarios; anything larger has been split
+- [ ] Size is S, M or L; anything larger has been split (there is no limit on the number of scenarios: every acceptance criterion gets its test; Mohsin, 14 Dec 2026)
 - [ ] Owner agent is confirmed, and Work by lane lists every agent and path the story needs
 - [ ] Affected tables, endpoints, events and ADRs are named in Interfaces
 - [ ] Out of scope is filled in
