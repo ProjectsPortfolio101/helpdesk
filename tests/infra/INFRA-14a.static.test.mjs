@@ -236,10 +236,31 @@ function injectionProblems(text) {
   );
 }
 
-/** Problems with pull_request_target plus a checkout of the PR head, for one workflow text. */
+/**
+ * True when the workflow's `pull_request_target` trigger is filtered to the branch `main` and nothing else
+ * (`branches: [main]`). The bare form `on: pull_request_target`, an inline event list, a missing filter, a second
+ * branch, a wildcard and `branches-ignore` all give false.
+ */
+function targetFilteredToMain(lines) {
+  const target = childrenOf(childrenOf(lines, 'on') ?? [], 'pull_request_target', 2);
+  if (target === null) return false;
+  return (
+    listItems(inlineValue(target, 'branches', 4), childrenOf(target, 'branches', 4)).join() ===
+    'main'
+  );
+}
+
+/**
+ * Problems with pull_request_target plus a checkout of the PR head, for one workflow text. A checkout of
+ * `base.sha` is allowed only when the trigger is filtered to `main` only (see targetFilteredToMain): the PR
+ * author chooses the base branch, so `base.sha` is code already on `main` only when the trigger admits PRs into
+ * `main` and nothing else. With any other trigger a `base.sha` checkout is reported like a head checkout
+ * (INFRA-14b round 2, 14 Dec 2026).
+ */
 function targetCheckoutProblems(text) {
   if (!/\bpull_request_target\b/.test(text)) return [];
   const lines = readLines(text);
+  const baseIsSafe = targetFilteredToMain(lines);
   const problems = [];
   lines.forEach((l, i) => {
     if (!/uses:\s*actions\/checkout@/.test(l.text)) return;
@@ -247,13 +268,15 @@ function targetCheckoutProblems(text) {
     const stepStart = l.text.startsWith('- ') ? l.indent : l.indent - 2;
     let end = i + 1;
     while (end < lines.length && lines[end].indent > stepStart) end++;
-    // The one safe form (INFRA-14b): the BASE commit, which the PR author cannot change. The whole line must be
-    // exactly that expression, so a look-alike such as "base.sha_x" or "head.sha # base.sha" is still refused.
+    // The one safe form (INFRA-14b): the BASE commit, but only when the trigger is limited to main, because the
+    // PR author chooses the base branch (a PR into another branch would put that branch's code here). The whole
+    // line must be exactly that expression, so a look-alike such as "base.sha_x" or "head.sha # base.sha" is
+    // still refused.
     const SAFE_REF =
       /^\s*(?:-\s+)?ref:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}\s*$/;
     const unsafe = lines
       .slice(i, end)
-      .filter((x) => !SAFE_REF.test(x.text))
+      .filter((x) => !(baseIsSafe && SAFE_REF.test(x.text)))
       .map((x) => x.text)
       .join('\n');
     if (
@@ -587,12 +610,20 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
     assert.deepEqual(targetCheckoutProblems(fixture('ok-target-no-checkout.yml')), []);
   });
 
+  // The fixture's trigger is the bare `on: pull_request_target`; the base SHA is safe only under a filter to main
+  // (INFRA-14b round 2), so the tests that check a ref use this filtered form unless they say otherwise.
+  const FILTERED_TRIGGER = 'on:\n  pull_request_target:\n    branches: [main]';
+  const withTrigger = (trigger, ref) => {
+    const text = fixture('bad-target-checkout.yml').replace(
+      'ref: ${{ github.event.pull_request.head.sha }}',
+      `ref: ${ref}`,
+    );
+    assert.ok(text.includes('on: pull_request_target\n'), 'the fixture trigger changed');
+    return text.replace('on: pull_request_target\n', `${trigger}\n`);
+  };
+
   test('@INFRA-14a pull_request_target: a checkout of the base SHA passes, every other PR ref is refused', () => {
-    const withRef = (ref) =>
-      fixture('bad-target-checkout.yml').replace(
-        'ref: ${{ github.event.pull_request.head.sha }}',
-        `ref: ${ref}`,
-      );
+    const withRef = (ref) => withTrigger(FILTERED_TRIGGER, ref);
     const base = '${{ github.event.pull_request.base.sha }}';
     assert.deepEqual(targetCheckoutProblems(withRef(base)), [], 'base.sha is the one safe form');
     assert.deepEqual(
@@ -625,6 +656,49 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
       targetCheckoutProblems(both).length,
       1,
       'a second, unsafe ref line is still refused',
+    );
+  });
+
+  test('@INFRA-14a pull_request_target: a checkout of the base SHA is reported unless the trigger is filtered to main only', () => {
+    const base = '${{ github.event.pull_request.base.sha }}';
+    const unfiltered = {
+      'the bare event name': 'on: pull_request_target',
+      'the event with types and no branches filter':
+        'on:\n  pull_request_target:\n    types: [opened]',
+      'an inline event list': 'on: [pull_request_target]',
+      'main and another branch': 'on:\n  pull_request_target:\n    branches: [main, release]',
+      'another branch only': 'on:\n  pull_request_target:\n    branches: [develop]',
+      'a double-star wildcard': "on:\n  pull_request_target:\n    branches: ['**']",
+      'main and a single-star wildcard': "on:\n  pull_request_target:\n    branches: [main, '*']",
+      'a prefix wildcard': "on:\n  pull_request_target:\n    branches: ['main*']",
+      'branches-ignore instead of branches':
+        'on:\n  pull_request_target:\n    branches-ignore: [develop]',
+      'a block list with a second branch':
+        'on:\n  pull_request_target:\n    branches:\n      - main\n      - release/*',
+    };
+    for (const [name, trigger] of Object.entries(unfiltered)) {
+      const problems = targetCheckoutProblems(withTrigger(trigger, base));
+      assert.equal(problems.length, 1, `${name}: a base.sha checkout must be reported`);
+    }
+    // The same workflow with the filter passes, so the report above is caused by the trigger alone.
+    assert.deepEqual(targetCheckoutProblems(withTrigger(FILTERED_TRIGGER, base)), []);
+    assert.deepEqual(
+      targetCheckoutProblems(
+        withTrigger('on:\n  pull_request_target:\n    branches:\n      - main', base),
+      ),
+      [],
+      'the block-list spelling of the main-only filter is accepted',
+    );
+    // Other events beside pull_request_target do not hide a missing filter.
+    assert.equal(
+      targetCheckoutProblems(
+        withTrigger(
+          `on:\n  issues:\n    branches: [main]\n  pull_request_target:\n    types: [opened]`,
+          base,
+        ),
+      ).length,
+      1,
+      'a branches key under another event is not a filter on pull_request_target',
     );
   });
 
