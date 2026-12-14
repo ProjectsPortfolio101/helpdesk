@@ -109,9 +109,14 @@ Scenario: Without the board credential the automation skips and does not fail
 
 ## Checkable rules
 
-- [ ] Triggers: `pull_request` types `opened`, `reopened`, `converted_to_draft`, `ready_for_review`; `issues` types `labeled`, `closed` (checked by: test `INFRA-14b.static` reading the YAML)
+- [ ] Triggers: the PR job uses `pull_request_target` types `opened`, `reopened`, `converted_to_draft`, `ready_for_review`; `issues` types `labeled`, `closed` (checked by: test `INFRA-14b.static` reading the YAML)
 - [ ] Every `uses:` is a full 40-character commit SHA with a version comment; every workflow has a top-level `permissions:` block; the default is `contents: read` (checked by: test `INFRA-14b.static`)
 - [ ] The job that mints the App token and writes to the board runs only when the PR head repository equals the base repository, and the token is created in the job that needs it, not at workflow level (checked by: test `INFRA-14b.static`)
+- [ ] Every job that mints the App token declares `environment: board`; the private key is a secret of the `board` environment, whose deployment branches are limited to `main` (Mohsin, 14 Dec 2026), so only workflow code already on `main` can reach it; no workflow in the repository reads `secrets.BOARD_APP_PRIVATE_KEY` in a job without `environment: board` (checked by: test `INFRA-14b.static`)
+- [ ] The `pull_request_target` job never checks out, installs or runs anything from the PR head, and runs only when the head repository equals the base repository (fork PRs get no App token) (checked by: test `INFRA-14b.static`)
+- [ ] In PR mode an issue that carries the `needs-mohsin` label is protected like the Needs Mohsin Status, checked again just before the write (checked by: test `INFRA-14b.decisions`)
+- [ ] The unblock job runs only for a closed issue that carries the `story` label (checked by: test `INFRA-14b.static`)
+- [ ] No write when the card already has the target Status; removing a `blocked` label that is already gone (HTTP 404) counts as done, not as a failure (checked by: test `INFRA-14b.decisions`)
 - [ ] The label job has `issues: write` and nothing else beyond `contents: read`; it needs no board credential (checked by: test `INFRA-14b.static`)
 - [ ] No workflow in the repository combines `pull_request_target` with a checkout of the PR head, and no PR or issue text (`title`, `body`, `head.ref`, label names) is interpolated with `${{ }}` inside `run:` or `script:`; it reaches the script through `env:` (checked by: test `INFRA-14b.static` over every file in `.github/workflows/`)
 - [ ] The script that runs is the base commit's copy, never the PR head's: the checkout uses the base SHA with `persist-credentials: false`, and the App token is passed through `env:` only to the steps that call the API, never to a checkout or install step (lesson from INFRA-14a) (checked by: test `INFRA-14b.static`)
@@ -146,8 +151,8 @@ Order on the branch: test-engineer first (failing tests), then devops-engineer, 
 
 - Personal data touched: none. Issue and PR text is public on a public repository
 - Abuse cases:
-  - A fork PR tries to reach the App key → no secret reaches fork PRs by GitHub's rule, and the board job also checks the head repository equals the base repository → scenario "Without the board credential the automation skips and does not fail" and the Checkable rule on the guard
-  - `pull_request_target` plus checkout of PR code with the App key available → the story uses `pull_request` and `issues` only; the Checkable rule forbids the combination in every workflow
+  - A fork PR tries to reach the App key → the key is a secret of the `board` environment, reachable only from workflow code on `main` (`pull_request_target` and `issues` events run the default branch's copy of the workflow, so a PR cannot edit the workflow that reads the key); fork PRs are kept out by the same-repository guard on the PR job; the App's organisation Projects permission covers every project in the organisation, so installing the App on one repository does not narrow it → scenario "Without the board credential the automation skips and does not fail" and the Checkable rules on the environment and the guard
+  - `pull_request_target` plus checkout of PR code with the App key available → the PR job uses `pull_request_target` so that it runs `main`'s copy of the workflow; it never checks out, installs or runs anything from the PR head (it checks out the base SHA), and the Checkable rule forbids the combination in every workflow
   - Script injection through a PR title, body or label name → text reaches the script only through `env:`, never inline in `run:`; the same static test as 14a
   - The App token written to logs or left in the checkout → `actions/checkout` with `persist-credentials: false`, the token minted in the one step that uses it, expiring on its own after one hour
   - A stolen key writing to every project in the organisation → the App is installed on this repository only and has the Projects permission only; Mohsin can revoke the key in the App settings at once
