@@ -19,6 +19,9 @@
 // the workflow runs and a same-repository PR cannot edit the workflow that reads the App key; the key is a secret
 // of the GitHub environment `board` (deployment branches: main only), so every job that mints the token, and
 // every job in any workflow that reads the key, declares `environment: board`.
+// Round 2 (14 Dec 2026, security review): the PR job checks out `base.sha`, and the PR author chooses the base
+// branch, so the `pull_request_target` trigger is filtered to `branches: [main]` and the job also requires
+// `base.ref == default_branch` (rule baseBranch); the same filter is what makes INFRA-14a's base.sha allowance safe.
 // Rules this file adds that the story does not spell out, each from a sentence of the story: a job holding
 // the App token has no write permission of its own (the App writes, GITHUB_TOKEN does not), and every job that
 // runs the script has a checkout before it.
@@ -410,6 +413,52 @@ function sameRepoGuardProblems(text) {
   return problems;
 }
 
+/** The PR job's base branch must be the default branch: either operand order, exactly this expression. */
+const BASE_IS_DEFAULT = [
+  /(?<![\w.])github\.event\.pull_request\.base\.ref\s*==\s*github\.event\.repository\.default_branch(?![\w.])/,
+  /(?<![\w.])github\.event\.repository\.default_branch\s*==\s*github\.event\.pull_request\.base\.ref(?![\w.])/,
+];
+
+/**
+ * Rule (round 2, 14 Dec 2026): the PR job checks out `base.sha`, which is code already on `main` only if the
+ * run's base branch is `main`; the PR author chooses the base branch, and a PR into a branch whose
+ * scripts/board-automation.mjs was changed would otherwise run that script with the App token. So (1) the
+ * `pull_request_target` trigger carries `branches: [main]` and nothing else (no list of other branches, no
+ * wildcard, no `branches-ignore`), and (2) every job that runs on a pull request also requires
+ * `github.event.pull_request.base.ref == github.event.repository.default_branch` in a chain of `&&` conditions.
+ */
+function baseBranchProblems(text) {
+  const lines = readLines(text);
+  const problems = [];
+  const target = childrenOf(childrenOf(lines, 'on') ?? [], 'pull_request_target', 2);
+  if (target !== null) {
+    const branches = listItems(
+      inlineValue(target, 'branches', 4),
+      childrenOf(target, 'branches', 4),
+    );
+    if (branches.join() !== 'main') {
+      problems.push(
+        `on.pull_request_target must be filtered to branches: [main] and nothing else, got [${branches.join()}]`,
+      );
+    }
+  }
+  for (const [id, jobLines] of Object.entries(jobsOf(lines))) {
+    const guard = inlineValue(jobLines, 'if', 4) ?? '';
+    if (jobMode(jobLines) !== 'pr' && !/pull_request_target/.test(guard)) continue;
+    if (!BASE_IS_DEFAULT.some((re) => re.test(guard))) {
+      problems.push(
+        `job ${id} must run only when the PR's base branch is the default branch (if: ... && github.event.pull_request.base.ref == github.event.repository.default_branch)`,
+      );
+    }
+    if (/\|\|/.test(guard)) {
+      problems.push(
+        `job ${id}: the if: must be a chain of && conditions, an || would let it run for another base branch`,
+      );
+    }
+  }
+  return problems;
+}
+
 /** Rule: the unblock job runs only for a closed issue that carries the `story` label. */
 function unblockStoryProblems(text) {
   const jobs = Object.entries(jobsOf(readLines(text))).filter(
@@ -691,6 +740,7 @@ const RULES = {
   defaultPermissions: defaultPermissionProblems,
   boardJobs: boardJobProblems,
   sameRepoGuard: sameRepoGuardProblems,
+  baseBranch: baseBranchProblems,
   environment: environmentProblems,
   secretEnvironment: secretEnvironmentProblems,
   unblockJob: unblockJobProblems,
@@ -723,8 +773,8 @@ describe('@INFRA-14b The workflow checker accepts a good sample and reports each
     [
       'triggers',
       'a PR type is added',
-      'ready_for_review]\n  issues',
-      'ready_for_review, synchronize]\n  issues',
+      'ready_for_review]',
+      'ready_for_review, synchronize]',
       /pull_request_target types/,
     ],
     [
@@ -838,6 +888,111 @@ describe('@INFRA-14b The workflow checker accepts a good sample and reports each
       'node scripts/board-automation.mjs unblock\n',
       "node scripts/board-automation.mjs unblock\n\n  extra:\n    runs-on: ubuntu-latest\n    if: github.event_name == 'pull_request_target'\n    steps:\n      - run: echo hi\n",
       /job extra must run only when the head repository equals/,
+    ],
+    [
+      'baseBranch',
+      'the branches filter is missing',
+      '    branches: [main]\n',
+      '',
+      /filtered to branches: \[main\] and nothing else, got \[\]/,
+    ],
+    [
+      'baseBranch',
+      'the filter lists another branch next to main',
+      'branches: [main]',
+      'branches: [main, release]',
+      /got \[main,release\]/,
+    ],
+    [
+      'baseBranch',
+      'the filter lists only another branch',
+      'branches: [main]',
+      'branches: [develop]',
+      /got \[develop\]/,
+    ],
+    [
+      'baseBranch',
+      'the filter is a double-star wildcard',
+      'branches: [main]',
+      "branches: ['**']",
+      /got \[\*\*\]/,
+    ],
+    [
+      'baseBranch',
+      'the filter is a single-star wildcard next to main',
+      'branches: [main]',
+      "branches: [main, '*']",
+      /got \[main,\*\]/,
+    ],
+    [
+      'baseBranch',
+      'the filter is a prefix wildcard',
+      'branches: [main]',
+      "branches: ['main*']",
+      /got \[main\*\]/,
+    ],
+    [
+      'baseBranch',
+      'the filter is written as a block list with a second branch',
+      '    branches: [main]\n',
+      '    branches:\n      - main\n      - release/*\n',
+      /got \[main,release\/\*\]/,
+    ],
+    [
+      'baseBranch',
+      'branches-ignore replaces the branches filter',
+      'branches: [main]',
+      'branches-ignore: [develop]',
+      /filtered to branches: \[main\] and nothing else/,
+    ],
+    [
+      'baseBranch',
+      'the base-ref condition is missing from the pr job',
+      ' && github.event.pull_request.base.ref == github.event.repository.default_branch',
+      '',
+      /job pr-card must run only when the PR's base branch is the default branch/,
+    ],
+    [
+      'baseBranch',
+      'the condition compares head.ref instead of base.ref',
+      'github.event.pull_request.base.ref == github.event.repository.default_branch',
+      'github.event.pull_request.head.ref == github.event.repository.default_branch',
+      /job pr-card must run only when the PR's base branch is the default branch/,
+    ],
+    [
+      'baseBranch',
+      'the condition compares base.ref with a literal other branch',
+      'github.event.pull_request.base.ref == github.event.repository.default_branch',
+      "github.event.pull_request.base.ref == 'develop'",
+      /job pr-card must run only when the PR's base branch is the default branch/,
+    ],
+    [
+      'baseBranch',
+      'the condition compares base.ref with a look-alike of default_branch',
+      'github.event.repository.default_branch &&',
+      'github.event.repository.default_branch_name &&',
+      /job pr-card must run only when the PR's base branch is the default branch/,
+    ],
+    [
+      'baseBranch',
+      'the condition says != instead of ==',
+      'github.event.pull_request.base.ref == github.event.repository.default_branch',
+      'github.event.pull_request.base.ref != github.event.repository.default_branch',
+      /job pr-card must run only when the PR's base branch is the default branch/,
+    ],
+    [
+      'baseBranch',
+      'the condition is joined with ||, so another base branch can still run',
+      'default_branch && github.event.pull_request.head',
+      'default_branch || github.event.pull_request.head',
+      /chain of && conditions/,
+    ],
+    [
+      'baseBranch',
+      'a second pull_request_target job has no base-ref condition',
+      'node scripts/board-automation.mjs unblock\n',
+      "node scripts/board-automation.mjs unblock\n\n  extra:\n    runs-on: ubuntu-latest\n    if: github.event_name == 'pull_request_target'\n    steps:\n      - run: echo hi\n",
+      /job extra must run only when the PR's base branch is the default branch/,
     ],
     [
       'targetCheckout',
@@ -1257,6 +1412,10 @@ describe('@INFRA-14b The board workflow follows the story rules (@unit @security
       'targetCheckout',
       'The pull_request_target job never checks out, installs or runs anything from the PR head',
     ],
+    [
+      'baseBranch',
+      'The pull_request_target trigger is filtered to branches: [main] and the PR job requires base.ref == default_branch',
+    ],
     ['unblockStory', 'The unblock job runs only for a closed issue that carries the story label'],
     [
       'supplyChain',
@@ -1285,7 +1444,7 @@ describe('@INFRA-14b The board workflow follows the story rules (@unit @security
   ];
   for (const [rule, title] of checkable) {
     test(`@INFRA-14b ${title}`, () => {
-      if (rule === 'targetCheckout' || rule === 'sameRepoGuard') {
+      if (rule === 'targetCheckout' || rule === 'sameRepoGuard' || rule === 'baseBranch') {
         // Both rules pass trivially on a workflow with no pull_request_target job; the story needs one.
         assert.match(
           boardText(),
