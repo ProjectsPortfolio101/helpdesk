@@ -45,12 +45,18 @@ Use this if the key may have leaked.
 3. Under **Private keys**, delete the key.
 4. Generate a new key, and put it in the `board` environment as `BOARD_APP_PRIVATE_KEY`.
 
-Revoking the key stops every board change until a new key is in place.
+Revoking the key stops the card moves (In progress, In review and Needs Mohsin) until a new key is in
+place. It does not stop the removal of the `blocked` label, which uses the workflow's own
+`GITHUB_TOKEN`.
 
 ## How to switch the automation off
 
-Delete the repository variable `BOARD_APP_CLIENT_ID`. The workflow then skips with a notice and
-still ends green, so no pull request shows a failed check. Add the variable back to turn it on again.
+Deleting the repository variable `BOARD_APP_CLIENT_ID` also stops the card moves. The workflow then
+skips them with a notice and still ends green, so no pull request shows a failed check. Add the
+variable back to turn them on again. The `blocked` label removal keeps working.
+
+To stop the `blocked` label removal too, disable the `board` workflow. In the repository, open the
+**Actions** tab, select the `board` workflow, choose **...**, then **Disable workflow**.
 
 With the automation off, move cards by hand with `scripts/board.sh`.
 
@@ -81,6 +87,15 @@ project and that the pull request body has a `Closes #<n>` line.
 
 **A card did not move out of Needs Mohsin.** This is expected. Move it by hand, or with
 `scripts/board.sh`.
+
+**The log says `not-on-board`.** The pull request's linked issue is not on the **Helpdesk build**
+project. The run ends green. Add the issue to the project, then move the card by hand if needed.
+
+**The log says `no-linked-issue`.** The pull request body has no `Closes #<n>` line. The run ends
+green and no card moves. Add the line to the pull request body.
+
+**The log says `protected-status` with a Status name.** The card is in that Status, which the workflow
+does not change. The run ends green. Move the card by hand if it needs to change.
 
 **The `blocked` label stayed.** One of the issues on the `**Depends on:**` line is still open, or
 the closed issue does not carry the `story` label. Check the issue's dependency line.
