@@ -1,6 +1,6 @@
 # Image of the `backup` compose service: pg_dump 18 + age + the backup scripts, built once so the container
 # never needs the network at start-up. INFRA-02a, SEC-09.
-FROM alpine:3.23.3@sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # Versions pinned (Renovate bumps them) so a rebuild is reproducible. postgresql18-client matches the server.
 RUN apk add --no-cache postgresql18-client=18.7-r0 age=1.2.1-r15 tzdata=2026f-r0
