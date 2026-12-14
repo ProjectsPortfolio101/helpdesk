@@ -92,6 +92,7 @@ Scenario Outline: <same behaviour, varied data>
 - Fixtures and seed data: <what the tests need; synthetic people only>
 - @perf: <load profile and script, for example PERF-03 with the QA-04 k6 script>
 - @eval: <eval set and pass rate from AI-05>
+- @ci: <the workflow job and step that prove each scenario, and the smoke PR's steps>
 
 **Non-functional links:** <NFR IDs from PRD section 18, or "none" after checking>
 **Out of scope:** <explicit exclusions; never "not stated">
@@ -117,6 +118,7 @@ Every scenario starts with the story tag and exactly one level tag, plus any of 
 | `@eval` | Model output that varies run to run | Case in the AI-05 evaluation set, scored against its bar |
 | `@a11y` | Keyboard, screen reader, focus or contrast | Playwright + axe, added to `@ui` |
 | `@perf` | A timing or throughput claim | Load script with the profile named in Test approach |
+| `@ci` | Behaviour of a GitHub workflow that only GitHub can run (a check, a trigger, a pinned tool) | The workflow's own job and step on the story's PR, plus a one-off smoke on a throwaway PR whose result table is pasted in the PR; mapped in the test mapping as "proved by: <workflow> › <job> › <step>" |
 | `@security` | Another workspace, a role without access, or an abuse case | Must also prove the database refuses, not only the route |
 
 ## Writing rules (from PRD Appendix A)
@@ -155,7 +157,7 @@ its row.
 ## Definition of Done (applies to every story)
 
 - [ ] Every scenario has an automated test tagged with the story ID, written before the implementation and now passing
-- [ ] `@perf` scenarios pass in the named load script; `@eval` scenarios meet their AI-05 bar
+- [ ] `@perf` scenarios pass in the named load script; `@eval` scenarios meet their AI-05 bar; `@ci` scenarios are green in the PR's own run and in the pasted smoke table
 - [ ] Lint, type check, unit, integration and affected end-to-end tests pass in CI
 - [ ] Cross-tenant leak tests pass; RLS policy exists for any new table
 - [ ] Security reviewer has approved any change touching auth, sessions, RLS, uploads, webhooks, AI or personal data, and Mohsin has approved at gate G2 where required
