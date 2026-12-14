@@ -33,6 +33,15 @@
       "automerge": false,
       "rangeStrategy": "pin",
       "addLabels": ["security"]
+    },
+    {
+      "description": "drizzle-orm and drizzle-kit are pinned (ADR 0001). Never offer a snapshot build such as 1.0.0-rc.5-ab785fc, which Renovate sorts above 1.0.0-rc.6 (PR #276, INFRA-16). Own PR, exact version, never auto-merged.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"],
+      "allowedVersions": "!/-[0-9a-f]{7,}$/",
+      "groupName": null,
+      "automerge": false,
+      "rangeStrategy": "pin"
     }
   ],
   "vulnerabilityAlerts": {

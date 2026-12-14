@@ -75,11 +75,11 @@ Choosing a newer `drizzle-orm` version; changing other packages' rules; Renovate
 | Agent | Delivers | Makes these scenarios pass | May touch |
 | --- | --- | --- | --- |
 | test-engineer | `tests/infra/INFRA-16.static.test.mjs`, written first and failing, in the style of the neighbouring `tests/infra/*.static.test.mjs`; `docs/stories/INFRA-16.md` | all three (tests) | `tests/infra/INFRA-16.static.test.mjs`, `docs/stories/INFRA-16.md` |
-| devops-engineer (owner) | One package rule in `renovate.json` with a description naming ADR 0001 and PR #276 | all three | `renovate.json` |
+| devops-engineer (owner) | One package rule in renovate.json with a description naming ADR 0001 and PR #276; tests/infra/INFRA-16.static.test.mjs added to the root test:infra-static script so pnpm verify runs it; this row updated in docs/stories/INFRA-16.md | all three | renovate.json; root package.json (the test:infra-static script only); docs/stories/INFRA-16.md (this row only) |
 
 ## Interfaces
 
-Files: `renovate.json`. Tables, endpoints, socket events, ticket events, jobs: none. ADR: 0001 (Drizzle pinned).
+Files: `renovate.json`, root `package.json` (`test:infra-static`). Tables, endpoints, socket events, ticket events, jobs: none. ADR: 0001 (Drizzle pinned).
 
 ## Test approach
 
