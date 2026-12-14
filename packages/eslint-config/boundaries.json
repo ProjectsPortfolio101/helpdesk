@@ -1,0 +1,275 @@
+{
+  "description": "The dependency table of docs/architecture/repo-structure.md as data. Read by scripts/check-boundaries.mjs (package.json dependencies) and by packages/eslint-config/boundaries.js (ESLint no-restricted-imports blocks). Never hand-edit the generated blocks: change this file. INFRA-03. Groups use gitignore syntax, so a leading # (the #src/* alias) is written \\#.",
+  "tooling": ["@helpdesk/typescript-config", "@helpdesk/eslint-config"],
+  "devOnly": ["@helpdesk/testing"],
+  "testFiles": ["**/*.test.ts", "**/*.test.tsx", "**/__fixtures__/**"],
+  "relativeImports": {
+    "maxParentLevels": 1,
+    "message": "Inside a workspace, relative imports go up one level at most; use the #src/* subpath import (decision D5)."
+  },
+  "workspaces": {
+    "@helpdesk/domain": {
+      "folder": "packages/domain",
+      "allow": []
+    },
+    "@helpdesk/api-spec": {
+      "folder": "packages/api-spec",
+      "allow": ["@helpdesk/domain"]
+    },
+    "@helpdesk/rules": {
+      "folder": "packages/rules",
+      "allow": ["@helpdesk/domain", "@helpdesk/api-spec"]
+    },
+    "@helpdesk/i18n": {
+      "folder": "packages/i18n",
+      "allow": []
+    },
+    "@helpdesk/ui": {
+      "folder": "packages/ui",
+      "allow": ["@helpdesk/i18n"]
+    },
+    "@helpdesk/realtime": {
+      "folder": "packages/realtime",
+      "allow": ["@helpdesk/domain", "@helpdesk/db", "@helpdesk/api-spec"]
+    },
+    "@helpdesk/db": {
+      "folder": "packages/db",
+      "allow": ["@helpdesk/domain"]
+    },
+    "@helpdesk/email": {
+      "folder": "packages/email",
+      "allow": ["@helpdesk/domain"],
+      "typesOnly": ["@helpdesk/domain"]
+    },
+    "@helpdesk/ai": {
+      "folder": "packages/ai",
+      "allow": ["@helpdesk/domain"],
+      "typesOnly": ["@helpdesk/domain"]
+    },
+    "@helpdesk/services": {
+      "folder": "packages/services",
+      "allow": [
+        "@helpdesk/domain",
+        "@helpdesk/rules",
+        "@helpdesk/api-spec",
+        "@helpdesk/db",
+        "@helpdesk/email",
+        "@helpdesk/ai",
+        "@helpdesk/realtime"
+      ]
+    },
+    "@helpdesk/testing": {
+      "folder": "packages/testing",
+      "allow": [
+        "@helpdesk/domain",
+        "@helpdesk/api-spec",
+        "@helpdesk/rules",
+        "@helpdesk/i18n",
+        "@helpdesk/ui",
+        "@helpdesk/realtime",
+        "@helpdesk/db",
+        "@helpdesk/email",
+        "@helpdesk/ai",
+        "@helpdesk/services"
+      ]
+    },
+    "@helpdesk/eslint-config": {
+      "folder": "packages/eslint-config",
+      "allow": []
+    },
+    "@helpdesk/typescript-config": {
+      "folder": "packages/typescript-config",
+      "allow": []
+    },
+    "@helpdesk/api": {
+      "folder": "apps/api",
+      "allow": [
+        "@helpdesk/domain",
+        "@helpdesk/api-spec",
+        "@helpdesk/rules",
+        "@helpdesk/i18n",
+        "@helpdesk/realtime",
+        "@helpdesk/db",
+        "@helpdesk/email",
+        "@helpdesk/ai",
+        "@helpdesk/services"
+      ]
+    },
+    "@helpdesk/worker": {
+      "folder": "apps/worker",
+      "allow": [
+        "@helpdesk/domain",
+        "@helpdesk/api-spec",
+        "@helpdesk/rules",
+        "@helpdesk/i18n",
+        "@helpdesk/realtime",
+        "@helpdesk/db",
+        "@helpdesk/email",
+        "@helpdesk/ai",
+        "@helpdesk/services"
+      ]
+    },
+    "@helpdesk/web": {
+      "folder": "apps/web",
+      "allow": [
+        "@helpdesk/api-spec",
+        "@helpdesk/ui",
+        "@helpdesk/i18n",
+        "@helpdesk/domain",
+        "@helpdesk/realtime"
+      ]
+    },
+    "@helpdesk/widget": {
+      "folder": "apps/widget",
+      "allow": ["@helpdesk/i18n", "@helpdesk/realtime", "@helpdesk/api-spec"],
+      "typesOnly": ["@helpdesk/api-spec"]
+    },
+    "@helpdesk/e2e": {
+      "folder": "e2e",
+      "allow": ["@helpdesk/testing", "@helpdesk/api-spec", "@helpdesk/realtime"]
+    },
+    "@helpdesk/evals": {
+      "folder": "evals",
+      "allow": ["@helpdesk/ai", "@helpdesk/testing"]
+    }
+  },
+  "zones": [
+    {
+      "files": ["apps/api/src/auth/**"],
+      "sample": "apps/api/src/auth/sample.ts"
+    },
+    {
+      "files": ["apps/api/src/routes/**"],
+      "sample": "apps/api/src/routes/sample.ts"
+    },
+    {
+      "files": ["apps/api/src/realtime/**"],
+      "sample": "apps/api/src/realtime/sample.ts"
+    },
+    {
+      "files": ["apps/web/src/features/*/**"],
+      "sample": "apps/web/src/features/sample/sample.ts"
+    },
+    {
+      "files": ["packages/realtime/src/protocol/**"],
+      "sample": "packages/realtime/src/protocol/sample.ts",
+      "allow": ["@helpdesk/api-spec"],
+      "typesOnly": ["@helpdesk/api-spec"]
+    },
+    {
+      "files": ["packages/realtime/src/client/**"],
+      "sample": "packages/realtime/src/client/sample.ts",
+      "allow": []
+    },
+    {
+      "files": ["packages/realtime/src/server/**"],
+      "sample": "packages/realtime/src/server/sample.ts",
+      "allow": ["@helpdesk/domain", "@helpdesk/db"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "testing-in-source",
+      "group": ["@helpdesk/testing"],
+      "except": ["$tests", "e2e/**", "evals/**", "packages/testing/**"],
+      "message": "@helpdesk/testing is imported only by test files, e2e and evals."
+    },
+    {
+      "id": "better-auth",
+      "group": ["better-auth"],
+      "except": ["apps/api/src/auth/**"],
+      "message": "better-auth is imported only under apps/api/src/auth; other code reaches it through AuthPort."
+    },
+    {
+      "id": "bullmq",
+      "group": ["bullmq"],
+      "except": ["apps/worker/**"],
+      "message": "bullmq is imported only under apps/worker; services hand work over through the outbox."
+    },
+    {
+      "id": "model-sdk",
+      "group": ["@anthropic-ai/sdk", "ollama"],
+      "except": ["packages/ai/**"],
+      "message": "Only packages/ai calls a model SDK."
+    },
+    {
+      "id": "socket-io-server",
+      "group": ["socket.io"],
+      "except": ["apps/api/src/realtime/**", "packages/realtime/src/server/**"],
+      "message": "socket.io (server) is imported only under apps/api/src/realtime and packages/realtime/src/server."
+    },
+    {
+      "id": "socket-io-client",
+      "group": ["socket.io-client"],
+      "except": ["packages/realtime/src/client/**"],
+      "message": "socket.io-client is imported only under packages/realtime/src/client."
+    },
+    {
+      "id": "redis-streams-emitter",
+      "group": ["@socket.io/redis-streams-emitter"],
+      "except": ["packages/realtime/src/server/**"],
+      "message": "@socket.io/redis-streams-emitter is imported only under packages/realtime/src/server (ADR 0010)."
+    },
+    {
+      "id": "realtime-server-subpath",
+      "group": ["@helpdesk/realtime/server"],
+      "only": ["apps/web/**", "apps/widget/**", "packages/services/**", "e2e/**"],
+      "message": "Browser code, services and e2e import only @helpdesk/realtime/protocol and @helpdesk/realtime/client, never realtime/server."
+    },
+    {
+      "id": "widget-react",
+      "group": ["react", "react-dom"],
+      "only": ["apps/widget/**"],
+      "message": "The widget is Preact and under 60 KB: no React."
+    },
+    {
+      "id": "widget-zod",
+      "group": ["zod"],
+      "only": ["apps/widget/**"],
+      "allowTypeImports": true,
+      "message": "The widget imports api-spec types with `import type`; no Zod at runtime."
+    },
+    {
+      "id": "api-no-drizzle",
+      "group": ["drizzle-orm"],
+      "only": ["apps/api/**"],
+      "message": "apps/api never imports drizzle-orm; call a use case in @helpdesk/services."
+    },
+    {
+      "id": "routes-no-db-schema",
+      "group": ["@helpdesk/db/schema"],
+      "only": ["apps/api/src/routes/**"],
+      "message": "Handlers call use cases in @helpdesk/services; no table schema in routes."
+    },
+    {
+      "id": "routes-not-realtime",
+      "group": ["\\#src/realtime", "../realtime"],
+      "only": ["apps/api/src/routes/**"],
+      "message": "Routes and realtime meet only through services and the outbox."
+    },
+    {
+      "id": "realtime-not-routes",
+      "group": ["\\#src/routes", "../routes"],
+      "only": ["apps/api/src/realtime/**"],
+      "message": "Realtime never imports routes; share code through @helpdesk/services."
+    },
+    {
+      "id": "feature-not-feature",
+      "group": ["\\#src/features"],
+      "only": ["apps/web/src/features/*/**"],
+      "message": "A feature never imports another feature; move shared code to components/ or hooks/."
+    },
+    {
+      "id": "feature-not-server-module",
+      "group": ["**/*.server", "**/*.server.ts"],
+      "only": ["apps/web/src/features/*/**"],
+      "message": "Server-only module: import it from a server component or route, not from a feature."
+    },
+    {
+      "id": "protocol-client-not-server",
+      "group": ["\\#src/server", "../server"],
+      "only": ["packages/realtime/src/protocol/**", "packages/realtime/src/client/**"],
+      "message": "realtime protocol and client never import realtime/server."
+    }
+  ]
+}

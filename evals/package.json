@@ -1,0 +1,15 @@
+{
+  "name": "@helpdesk/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@helpdesk/ai": "workspace:*",
+    "@helpdesk/testing": "workspace:*",
+    "@helpdesk/typescript-config": "workspace:*"
+  }
+}

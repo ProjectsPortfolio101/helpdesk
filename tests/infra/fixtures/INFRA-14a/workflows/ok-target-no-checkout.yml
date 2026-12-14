@@ -1,0 +1,14 @@
+# Fixture: pull_request_target that only calls the API and never checks anything out. Allowed.
+name: safe-target
+on:
+  pull_request_target:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api repos/$GITHUB_REPOSITORY

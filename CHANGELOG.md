@@ -23,6 +23,10 @@ All notable changes to this project are recorded here. The format follows
   spend by phase, agent, model and effort, their combinations, a forecast and the Fable cap, and it
   updates itself when the budget or phase files change. (Issue #190, PR #194)
 - INFRA-07 Warn Mohsin before the build budget runs out. Grafana shows a warning at 80% and a stop at 100% of the phase budget and of the spend cap on the Fable model, and it opens on the "Build spend" dashboard, which shows each status; alerts appear in Grafana only, with no email or chat message yet. (Issue #217, PR #223)
+- INFRA-03 Developers have the agreed repo layout. The e2e and evals workspaces, shared test helpers,
+  and checks that refuse forbidden imports and drifted design tokens now run in `pnpm verify`. (Issue
+  #260, PR #261)
+- INFRA-14a GitHub now checks every pull request when it opens or is edited. The `pr-policy` check names the rule a PR breaks: a missing `Closes #` line, a missing scenario table, a TODO marker, or a wrong title or branch. A second job adds the `security` label by itself when a PR touches a security-sensitive path. It uses `main`'s copy of the rules, so a PR cannot weaken its own label, and it never removes the label. (Issue #262, PR #265)
 
 ### Changed
 
@@ -51,6 +55,18 @@ All notable changes to this project are recorded here. The format follows
   work (ADRs 0009 to 0013). (Issue #114, PR #186)
 - ARCH-05 Redesign the chat around conversations. Nothing changes for users yet: a chat is now a conversation that creates no ticket until someone turns it into one, as set out in ADRs 0014 to 0016. (Issue #212, PR #219)
 - ARCH-04a Choose the visual direction with four mood boards. Nothing changes for users yet: Mohsin chose direction A, calm and refined, with the Inter font; the boards are in `docs/design/moodboard`. (Issue #214, PR #222)
+- ARCH-04b Every screen follows one design rulebook. Nothing changes for users yet:
+  `docs/design/DESIGN.md` now sets the colours, states, accessibility rules and layouts for the
+  agent app and the chat widget, and a CI check keeps the colour tokens in `packages/ui` matching
+  the master copy. (Issue #215, PR #267)
+- ARCH-06 The step 2 decisions are written into the architecture decision records. Nothing changes
+  for users yet: ADRs 0002 and 0006 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
+  the audit log and the API contract will work. (Issue #257, PR #258)
+- Mohsin's step 2 decisions on sign-in, two-factor sign-in and invitations are in the product
+  requirements document. Nothing changes for users yet, and the repo copy remains the only master.
+  (PR #256)
+- G0 is signed. Mohsin signed the architecture gate on 13 Dec 2026, so implementation may start.
+  Nothing changes for users yet. (PR #259)
 
 ### Cut
 

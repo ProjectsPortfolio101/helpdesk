@@ -11,3 +11,5 @@ docs/research
 *.md
 docs
 .claude
+# Byte-for-byte copy of docs/design/theme.css, guarded by scripts/check-tokens.mjs; Prettier must never rewrite it.
+packages/ui/src/styles/theme.css
