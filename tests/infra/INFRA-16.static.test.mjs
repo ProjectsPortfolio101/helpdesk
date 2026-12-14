@@ -43,7 +43,10 @@ function allowedVersionsPredicate(allowedVersions) {
     `the "${PACKAGE}" rule has no allowedVersions string (found ${JSON.stringify(allowedVersions)})`,
   );
   const form = /^(!?)\/(.+)\/([a-z]*)$/s.exec(allowedVersions);
-  assert.ok(form, `allowedVersions "${allowedVersions}" is not in the /re/ or !/re/ form`);
+  assert.ok(
+    form,
+    `allowedVersions ${JSON.stringify(allowedVersions)} is not in the /re/ or !/re/ form`,
+  );
   const [, negate, source, flags] = form;
   const regex = new RegExp(source, flags.replaceAll(/[gy]/g, ''));
   return (version) => regex.test(version) !== (negate === '!');
