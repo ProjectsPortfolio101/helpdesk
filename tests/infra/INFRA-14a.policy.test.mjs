@@ -176,12 +176,14 @@ describe('@INFRA-14a A PR that breaks a rule fails and the message names the rul
     });
   }
 
-  test('@INFRA-14a the seven rule ids are exported and each Examples row uses one of them', async () => {
+  test('@INFRA-14a the nine rule ids are exported and each Examples row uses one of them', async () => {
     const { RULE_IDS } = await loadScript();
     assert.deepEqual(
       [...RULE_IDS].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       [
         'closes-not-first',
+        'exempt-branch-touches-code',
+        'file-list-truncated',
         'missing-closes',
         'missing-scenario-table',
         'title-format',

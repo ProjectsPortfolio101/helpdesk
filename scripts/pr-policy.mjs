@@ -1,5 +1,7 @@
 // PR policy check and security-label step for GitHub pull requests (INFRA-14a, issue #262).
 // Pure functions plus a thin CLI: `node scripts/pr-policy.mjs check|label`. Node built-ins only.
+// INFRA-14e (issue #274) adds the docs-only exemption: a `docs/` or `design/` head with no story ID passes only
+// when every changed file is CHANGELOG.md or under docs/ (the lists are in .github/pr-policy.json).
 // Why it exists: scripts/merge-gate.sh is the last place a malformed PR body is noticed, and the `security`
 // label (which switches on the security gate) was applied by hand. This moves both to the moment a PR opens.
 //
@@ -9,8 +11,14 @@
 //    eval, no dynamic code. A test greps this file for those.
 //  - Output never repeats PR text. GitHub Actions reads workflow commands (lines starting with "::") from a
 //    step's stdout, so echoing a hostile title could mask values or set variables. Messages hold rule ids,
-//    fixed wording, counts and values from the policy file only (the one exception is the story ID, which
-//    HEAD_SOURCE limits to letters, digits and "-").
+//    fixed wording, counts and values from the policy file only. There are two exceptions. The story ID,
+//    which HEAD_SOURCE limits to letters, digits and "-". And the rule exempt-branch-touches-code, which
+//    names the first offending file path: it is written as a JSON string (a line feed becomes \n, so the
+//    path stays on one line) after the fixed text "- exempt-branch-touches-code:", so no line of the output
+//    can start with "::".
+//  - A docs-only exemption relaxes a check, so every doubt fails: a file list shorter than GitHub's own
+//    count, a path outside the lists (case-sensitive, whole-prefix) and a rename's old name all count
+//    against the PR, and malformed list input ends the command with exit code 2, never with a pass.
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -37,6 +45,8 @@ export const RULE_IDS = Object.freeze([
   'title-id-mismatch',
   'title-format',
   'unknown-branch-kind',
+  'exempt-branch-touches-code',
+  'file-list-truncated',
 ]);
 
 /** What each rule means for the person who must fix the PR. Fixed text: never built from PR content. */
@@ -50,7 +60,14 @@ const EXPLANATIONS = {
   'title-format': 'the title must read "<ID>: <story title>", with the ID from the branch name.',
   'unknown-branch-kind':
     'the branch must start with story/, design/ or adr/ followed by <ID>- (or an exempt prefix from .github/pr-policy.json).',
+  'exempt-branch-touches-code':
+    'a docs/ or design/ branch may change only CHANGELOG.md and files under docs/; give the PR a story branch and a story body, or move the other change out. First offending path:',
+  'file-list-truncated':
+    'GitHub listed fewer changed files than the PR has, so the list cannot prove the PR is docs-only (the API lists at most 3,000 entries).',
 };
+
+/** Raised for usage and input errors; the CLI turns it into exit code 2. */
+class UsageError extends Error {}
 
 /**
  * Whether one line of a PR body is the closing line: it starts with `Closes #` and then a digit.
@@ -64,21 +81,64 @@ function isClosingLine(line) {
 }
 
 /**
+ * Finds the docs-only head prefix of a PR, if its head is a docs-only candidate.
+ *
+ * A candidate starts with one of `policy.docsOnlyExempt.headPrefixes` and does not carry a story ID
+ * (HEAD_SOURCE), because a head with an ID is held to the story rules first, as in INFRA-14a. A policy
+ * without `docsOnlyExempt` has no candidates.
+ *
+ * @param {string} head the head branch name.
+ * @param {{ docsOnlyExempt?: { headPrefixes: string[] } }} policy parsed `.github/pr-policy.json`.
+ * @returns {string | null} the matching prefix, or null.
+ */
+export function docsOnlyPrefix(head, policy) {
+  if (new RegExp(HEAD_SOURCE).test(head)) return null;
+  return policy.docsOnlyExempt?.headPrefixes.find((prefix) => head.startsWith(prefix)) ?? null;
+}
+
+/**
+ * The first name in the list that is neither an allowed file nor under an allowed folder. Entries are read
+ * in API order, current name first and then the previous name of a rename, so a file moved out of a code
+ * folder into docs/ is caught by its old name. Comparison is case-sensitive and whole-prefix.
+ *
+ * @param {{ name: string, previous: string | null }[]} entries
+ * @param {{ files: string[], folders: string[] }} allowed
+ * @returns {string | null} the path, or null when every name is allowed.
+ */
+function firstOffendingPath(entries, { files, folders }) {
+  const allowed = (path) =>
+    files.includes(path) || folders.some((folder) => path.startsWith(folder));
+  for (const { name, previous } of entries) {
+    if (!allowed(name)) return name;
+    if (previous !== null && !allowed(previous)) return previous;
+  }
+  return null;
+}
+
+/**
  * Applies the title, body and head rules of the merge gate to one PR.
  *
- * Rules run in this order: the head decides the kind; an exempt head is never checked further; an unknown
- * head yields the single violation `unknown-branch-kind`; a story head runs the title and body rules, and
- * every broken rule is reported (each rule id at most once).
+ * Rules run in this order: the head decides the kind; an exempt head is never checked further; a docs-only
+ * candidate head (see docsOnlyPrefix) is judged by its file list alone; an unknown head yields the single
+ * violation `unknown-branch-kind`; a story head runs the title and body rules, and every broken rule is
+ * reported (each rule id at most once).
  *
  * @param {object} input
  * @param {string} input.title the PR title.
  * @param {string} input.body the PR body, "" when GitHub sends none.
  * @param {string} input.head the head branch name.
- * @param {{ exemptPrefixes: string[] }} input.policy parsed `.github/pr-policy.json`.
+ * @param {{ exemptPrefixes: string[], docsOnlyExempt?: { headPrefixes: string[], files: string[], folders: string[] } }} input.policy
+ *   parsed `.github/pr-policy.json`.
+ * @param {{ name: string, previous: string | null }[]} [input.changedEntries] one entry per GitHub API
+ *   entry, in API order. Read only for a docs-only candidate head; may be undefined otherwise.
+ * @param {number} [input.changedFilesTotal] the PR's `changed_files`. Read only for a docs-only candidate.
  * @returns {{ passed: boolean, exemptPrefix: string | null, violations: { rule: string, message: string }[], message: string }}
- *   `message` is one string for people. It never repeats the title, body or head.
+ *   `message` is one string for people. It never repeats the title, body or head; the one thing it can
+ *   repeat is the first offending file path, JSON-quoted (exempt-branch-touches-code).
+ * @throws {UsageError} for a docs-only candidate whose file list is missing, malformed or longer than the
+ *   total: the answer must be an error, never a pass.
  */
-export function checkPr({ title, body, head, policy }) {
+export function checkPr({ title, body, head, policy, changedEntries, changedFilesTotal }) {
   const headMatch = new RegExp(HEAD_SOURCE).exec(head);
 
   if (!headMatch) {
@@ -91,6 +151,9 @@ export function checkPr({ title, body, head, policy }) {
         message: `pr-policy: exempt because of the prefix "${exemptPrefix}"; no story to check.`,
       };
     }
+    const docsPrefix = docsOnlyPrefix(head, policy);
+    if (docsPrefix !== null)
+      return checkDocsOnly(docsPrefix, policy.docsOnlyExempt, changedEntries, changedFilesTotal);
     return finish([{ rule: 'unknown-branch-kind', message: EXPLANATIONS['unknown-branch-kind'] }]);
   }
 
@@ -120,6 +183,79 @@ export function checkPr({ title, body, head, policy }) {
 }
 
 /**
+ * Judges a docs-only candidate by its file list.
+ *
+ * @param {string} prefix the matching head prefix, reported as the reason for the exemption.
+ * @param {{ files: string[], folders: string[] }} allowed
+ * @param {unknown} entries the file list, validated here.
+ * @param {unknown} total the PR's changed-file count, validated here.
+ * @returns {ReturnType<typeof checkPr>} passes only when the list is complete and every name is allowed.
+ * @throws {UsageError} when the list or the total is not usable, or the list is longer than the total.
+ */
+function checkDocsOnly(prefix, allowed, entries, total) {
+  if (!Number.isSafeInteger(total) || total < 0) {
+    throw new UsageError('the changed-file total must be a whole number');
+  }
+  const wellFormed = (entry) =>
+    typeof entry === 'object' &&
+    entry !== null &&
+    !Array.isArray(entry) &&
+    typeof entry.name === 'string' &&
+    (entry.previous === null || typeof entry.previous === 'string');
+  if (!Array.isArray(entries) || !entries.every(wellFormed)) {
+    throw new UsageError(
+      'the changed-file list needs entries with a string name and a previous name that is a string or null',
+    );
+  }
+  if (entries.length > total) {
+    throw new UsageError('the changed-file list holds more entries than the total');
+  }
+
+  // Shorter than GitHub's own count: a file past the cut could be code, so the list proves nothing.
+  if (entries.length < total) {
+    return {
+      passed: false,
+      exemptPrefix: null,
+      violations: [{ rule: 'file-list-truncated', message: EXPLANATIONS['file-list-truncated'] }],
+      message: finishMessage([
+        {
+          rule: 'file-list-truncated',
+          message: `${EXPLANATIONS['file-list-truncated']} Listed ${entries.length} of ${String(total)}.`,
+        },
+      ]),
+    };
+  }
+  const offending = firstOffendingPath(entries, allowed);
+  if (offending !== null) {
+    // JSON.stringify keeps a hostile name on one line (see the header), so it cannot start a "::" line.
+    const message = `${EXPLANATIONS['exempt-branch-touches-code']} ${JSON.stringify(offending)}`;
+    return {
+      passed: false,
+      exemptPrefix: null,
+      violations: [{ rule: 'exempt-branch-touches-code', message }],
+      message: finishMessage([{ rule: 'exempt-branch-touches-code', message }]),
+    };
+  }
+  return {
+    passed: true,
+    exemptPrefix: prefix,
+    violations: [],
+    message: `pr-policy: exempt because of the prefix "${prefix}" (docs-only: every changed file is CHANGELOG.md or under docs/).`,
+  };
+}
+
+/**
+ * Builds the people-readable failure text for a list of violations.
+ *
+ * @param {{ rule: string, message: string }[]} violations at least one.
+ * @returns {string}
+ */
+function finishMessage(violations) {
+  const lines = violations.map(({ rule, message }) => `- ${rule}: ${message}`);
+  return `pr-policy: failed, ${violations.length} rule(s) broken.\n${lines.join('\n')}`;
+}
+
+/**
  * Builds the result object for a story or unknown-kind PR.
  *
  * @param {{ rule: string, message: string }[]} violations
@@ -135,13 +271,7 @@ function finish(violations) {
         'pr-policy: passed. The title, closing line and scenario table follow the merge gate.',
     };
   }
-  const lines = violations.map(({ rule, message }) => `- ${rule}: ${message}`);
-  return {
-    passed: false,
-    exemptPrefix: null,
-    violations,
-    message: `pr-policy: failed, ${violations.length} rule(s) broken.\n${lines.join('\n')}`,
-  };
+  return { passed: false, exemptPrefix: null, violations, message: finishMessage(violations) };
 }
 
 /** Per-glob-segment regular expressions, built once: `*` stays inside one path segment. */
@@ -223,9 +353,6 @@ export function securityLabelStep({ changedFiles, labels, securityPaths }) {
   return { add: hit ? ['security'] : [], remove: [], message };
 }
 
-/** Raised for usage and input errors; the CLI turns it into exit code 2. */
-class UsageError extends Error {}
-
 /**
  * @param {string} name environment variable name.
  * @returns {string} its value.
@@ -241,8 +368,10 @@ function requiredEnv(name) {
  * Reads and validates the policy file. An explicit PR_POLICY_PATH that is relative is resolved against
  * the repository root (the folder above this script), never the working directory.
  *
- * @returns {{ exemptPrefixes: string[], securityPaths: string[] }}
- * @throws {UsageError} when the file is unreadable, not JSON, or lacks the two string lists.
+ * @returns {{ exemptPrefixes: string[], securityPaths: string[], docsOnlyExempt?: { headPrefixes: string[], files: string[], folders: string[] } }}
+ * @throws {UsageError} when the file is unreadable, not JSON, lacks the two string lists, or holds a
+ *   `docsOnlyExempt` whose three lists are not lists of non-empty strings. The key may be absent (no
+ *   docs-only exemption then, the stricter reading).
  */
 function loadPolicy() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -259,7 +388,49 @@ function loadPolicy() {
       throw new UsageError(`the policy file needs "${key}" as a list of non-empty strings`);
     }
   }
+  if (policy.docsOnlyExempt !== undefined) {
+    for (const key of ['headPrefixes', 'files', 'folders']) {
+      const list = policy.docsOnlyExempt?.[key];
+      if (!Array.isArray(list) || !list.every((item) => typeof item === 'string' && item !== '')) {
+        throw new UsageError(
+          `the policy file needs "docsOnlyExempt.${key}" as a list of non-empty strings`,
+        );
+      }
+    }
+  }
   return policy;
+}
+
+/**
+ * Reads the two docs-only inputs: the PR's changed-file total and the entries file (JSON lines, one object
+ * per GitHub API entry). Their shape is checked again by checkPr.
+ *
+ * @returns {{ changedFilesTotal: number, changedEntries: unknown[] }}
+ * @throws {UsageError} when the total is missing or not a plain whole number, or the file is missing,
+ *   unreadable or holds a line that is not JSON.
+ */
+function readDocsOnlyInputs() {
+  const rawTotal = requiredEnv('PR_CHANGED_FILES_TOTAL');
+  if (!/^[0-9]+$/.test(rawTotal))
+    throw new UsageError('PR_CHANGED_FILES_TOTAL must be a whole number');
+  const path = requiredEnv('PR_CHANGED_ENTRIES_PATH');
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    throw new UsageError(`cannot read the changed-file entries: ${error.code ?? 'error'}`);
+  }
+  // The file ends with a line feed, so the last piece is empty. An empty line anywhere else is not JSON.
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  const changedEntries = lines.map((line) => {
+    try {
+      return JSON.parse(line);
+    } catch {
+      throw new UsageError('the changed-file entries must hold one JSON object per line');
+    }
+  });
+  return { changedFilesTotal: Number(rawTotal), changedEntries };
 }
 
 /**
@@ -274,7 +445,10 @@ function runCommand(command) {
     const title = requiredEnv('PR_TITLE');
     const head = requiredEnv('PR_HEAD_REF');
     const body = process.env.PR_BODY ?? '';
-    const result = checkPr({ title, body, head, policy: loadPolicy() });
+    const policy = loadPolicy();
+    // Only a docs-only candidate needs the file list; every other head ignores it, even when it is bad.
+    const docsInputs = docsOnlyPrefix(head, policy) === null ? {} : readDocsOnlyInputs();
+    const result = checkPr({ title, body, head, policy, ...docsInputs });
     return { out: result.message, code: result.passed ? 0 : 1 };
   }
   if (command === 'label') {
