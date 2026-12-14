@@ -36,3 +36,7 @@
 /packages/eslint-config/boundaries.json @mhussain101
 /packages/api-spec/src/events/      @mhussain101
 /packages/api-spec/src/public-operations/  @mhussain101
+/scripts/pr-policy.mjs              @mhussain101
+/scripts/board-automation.mjs       @mhussain101
+/scripts/codeowners-check.mjs       @mhussain101
+/scripts/schedule-watchdog.mjs      @mhussain101
