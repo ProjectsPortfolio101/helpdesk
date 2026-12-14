@@ -6,6 +6,7 @@
 // What each mode does, with the values the workflow passes through the environment:
 //   pr       a PR opened, reopened or changed draft state. Reads the PR's draft flag and the issues it closes
 //            from the API when the job runs, then sets each card to "In progress" (draft) or "In review".
+//            A card is left alone when its Status is protected or its issue carries the label `needs-mohsin`.
 //            Env: GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER.
 //   label    a label was added to an issue. Only `needs-mohsin` acts: the card goes to "Needs Mohsin".
 //            Env: GH_TOKEN, GITHUB_REPOSITORY, ISSUE_NUMBER, LABEL_NAME.
@@ -53,6 +54,8 @@ export const DEFAULT_BOARD_NUMBER = 2;
 
 const NEEDS_MOHSIN_LABEL = 'needs-mohsin';
 const BLOCKED_LABEL = 'blocked';
+/** The HTTP status of a label that is already gone. */
+const GONE = 404;
 const MODES = Object.freeze(['pr', 'label', 'unblock']);
 
 /**
@@ -174,6 +177,15 @@ async function runPr({ env, client, log }) {
     return 0;
   }
   const wanted = targetStatus(pr.isDraft);
+  /** True (and says so) when the issue carries `needs-mohsin`: that label protects a card like its Status. */
+  const carriesNeedsMohsin = async (issueNumber) => {
+    const { labels } = await client.getIssue({ repo, number: issueNumber });
+    if (!labels.includes(NEEDS_MOHSIN_LABEL)) return false;
+    log(
+      `protected-label: issue #${issueNumber} carries "${NEEDS_MOHSIN_LABEL}"; PR events do not move it`,
+    );
+    return true;
+  };
   let option = null;
   for (const { number: issueNumber } of pr.closingIssues) {
     const item = await client.getBoardItem({
@@ -186,6 +198,8 @@ async function runPr({ env, client, log }) {
       log(`not-on-board: issue #${issueNumber} is not on the board, so nothing moves`);
       continue;
     }
+    // Labels are read before the decision, so a card Mohsin has flagged is never touched.
+    if (await carriesNeedsMohsin(issueNumber)) continue;
     const decision = decidePrMove({ current: item.status, isDraft: pr.isDraft });
     if (decision.action === 'none') {
       log(
@@ -198,6 +212,9 @@ async function runPr({ env, client, log }) {
       continue;
     }
     option ??= await findStatusOption(client, board, wanted);
+    // Read again just before the write: the label can arrive while this job runs, and the later read wins.
+    // A write after this check is still a race, but a much narrower one.
+    if (await carriesNeedsMohsin(issueNumber)) continue;
     await client.setStatus({ ...option, itemId: item.itemId });
     log(
       `moved: issue #${issueNumber} from "${item.status ?? 'no Status'}" to "${decision.status}"`,
@@ -282,7 +299,14 @@ async function runUnblock({ env, client, log }) {
       );
       continue;
     }
-    await client.removeLabel({ repo, number: candidate.number, label: BLOCKED_LABEL });
+    try {
+      await client.removeLabel({ repo, number: candidate.number, label: BLOCKED_LABEL });
+    } catch (error) {
+      // Someone removed the label between the list and now: the aim is reached, so go on to the next issue.
+      if (error?.status !== GONE) throw error;
+      log(`already-unblocked: "${BLOCKED_LABEL}" was already gone from issue #${candidate.number}`);
+      continue;
+    }
     log(`unblocked: removed "${BLOCKED_LABEL}" from issue #${candidate.number}`);
   }
   if (named === 0) {
@@ -336,7 +360,16 @@ export function createGhClient({ exec = execFileAsync } = {}) {
       return stdout;
     } catch (error) {
       const detail = String(error.stderr ?? '').trim() || error.message;
-      throw new Error(`gh ${args.slice(0, 2).join(' ')} failed: ${detail}`);
+      // The target is "graphql" or the REST path; --method and its value are not the target.
+      const target = args.find(
+        (arg, at) => at > 0 && !arg.startsWith('-') && args[at - 1] !== '--method',
+      );
+      // The HTTP status gh prints, "(HTTP 404)", travels on the error so callers can tell a gone label from a
+      // real failure without matching text.
+      const status = /\(HTTP (\d{3})\)/.exec(detail);
+      throw Object.assign(new Error(`gh api ${target ?? ''} failed: ${detail}`), {
+        status: status ? Number(status[1]) : undefined,
+      });
     }
   }
 
@@ -525,12 +558,17 @@ export function createGhClient({ exec = execFileAsync } = {}) {
     },
 
     async removeLabel({ repo, number, label }) {
-      await gh([
-        'api',
-        '--method',
-        'DELETE',
-        `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`,
-      ]);
+      try {
+        await gh([
+          'api',
+          '--method',
+          'DELETE',
+          `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`,
+        ]);
+      } catch (error) {
+        // A label that is already gone is the state we wanted, not a failure. Any other error still throws.
+        if (error.status !== GONE) throw error;
+      }
     },
   };
 }
