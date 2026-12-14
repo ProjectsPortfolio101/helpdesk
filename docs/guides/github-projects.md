@@ -18,15 +18,26 @@ A story's life on the board:
 
 | Status | Moved by | When |
 | --- | --- | --- |
-| Backlog | GitHub (item added) | Issue created at phase start |
-| Ready | Orchestrator | Definition of Ready ticked in the issue |
-| In progress | Orchestrator | Delegated to test-engineer (failing tests), then the owner agent |
-| In review | Orchestrator | PR marked ready; reviewers running |
-| Needs Mohsin | Orchestrator | Waiting on you: a question, a parked story, or your G2 approval. The issue also gets `needs-mohsin` |
+| Backlog | GitHub (item added or reopened) | Issue created at phase start, or reopened |
+| Ready | Orchestrator, by hand | Definition of Ready ticked in the issue |
+| In progress | Board workflow, once the PR is a draft. Before a PR exists, the orchestrator | Delegated to test-engineer (failing tests), then the owner agent |
+| In review | Board workflow, when the PR is ready for review | PR marked ready; reviewers running. A PR opened ready goes straight here |
+| Needs Mohsin | Board workflow, when the `needs-mohsin` label is added to the issue. Otherwise the orchestrator | Waiting on you: a question, a parked story, or your G2 approval |
 | Done | GitHub (PR merged, issue closed) | Merge gate merged the PR |
 
 Your daily check: the **Needs Mohsin** column (or the `needs-mohsin` label) and Monday's **Weekly
 summary** issue, which is assigned to you so it notifies your phone.
+
+## Board automation
+
+Some moves happen by themselves. A pull request moves its issue's card to **In progress** (draft)
+or **In review** (ready). A `needs-mohsin` label moves the card to **Needs Mohsin**. A pull request
+never moves a card out of **Needs Mohsin** or **Done**, and you or the orchestrator still move cards
+out of **Needs Mohsin** and to **Ready**. The `blocked` label comes off an issue once every story it
+depends on is closed. `scripts/board.sh` remains the manual fallback.
+
+The automation needs a GitHub App credential. For the setup, what the credential can reach, how to
+switch the automation off, and what to do when it does nothing, see [Board automation](../ops/board-automation.md).
 
 ## One-time setup (about 15 minutes, on github.com)
 
