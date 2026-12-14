@@ -1,0 +1,152 @@
+# Board automation (INFRA-14b, issue #263): moves story cards on the "Helpdesk build" project board and clears
+# the `blocked` label. Logic: scripts/board-automation.mjs. Three jobs:
+#   pr-card     a PR is opened, reopened, drafted or made ready: In progress (draft) or In review (ready).
+#   label-card  the label needs-mohsin is added to an issue: Needs Mohsin.
+#   unblock     an issue closes: `blocked` is removed from issues whose dependencies are all closed.
+# Safety, in short (each point is checked by tests/infra/INFRA-14b.static.test.mjs):
+#   - Plain `pull_request` and `issues` events only; the variant that runs with secrets on a PR's code is never used.
+#   - The board is an organisation project, which the per-run GITHUB_TOKEN cannot write. The two board jobs mint a
+#     short-lived installation token of the board GitHub App (one hour, this repository, projects write) in the job
+#     that needs it, and hand it only to the step that runs the script. Those jobs have no write permission of their
+#     own. The unblock job has no App credential: it removes the label with GITHUB_TOKEN (issues: write).
+#   - The script is always the base commit's copy, never the PR's own, so a PR cannot change what judges it.
+#   - PR and issue text reaches the script only through `env:`, never inside a `run:` block.
+#   - No credential (variable BOARD_APP_CLIENT_ID unset): the token step is skipped, the script says so and the run is green.
+name: board
+
+on:
+  pull_request:
+    types: [opened, reopened, converted_to_draft, ready_for_review]
+  issues:
+    types: [labeled, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group per event kind and number, so the latest PR event wins and a later `labeled` run never cancels a
+  # `closed` run of the same issue. The label name is part of the group because a run for another label that
+  # arrives a moment after needs-mohsin would otherwise cancel it before it moved the card.
+  group: board-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name == 'issues' && github.event.action || '' }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  pr-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A fork PR gets no secret from GitHub anyway; the explicit test keeps the job from starting at all.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    steps:
+      # The base commit, not the PR head: the script that runs is the one already on the default branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      # The story's own PR has no script on its base yet: say so and stay green.
+      - name: Find the script on the base commit
+        id: script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/board-automation.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::scripts/board-automation.mjs is not on the base commit yet, so the board automation is skipped"
+          fi
+      # Skipped when the variable is unset, so a repository without the App stays green; the script then reports
+      # that the board credential is missing. The token is minted here, in the one job that uses it.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.script.outputs.present == 'true' && vars.BOARD_APP_CLIENT_ID != ''
+        id: app-token
+        with:
+          client-id: ${{ vars.BOARD_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+          permission-organization-projects: write
+          permission-issues: read
+          permission-pull-requests: read
+      - name: Move the linked card
+        if: steps.script.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BOARD_OWNER: ${{ vars.BOARD_OWNER }}
+          BOARD_NUMBER: ${{ vars.BOARD_NUMBER }}
+        run: |
+          set -euo pipefail
+          node scripts/board-automation.mjs pr
+
+  label-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'needs-mohsin'
+    permissions:
+      contents: read
+    steps:
+      # An issues event runs on the default branch, so this checkout is already the base commit's script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the script on the base commit
+        id: script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/board-automation.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::scripts/board-automation.mjs is not on the base commit yet, so the board automation is skipped"
+          fi
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.script.outputs.present == 'true' && vars.BOARD_APP_CLIENT_ID != ''
+        id: app-token
+        with:
+          client-id: ${{ vars.BOARD_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+          permission-organization-projects: write
+          permission-issues: read
+          permission-pull-requests: read
+      - name: Move the card to Needs Mohsin
+        if: steps.script.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          BOARD_OWNER: ${{ vars.BOARD_OWNER }}
+          BOARD_NUMBER: ${{ vars.BOARD_NUMBER }}
+        run: |
+          set -euo pipefail
+          node scripts/board-automation.mjs label
+
+  unblock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'issues' && github.event.action == 'closed'
+    # No App credential here: removing a label on this repository is an issues write of the run's own token.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the script on the base commit
+        id: script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/board-automation.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::scripts/board-automation.mjs is not on the base commit yet, so the board automation is skipped"
+          fi
+      # A label removed with GITHUB_TOKEN starts no workflow run (GitHub's rule), which is intended here.
+      - name: Clear blocked where every dependency is closed
+        if: steps.script.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          node scripts/board-automation.mjs unblock
