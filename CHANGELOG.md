@@ -51,6 +51,10 @@ All notable changes to this project are recorded here. The format follows
   work (ADRs 0009 to 0013). (Issue #114, PR #186)
 - ARCH-05 Redesign the chat around conversations. Nothing changes for users yet: a chat is now a conversation that creates no ticket until someone turns it into one, as set out in ADRs 0014 to 0016. (Issue #212, PR #219)
 - ARCH-04a Choose the visual direction with four mood boards. Nothing changes for users yet: Mohsin chose direction A, calm and refined, with the Inter font; the boards are in `docs/design/moodboard`. (Issue #214, PR #222)
+- ARCH-04b Every screen follows one design rulebook. Nothing changes for users yet:
+  `docs/design/DESIGN.md` now sets the colours, states, accessibility rules and layouts for the
+  agent app and the chat widget, and a CI check keeps the colour tokens in `packages/ui` matching
+  the master copy. (Issue #215, PR #267)
 - ARCH-06 The step 2 decisions are written into the architecture decision records. Nothing changes
   for users yet: ADRs 0002 and 0006 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
   the audit log and the API contract will work. (Issue #257, PR #258)
