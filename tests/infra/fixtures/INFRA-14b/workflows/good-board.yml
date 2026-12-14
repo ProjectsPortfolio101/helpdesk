@@ -1,0 +1,125 @@
+# A workflow that satisfies every INFRA-14b static rule (docs/stories/INFRA-14b.md), used by
+# tests/infra/INFRA-14b.static.test.mjs to prove its checker accepts a good file and rejects each mutation
+# of it. It is a reference shape for the real .github/workflows/board.yml, not a copy to ship: the SHA of
+# the App-token action below is a placeholder.
+name: board
+
+on:
+  pull_request:
+    types: [opened, reopened, converted_to_draft, ready_for_review]
+  issues:
+    types: [labeled, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: board-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Find the script on the base commit
+        id: script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/board-automation.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::scripts/board-automation.mjs is not on the base commit yet, so the board automation is skipped"
+          fi
+      - uses: actions/create-github-app-token@1111111111111111111111111111111111111111 # v3.0.0
+        if: steps.script.outputs.present == 'true'
+        id: app-token
+        with:
+          client-id: ${{ vars.BOARD_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+      - name: Move the linked card
+        if: steps.script.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BOARD_OWNER: ${{ vars.BOARD_OWNER }}
+          BOARD_NUMBER: ${{ vars.BOARD_NUMBER }}
+        run: |
+          set -euo pipefail
+          node scripts/board-automation.mjs pr
+
+  label-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'issues' && github.event.action == 'labeled'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the script on the base commit
+        id: script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/board-automation.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::scripts/board-automation.mjs is not on the base commit yet, so the board automation is skipped"
+          fi
+      - uses: actions/create-github-app-token@1111111111111111111111111111111111111111 # v3.0.0
+        if: steps.script.outputs.present == 'true'
+        id: app-token
+        with:
+          client-id: ${{ vars.BOARD_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+      - name: Move the card to Needs Mohsin
+        if: steps.script.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          BOARD_OWNER: ${{ vars.BOARD_OWNER }}
+          BOARD_NUMBER: ${{ vars.BOARD_NUMBER }}
+        run: |
+          set -euo pipefail
+          node scripts/board-automation.mjs label
+
+  unblock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'issues' && github.event.action == 'closed'
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the script on the base commit
+        id: script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/board-automation.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::scripts/board-automation.mjs is not on the base commit yet, so the board automation is skipped"
+          fi
+      - name: Clear blocked where every dependency is closed
+        if: steps.script.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          node scripts/board-automation.mjs unblock
