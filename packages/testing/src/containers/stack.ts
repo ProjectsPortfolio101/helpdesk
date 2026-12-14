@@ -40,9 +40,21 @@ export interface TestStack {
   /**
    * Empties every table of the public schema (except migration bookkeeping) and flushes Valkey, so
    * the next test starts clean whatever ran before. Call it in `beforeEach`, never rely on order.
+   * It first runs the cleanups registered with {@link TestStack.registerCleanup}, so no app-role
+   * connection opened by a helper survives into the next test.
    */
   reset(): Promise<void>;
-  /** Stops both containers and forgets the stack, so the next `startStack` starts fresh. */
+  /**
+   * Registers a function that closes something a helper keeps open between queries (INFRA-15: the
+   * two-tenant handles keep one app-role connection each). The stack runs every registered cleanup
+   * at the next `reset()` or `stop()`, so a test cannot leave a connection behind. Registering the
+   * same function twice keeps one entry; a cleanup must be safe to call when nothing is open.
+   */
+  registerCleanup(cleanup: () => Promise<void>): void;
+  /**
+   * Runs the registered cleanups, then stops both containers and forgets the stack, so the next
+   * `startStack` starts fresh.
+   */
   stop(): Promise<void>;
 }
 
@@ -100,6 +112,13 @@ async function boot(): Promise<TestStack> {
     const startedValkey = valkey;
     const valkeyHost = startedValkey.getHost();
     const valkeyPort = startedValkey.getMappedPort(6379);
+    const cleanups = new Set<() => Promise<void>>();
+    /** Runs and forgets every registered cleanup; one failing must not stop the others. */
+    const runCleanups = async (): Promise<void> => {
+      const pending = [...cleanups];
+      cleanups.clear();
+      await Promise.allSettled(pending.map((cleanup) => cleanup()));
+    };
     const stack: TestStack = {
       adminUrl,
       appUrl: asRole(adminUrl, ROLES.api),
@@ -107,7 +126,11 @@ async function boot(): Promise<TestStack> {
       valkeyUrl: `redis://${valkeyHost}:${valkeyPort}`,
       valkeyHost,
       valkeyPort,
+      registerCleanup(cleanup) {
+        cleanups.add(cleanup);
+      },
       async reset() {
+        await runCleanups();
         const client = new pg.Client({ connectionString: adminUrl });
         await client.connect();
         try {
@@ -127,6 +150,7 @@ async function boot(): Promise<TestStack> {
       },
       async stop() {
         starting = undefined;
+        await runCleanups();
         await Promise.all([postgres.stop(), startedValkey.stop()]);
       },
     };
