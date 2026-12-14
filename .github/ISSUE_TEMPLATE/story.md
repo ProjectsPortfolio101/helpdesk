@@ -97,6 +97,7 @@ Scenario Outline: <same behaviour, varied data>
 - Fixtures and seed data: <what the tests need; synthetic people only>
 - @perf: <load profile and script, for example PERF-03 with the QA-04 k6 script>
 - @eval: <eval set and pass rate from AI-05>
+- @ci: <the workflow job and step that prove each scenario, and the smoke PR's steps>
 
 **Non-functional links:** <NFR IDs from PRD section 18, or "none" after checking>
 **Out of scope:** <explicit exclusions; never "not stated">
