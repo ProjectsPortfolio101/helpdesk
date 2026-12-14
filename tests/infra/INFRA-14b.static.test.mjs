@@ -1330,7 +1330,7 @@ describe('@INFRA-14b The new tests run inside pnpm verify through test:infra-sta
     const script = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts[
       'test:infra-static'
     ];
-    for (const file of ['decisions', 'static', 'parity']) {
+    for (const file of ['decisions', 'static', 'parity', 'client']) {
       const path = `tests/infra/INFRA-14b.${file}.test.mjs`;
       assert.ok(
         script.includes(path) || script.includes('tests/infra/INFRA-14b.*.test.mjs'),
