@@ -174,7 +174,7 @@ Order on the branch: test-engineer first (failing tests), then devops-engineer, 
 4. Does the listing step need `pull-requests: read`? The repository is public, so it may work without it; the smoke decides. Recommend trying `contents: read` alone first and adding `pull-requests: read` only on a refusal, with the refusal text in the PR. Not blocking
 5. Strictness. A `docs/` PR that also edits a root file such as `README.md` fails. Recommend keeping it strict: add the file to `docsOnlyExempt.files` when a real case appears. Not blocking
 **Docs impact:** `docs/ops/pr-policy.md` (the exempt list, the docs-only rule, the new rule ids, the 3,000-entry limit)
-**Test mapping:** filled by test-engineer on the story branch: scenario → test file and name
+**Test mapping:** scenarios 1 to 4 → `tests/infra/INFRA-14e.policy.test.mjs`, one test per Examples row, named `@INFRA-14e <scenario title>: <row>` (5, 8, 4 and 5 rows); exit-code and ignored-input rules, the added `plan/` row and the five 14a prefixes without a file list → the same file, describes "The CLI reads the file list and refuses bad inputs" and "The other exempt prefixes stay exempt"; policy key, workflow listing step with good and bad fixtures, script header and `test:infra-static` → `tests/infra/INFRA-14e.static.test.mjs`; permissions assertion updated in `tests/infra/INFRA-14a.static.test.mjs`
 
 ## Definition of Ready (13 Dec 2026, draft author's ticks; the orchestrator confirms)
 
