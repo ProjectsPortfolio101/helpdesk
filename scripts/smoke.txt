@@ -1,0 +1,1 @@
+Throwaway file for the INFRA-14e smoke: its presence on a docs/ branch must turn pr-policy red. Never merged.
