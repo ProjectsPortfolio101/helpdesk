@@ -108,6 +108,7 @@ function inTempDir(fn) {
 }
 
 describe('@INFRA-14e A docs or design branch that changes only the changelog and docs is exempt (@unit)', () => {
+  /** @type {Array<[string, Array<string | string[]>, string]>} head, changed files, expected prefix */
   const rows = [
     ['docs/changelog-arch-04b', ['CHANGELOG.md'], 'docs/'],
     ['docs/changelog-20261213', ['CHANGELOG.md', 'docs/ops/pr-policy.md'], 'docs/'],
@@ -140,6 +141,7 @@ describe('@INFRA-14e A docs or design branch that changes only the changelog and
 
 describe('@INFRA-14e Any other changed file on an exempt branch fails and the first one is named (@unit @security)', () => {
   const NEWLINE_NAME = 'apps/x\n::warning::y';
+  /** @type {Array<[string, Array<string | string[]>, string]>} head, changed files, first offending path */
   const rows = [
     [
       'docs/changelog-20261213',
@@ -394,6 +396,7 @@ describe('@INFRA-14e The CLI reads the file list and refuses bad inputs on a doc
     });
   });
 
+  /** @type {Array<[string, Record<string, string>]>} what is wrong, the environment that shows it */
   const badInputs = [
     [
       'PR_CHANGED_FILES_TOTAL is missing',

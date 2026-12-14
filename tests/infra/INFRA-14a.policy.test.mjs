@@ -7,8 +7,9 @@
 // ----------------------------------------------------------------------------------------
 // scripts/pr-policy.mjs, ES module, Node built-ins only. Exports:
 //
-//   RULE_IDS: readonly string[]  the seven ids: missing-closes, closes-not-first, missing-scenario-table,
-//                                todo-marker, title-id-mismatch, title-format, unknown-branch-kind
+//   RULE_IDS: readonly string[]  the nine ids: missing-closes, closes-not-first, missing-scenario-table,
+//                                todo-marker, title-id-mismatch, title-format, unknown-branch-kind,
+//                                exempt-branch-touches-code, file-list-truncated (both added by INFRA-14e)
 //   CLOSE_KEYWORD_SOURCE   '(close[sd]?|fix(e[sd])?|resolve[sd]?)\\s+#[0-9]+'  (flags i; the gate's regex,
 //                          with [[:space:]] written as \s)
 //   SCENARIO_TABLE_TEXT    '| Scenario'
