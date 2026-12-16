@@ -382,6 +382,7 @@ function trackedFiles(...paths) {
 
 describe('@INFRA-23 The glob matcher applies CodeQL rules (@unit)', () => {
   test('@INFRA-23 matcher self-test: known paths, in and out', () => {
+    /** @type {Array<[string, string, boolean]>} */
     const cases = [
       ['tests/**', 'tests/infra/a.mjs', true],
       ['tests/**', 'apps/tests/a.ts', false],
@@ -737,6 +738,9 @@ describe('@INFRA-26 A later change to codeql.yml outside the config block still 
 });
 
 describe('@INFRA-26 A workflow that breaks an INFRA-23 promise still fails (@unit @security)', () => {
+  // Typed so that `change` is a string where the title is built; without it the rows mix strings, functions and
+  // regular expressions, and the type-aware lint rejects `${change}` in a template literal.
+  /** @type {Array<[string, (text: string) => string, RegExp]>} */
   const rows = [
     [
       'the init and analyze steps pinned to two different SHAs',
