@@ -675,6 +675,45 @@ describe('@INFRA-26 A paths-ignore block that loses a pattern fails (@unit @secu
   }
 });
 
+// Fix round 1 (combined review, D55): the rule also refuses a list that has all seven patterns but is not exactly
+// them, in order. The story's rows only drop patterns, so these two tests keep that assertion from being deleted.
+describe('@INFRA-26 A paths-ignore block with an extra or reordered pattern fails (@unit @security)', () => {
+  const NOT_SEVEN = 'the list is not the seven patterns the story fixes, in order';
+
+  test('@INFRA-26 A paths-ignore block with an extra pattern after the seventh fails', () => {
+    const lines = workflowText().split('\n');
+    const last = lines.findIndex((line) => line.trim() === `- "${EXPECTED_PATTERNS[6]}"`);
+    assert.notEqual(last, -1, `no "${EXPECTED_PATTERNS[6]}" line to add after`);
+    // Same indentation as the seventh line, so only the list content changes, not the block's shape.
+    const extra = lines[last].replace(EXPECTED_PATTERNS[6], 'apps/**');
+    const text = [...lines.slice(0, last + 1), extra, ...lines.slice(last + 1)].join('\n');
+    assert.deepEqual(
+      readExclusionList(text),
+      [...EXPECTED_PATTERNS, 'apps/**'],
+      'the variant is wrong: the extra pattern is not the eighth entry',
+    );
+    assertRuleFails(() => checkWorkflowRule(text), NOT_SEVEN);
+  });
+
+  test('@INFRA-26 A paths-ignore block with two patterns swapped fails', () => {
+    const lines = workflowText().split('\n');
+    const first = lines.findIndex((line) => line.trim() === `- "${EXPECTED_PATTERNS[0]}"`);
+    const second = lines.findIndex((line) => line.trim() === `- "${EXPECTED_PATTERNS[1]}"`);
+    assert.ok(
+      first !== -1 && second === first + 1,
+      'the first two patterns are not on adjacent lines',
+    );
+    [lines[first], lines[second]] = [lines[second], lines[first]];
+    const text = lines.join('\n');
+    assert.deepEqual(
+      readExclusionList(text).slice(0, 2),
+      [EXPECTED_PATTERNS[1], EXPECTED_PATTERNS[0]],
+      'the variant is wrong: the two patterns were not swapped',
+    );
+    assertRuleFails(() => checkWorkflowRule(text), NOT_SEVEN);
+  });
+});
+
 describe('@INFRA-26 A later change to codeql.yml outside the config block still passes (@unit)', () => {
   test('@INFRA-26 A later change to codeql.yml outside the config block still passes', () => {
     const real = workflowText();
