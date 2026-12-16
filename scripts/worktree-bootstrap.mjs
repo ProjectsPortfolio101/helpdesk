@@ -8,8 +8,9 @@
 // checkout is only read. Nothing is written outside the worktree, and a link or folder that is already there is
 // never replaced, deleted or compared. The only write the script makes itself is a new link.
 //
-// Exit codes (precedence 2, 3, 1, 0): 0 done and nothing unresolved; 1 done with unresolved links; 2 refused or
-// could not start; 3 the install failed (links already created stay).
+// Exit codes (precedence 2, 3, 1, 0): 0 done and nothing unresolved; 1 done with unresolved links; 2 refused, could
+// not start, or stopped by an unexpected file-system error (message on stderr, no install after it); 3 the
+// install failed (links already created stay).
 //
 // STOP-GAP: delete this script and its INFRA-21 tests once Claude Code copies the links correctly (D45).
 import { spawnSync } from 'node:child_process';
@@ -81,9 +82,9 @@ function isInside(parent, child) {
   return child === parent || child.startsWith(parent.endsWith(sep) ? parent : `${parent}${sep}`);
 }
 
-/** The entries of `dir` of one kind, by name, sorted so the output is stable. */
+/** The entries of `dir`, sorted by name so the output is stable. */
 function entriesOf(dir) {
-  return readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+  return readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -197,7 +198,9 @@ function run() {
   const main = realFolder(mainInput, 'main checkout');
 
   // Checked before anything is read or started, so a refused run leaves no trace.
-  if (main === worktree) {
+  // A worktree that holds the main checkout is as wrong as the main checkout itself: its node_modules would be
+  // the one being "repaired" from a copy of itself.
+  if (main === worktree || isInside(worktree, main)) {
     stop(`refusing to run in the main checkout (${worktree}); run it inside an agent worktree`);
   }
 
@@ -221,6 +224,8 @@ function run() {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   const installed = install.status === 0;
+  // spawnSync reports "pnpm could not be started" (not installed, not on PATH) in `error`, with status null.
+  if (install.error) process.stderr.write(`worktree-bootstrap: ${install.error.message}\n`);
 
   process.stdout.write(
     `worktree-bootstrap: created=${counts.created} present=${counts.present} unresolved=${counts.unresolved} install=${installed ? 'ok' : 'failed'}\n`,
