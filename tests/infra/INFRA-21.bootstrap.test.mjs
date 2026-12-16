@@ -781,9 +781,9 @@ describe('@INFRA-21 rule: exit-code precedence and refusals (@unit)', () => {
 
   // Every option the script does not know, or knows but is given no value, ends in exit 2 before any work.
   const BAD_OPTIONS = [
-    { label: 'an unknown option with a value', args: (fx) => ['--bogus', 'x'] },
-    { label: 'a force option, which does not exist', args: (fx) => ['--force'] },
-    { label: 'a loose argument', args: (fx) => ['somewhere'] },
+    { label: 'an unknown option with a value', args: () => ['--bogus', 'x'] },
+    { label: 'a force option, which does not exist', args: () => ['--force'] },
+    { label: 'a loose argument', args: () => ['somewhere'] },
     { label: '--worktree without a folder', args: (fx) => ['--main', fx.main, '--worktree'] },
     { label: '--main without a folder', args: (fx) => ['--worktree', fx.wt, '--main'] },
   ];
