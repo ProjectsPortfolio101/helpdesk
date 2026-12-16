@@ -154,6 +154,11 @@ so the Mac mini and CI produce the same pixels.
 ## Pull requests
 
 Use `.github/pull_request_template.md`. Title `<ID>: <story title>`. The body starts with
-`Closes #<issue>` for the story's issue (the merge gate checks it), maps every scenario to
-its test file and test name, lists files changed outside the agent's lane (should be none), and
-states whether the security rule applies.
+`Closes #<issue>` for the story's issue (the merge gate checks it), then a "For Mohsin" section in
+plain words (what the PR changes for him, what he approves, the final head commit and the reviews
+that name it), maps every scenario to its test file and test name, lists files changed outside the
+agent's lane (should be none), states whether the security rule applies, and ends with "Deferred,
+and where it is tracked": every item a review, an ADR or Mohsin postponed, each with its issue
+number. The owning agent writes the first version; before the orchestrator asks Mohsin for G2 or
+runs the merge gate, docs-writer refreshes the body against the head the reviews approved, and the
+orchestrator checks both sections are complete (Mohsin, 14 Dec 2026).

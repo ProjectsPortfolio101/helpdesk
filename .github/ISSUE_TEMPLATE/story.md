@@ -97,6 +97,7 @@ Scenario Outline: <same behaviour, varied data>
 - Fixtures and seed data: <what the tests need; synthetic people only>
 - @perf: <load profile and script, for example PERF-03 with the QA-04 k6 script>
 - @eval: <eval set and pass rate from AI-05>
+- @ci: <the workflow job and step that prove each scenario, and the smoke PR's steps>
 
 **Non-functional links:** <NFR IDs from PRD section 18, or "none" after checking>
 **Out of scope:** <explicit exclusions; never "not stated">
@@ -112,7 +113,7 @@ Scenario Outline: <same behaviour, varied data>
 - [ ] Every scenario has the story tag, one level tag, a Given, one When and a Then
 - [ ] Every number, threshold and term in a scenario is in Definitions and values
 - [ ] Dependencies are merged or explicitly stubbed
-- [ ] Size is S, M or L with at most 8 scenarios; anything larger has been split
+- [ ] Size is S, M or L; anything larger has been split (there is no limit on the number of scenarios: every acceptance criterion gets its test; Mohsin, 14 Dec 2026)
 - [ ] Owner agent is confirmed, and Work by lane lists every agent and path the story needs
 - [ ] Affected tables, endpoints, events and ADRs are named in Interfaces
 - [ ] Out of scope is filled in

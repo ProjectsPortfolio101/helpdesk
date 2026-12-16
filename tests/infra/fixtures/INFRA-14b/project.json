@@ -1,0 +1,19 @@
+{
+  "id": "PVT_example_board",
+  "fields": [
+    { "id": "PVTF_example_title", "name": "Title" },
+    {
+      "id": "PVTSSF_example_status",
+      "name": "Status",
+      "options": [
+        { "id": "opt_example_backlog", "name": "Backlog" },
+        { "id": "opt_example_ready", "name": "Ready" },
+        { "id": "opt_example_in_progress", "name": "In progress" },
+        { "id": "opt_example_in_review", "name": "In review" },
+        { "id": "opt_example_needs_mohsin", "name": "Needs Mohsin" },
+        { "id": "opt_example_done", "name": "Done" }
+      ]
+    },
+    { "id": "PVTF_example_labels", "name": "Labels" }
+  ]
+}

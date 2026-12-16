@@ -29,11 +29,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # INFRA-14e: the docs-only rule needs the PR's file list. The token is on this step only; the step that
+      # runs the script never sees it. One JSON object per API entry keeps a name with a line feed on one
+      # line, and a rename carries both names. A failed call fails the step, and so the job: no fallback.
+      - name: List the changed files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+            --jq '.[] | {name: .filename, previous: (.previous_filename // null)}' > "$RUNNER_TEMP/entries.jsonl"
       - name: Check the PR against the policy
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_CHANGED_FILES_TOTAL: ${{ github.event.pull_request.changed_files }}
+          PR_CHANGED_ENTRIES_PATH: ${{ runner.temp }}/entries.jsonl
         run: node scripts/pr-policy.mjs check
       # A fork's token is read-only, so security-label is skipped for forks; say so where people look.
       - name: Say why the security label is skipped for fork PRs

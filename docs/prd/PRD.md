@@ -171,7 +171,7 @@ Scenario: Breached password is refused
 
 @TEN-01 @ui
 Scenario: Unverified owner is held at verification
-  Given I signed up more than 24 hours ago and have not verified my email
+  Given I signed up and have not verified my email
   When I sign in
   Then the only screen I can reach is verify-email, with a resend option
 
@@ -211,7 +211,7 @@ Scenario: Signup works with a keyboard and a screen reader
 | Verification email within 1 minute | Delivered to Mailpit within 60 s of signup in the integration test |
 | Breached-password list | A bundled list of the 100,000 most common breached passwords, checked offline (proposed) |
 | Reserved subdomains | admin, api, app, help, mail, status, support, www and any name under 3 characters (proposed) |
-| Unverified for more than 24 hours | 24 hours after signup with no verification |
+| Not verified | Signup is complete but the email is not yet verified; the owner is held at verify-email from the first sign-in, with no grace period (Mohsin, 14 Dec 2026) |
 
 **Out of scope:** billing, plan selection, custom domains.
 
@@ -6954,7 +6954,7 @@ Every scenario starts with its story tag and exactly one level tag, plus any ext
 - [ ] Every scenario has the story tag, one level tag, a Given, one When and a Then
 - [ ] Every number, threshold and term in a scenario is in Definitions and values
 - [ ] Dependencies are merged or explicitly stubbed
-- [ ] Size is S, M or L with at most 8 scenarios; anything larger has been split
+- [ ] Size is S, M or L; anything larger has been split (there is no limit on the number of scenarios: every acceptance criterion gets its test; Mohsin, 14 Dec 2026)
 - [ ] Owner agent is confirmed, and Work by lane lists every agent and path the story needs
 - [ ] Affected tables, endpoints, events and ADRs are named in Interfaces
 - [ ] Out of scope is filled in

@@ -1,0 +1,52 @@
+# Fixture for the INFRA-14e static test: a pr-policy job that breaks every listing-step rule at once.
+# The checker must report each one. Not a real workflow; GitHub never runs this folder.
+name: pr-policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-policy:
+    runs-on: ubuntu-latest
+    # Write permission, where the story allows read only.
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No --paginate (page one only), no previous_filename (a rename hides its old name), no token,
+      # and a failure that is swallowed twice.
+      - name: List the changed files
+        continue-on-error: true
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[] | {name: .filename}' > "$RUNNER_TEMP/list.jsonl" || true
+      # The token sits on the step that runs the script; the total is never passed; the path points at a
+      # file the listing step does not write.
+      - name: Check the PR against the policy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_CHANGED_ENTRIES_PATH: ${{ runner.temp }}/entries.jsonl
+        run: node scripts/pr-policy.mjs check
+
+  security-label:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
