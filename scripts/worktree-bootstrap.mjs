@@ -9,8 +9,9 @@
 // never replaced, deleted or compared. The only write the script makes itself is a new link.
 //
 // Exit codes (precedence 2, 3, 1, 0): 0 done and nothing unresolved; 1 done with unresolved links; 2 refused, could
-// not start, or stopped by an unexpected file-system error (message on stderr, no install after it); 3 the
-// install failed (links already created stay).
+// not start, or stopped by an unexpected file-system error (message on stderr, no install after it; once links
+// were made, the message says they stay and that running again is safe); 3 the install failed (links already
+// created stay).
 //
 // STOP-GAP: delete this script and its INFRA-21 tests once Claude Code copies the links correctly (D45).
 import { spawnSync } from 'node:child_process';
@@ -210,11 +211,22 @@ function run() {
   }
 
   const counts = { created: 0, present: 0, unresolved: 0 };
-  for (const link of mainLinks(mainStore)) {
-    const done = repairLink(link, { main, worktree, realWorktree: worktree });
-    counts[done.result] += 1;
-    if (done.result === 'unresolved')
-      process.stdout.write(`unresolved: ${done.path} (${done.reason})\n`);
+  try {
+    for (const link of mainLinks(mainStore)) {
+      const done = repairLink(link, { main, worktree, realWorktree: worktree });
+      counts[done.result] += 1;
+      if (done.result === 'unresolved')
+        process.stdout.write(`unresolved: ${done.path} (${done.reason})\n`);
+    }
+  } catch (error) {
+    // The links made before the error are real and are not undone. Say so, and that a second run is safe (it
+    // counts them as present and never replaces one), so the reader does not clean up by hand or fear a retry.
+    // repairLink creates its link as its last step, so a link is counted only once it exists.
+    const message = error instanceof Error ? error.message : String(error);
+    if (counts.created === 0) throw error;
+    throw new Error(
+      `${message}. Links already made stay in place; running the script again is safe (made so far: ${counts.created}).`,
+    );
   }
 
   // One install, after every link exists: it rewrites node_modules/.pnpm-workspace-state-v1.json, which still holds
