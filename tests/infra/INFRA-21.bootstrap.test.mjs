@@ -673,6 +673,38 @@ describe('@INFRA-21 rule: unexpected file-system errors (@unit @security)', () =
       },
     );
   }
+
+  test(
+    '@INFRA-21 rule: an unexpected file-system error stops the run with exit 2 (after some links were made, the message says they stay)',
+    { skip: NOT_ROOT },
+    () => {
+      withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+        // Packages are visited in name order, so every link of example-app is made before example-web is reached;
+        // example-web's folder cannot be written, so its first link fails.
+        chmodSync(join(fx.wt, 'node_modules', '.pnpm', WEB, 'node_modules'), 0o555);
+        const run = runBootstrap(fx);
+        // The links that really exist on disk, counted independently of what the script says about them.
+        const onDisk = ALL.filter((id) =>
+          lstatSync(linkPath(fx.wt, id), { throwIfNoEntry: false })?.isSymbolicLink(),
+        ).length;
+        assert.ok(onDisk > 0, 'the case must make at least one link before the failure');
+        assert.ok(onDisk < ALL.length, 'the case must fail before the last link');
+        assert.equal(run.status, 2, `exit code (output: ${run.output})`);
+        assert.match(run.stderr, /Links already made stay in place/, run.stderr);
+        assert.match(
+          run.stderr,
+          new RegExp(`made so far: ${onDisk}\\)`),
+          `${onDisk} links are on disk: ${run.stderr}`,
+        );
+        assert.doesNotMatch(
+          run.stdout,
+          /^worktree-bootstrap: created=/m,
+          `no summary line may pretend the run finished: ${run.stdout}`,
+        );
+        assert.deepEqual(readPnpmLog(fx), [], 'pnpm must not be started after the error');
+      });
+    },
+  );
 });
 
 describe('@INFRA-21 rule: a link target must stay inside the worktree (@unit @security)', () => {
