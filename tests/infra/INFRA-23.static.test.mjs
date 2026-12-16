@@ -3,16 +3,20 @@
 // the init step), `package.json` and `git ls-files`; carries a small matcher for CodeQL's glob rules, tried on
 // known paths first. The action pins are read, never hard-coded, so a Renovate bump of `github/codeql-action`
 // keeps the suite green. Node built-ins only, no network, no Docker, no YAML dependency.
+// INFRA-26 (docs/stories/INFRA-26.md): the rules judge the end state of the text on this branch and compare it with
+// no other ref, so a later branch that adds a test entry or edits `codeql.yml` for a good reason still passes; each
+// rule is also tried on in-memory variants of the real files. Nothing here writes to disk.
 // Run: node --test tests/infra/INFRA-23.static.test.mjs (any working directory: every read is anchored to ROOT)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROOT } from './lib/infra-03.mjs';
 
 const WORKFLOW = '.github/workflows/codeql.yml';
 const INFRA_23_SCRIPT_ENTRY = 'tests/infra/INFRA-23.*.test.mjs';
+const SELF = 'tests/infra/INFRA-23.static.test.mjs';
 
 /** The seven patterns the story fixes (Definitions and values), in order. */
 const EXPECTED_PATTERNS = [
@@ -201,48 +205,6 @@ function readExclusionList(workflowText) {
 }
 
 /**
- * Hides the part of a `github/codeql-action` `uses:` line that a Renovate bump rewrites, `@<40-hex SHA> # v<version>`,
- * and nothing else: the action name, the line's indent and every other line stay as they are.
- *
- * @param {string} line one workflow line.
- * @returns {string} the line with the SHA and version replaced by placeholders, or the line unchanged when it is
- *   not a pinned `github/codeql-action` step.
- */
-const maskCodeqlPin = (line) =>
-  line.replace(
-    /^(\s*- uses: github\/codeql-action\/[\w-]+)@[0-9a-f]{40} # v\S+$/,
-    '$1@<sha> # v<version>',
-  );
-
-/**
- * Checkable rule 1: where two versions of the workflow differ, ignoring the init step's `config` block with its
- * comment line and the masked pin part of the `github/codeql-action` lines.
- *
- * @param {string} baseText the workflow on the default branch.
- * @param {string} headText the workflow on this branch.
- * @returns {string | null} a description of the first difference, or null when there is none.
- * @throws {assert.AssertionError} when the head workflow has no `config` input yet.
- */
-function differenceOutsideConfig(baseText, headText) {
-  /** The lines without the init step's config block and the single comment line above it, pins masked. */
-  const normalise = (text) => {
-    const lines = text.split('\n');
-    const range = configRange(lines);
-    const kept = range ? [...lines.slice(0, range.comment), ...lines.slice(range.blockEnd)] : lines;
-    return kept.map(maskCodeqlPin);
-  };
-  assert.ok(
-    configRange(headText.split('\n')),
-    'the init step has no "config" input: INFRA-23 is not built yet',
-  );
-  const before = normalise(baseText);
-  const after = normalise(headText);
-  const first = before.findIndex((line, i) => line !== after[i]);
-  if (first === -1 && before.length === after.length) return null;
-  return `near: ${after[Math.max(first, 0)] ?? '(end of file)'}`;
-}
-
-/**
  * Scenario 5's pin check: the init and analyze steps are each pinned to a full 40-hex commit SHA, and to the
  * same one. The SHA itself is not fixed here: Renovate bumps it in its own PRs.
  *
@@ -269,35 +231,142 @@ function assertPinnedToSameSha(text) {
   return shas[0];
 }
 
+/**
+ * The matrix check: the `language` list is exactly `[actions, javascript-typescript]`, in any order.
+ *
+ * @param {string} text the workflow text.
+ * @returns {void}
+ * @throws {assert.AssertionError} when there is no inline `language: [...]` list or it holds other languages.
+ */
+function assertMatrixLanguages(text) {
+  const matrix = /^\s*language:\s*\[([^\]]*)\]\s*$/m.exec(text);
+  assert.ok(matrix, `${WORKFLOW} has no inline "language: [...]" matrix`);
+  assert.deepEqual(
+    matrix[1]
+      .split(',')
+      .map((language) => language.trim())
+      .sort(),
+    ['actions', 'javascript-typescript'],
+  );
+}
+
+/**
+ * The INFRA-26 "INFRA-23 workflow rule": what `codeql.yml` must look like, judged on the text given and nothing
+ * else. It reads no other file and no other ref, so a later branch that edits the workflow outside the init
+ * step's `config` block (a new cron, a new step, a Renovate bump of the pins) still passes, while any change that
+ * weakens an INFRA-23 promise fails.
+ *
+ * @param {string} text the workflow text.
+ * @returns {void}
+ * @throws {assert.AssertionError} naming, in double quotes, each missing pattern, or the other promise broken.
+ */
+function checkWorkflowRule(text) {
+  const lines = text.split('\n');
+  const list = readExclusionList(text);
+  const missing = EXPECTED_PATTERNS.filter((pattern) => !list.includes(pattern));
+  assert.deepEqual(
+    missing,
+    [],
+    `the "paths-ignore" list is missing ${missing.map((pattern) => `"${pattern}"`).join(', ')}`,
+  );
+  assert.deepEqual(
+    list,
+    EXPECTED_PATTERNS,
+    'the list is not the seven patterns the story fixes, in order',
+  );
+
+  const range = configRange(lines);
+  assert.match(
+    lines[range.comment] ?? '',
+    /^\s*#.*INFRA-23.*D49|^\s*#.*D49.*INFRA-23/,
+    'the line above "config" is not a comment naming INFRA-23 and D49',
+  );
+
+  const init = stepRange(lines, 'github/codeql-action/init');
+  const initText = lines.slice(init.start, init.end).join('\n');
+  assert.match(
+    initText,
+    /^\s+languages: \$\{\{ matrix\.language \}\}\s*$/m,
+    'the init step no longer has "languages: ${{ matrix.language }}"',
+  );
+  assert.match(
+    initText,
+    /^\s+build-mode: none\s*$/m,
+    'the init step no longer has "build-mode: none"',
+  );
+  assert.match(
+    initText,
+    /^\s+queries: security-extended\s*$/m,
+    'the init step no longer has "queries: security-extended"',
+  );
+
+  assertPinnedToSameSha(text);
+  assertMatrixLanguages(text);
+}
+
+/**
+ * The INFRA-26 "INFRA-23 package.json rule": the root manifest's `test:infra-static` script still runs the
+ * INFRA-23 entry. It compares the script with nothing, so other entries may sit beside it, and it does not look at
+ * dependencies (other stories may add them).
+ *
+ * @param {string} packageJsonText the root `package.json` text.
+ * @returns {void}
+ * @throws {assert.AssertionError} naming the entry when the script is missing or does not run it.
+ */
+function checkPackageRule(packageJsonText) {
+  const script = JSON.parse(packageJsonText).scripts?.['test:infra-static'];
+  assert.equal(typeof script, 'string', 'package.json has no test:infra-static script');
+  assert.ok(
+    script.includes(INFRA_23_SCRIPT_ENTRY),
+    `test:infra-static does not run ${INFRA_23_SCRIPT_ENTRY}`,
+  );
+}
+
+/**
+ * Every static import specifier of a module text: `import ... from 'x'`, `import 'x'` and `export ... from 'x'`,
+ * only where the statement starts a line (so a comment or a string that mentions an import is not read).
+ *
+ * @param {string} text module source.
+ * @returns {string[]} the specifiers, in file order.
+ */
+function staticImportSpecifiers(text) {
+  const statement =
+    /^[ \t]*(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])([^'"\n]+)\1|^[ \t]*import\s*(['"])([^'"\n]+)\3/gm;
+  return [...text.matchAll(statement)].map((match) => match[2] ?? match[4]);
+}
+
+/**
+ * The INFRA-26 "INFRA-23 dependency rule": the test file needs no package outside Node. Every static import
+ * specifier starts with `node:`, or is relative and resolves to a path under `tests/infra/` (a sibling helper).
+ * This is how "INFRA-23 added no dependency" is checked as an end state instead of as a diff.
+ *
+ * @param {string} text the INFRA-23 test file text.
+ * @returns {void}
+ * @throws {assert.AssertionError} naming the first specifier that is a package or leaves `tests/infra/`.
+ */
+function checkImportsRule(text) {
+  const specifiers = staticImportSpecifiers(text);
+  assert.ok(specifiers.length > 0, 'found no static import: the check proves nothing');
+  const folder = join(ROOT, 'tests', 'infra');
+  for (const specifier of specifiers) {
+    if (specifier.startsWith('node:')) continue;
+    assert.ok(
+      specifier.startsWith('./') || specifier.startsWith('../'),
+      `import "${specifier}" is a package beyond Node built-ins`,
+    );
+    const fromFolder = relative(folder, resolve(folder, specifier));
+    assert.ok(
+      !fromFolder.startsWith('..') && !isAbsolute(fromFolder),
+      `import "${specifier}" leaves tests/infra/, so it is not a sibling helper`,
+    );
+  }
+}
+
 /** The workflow on this branch, as text. */
 const workflowText = () => readFileSync(join(ROOT, WORKFLOW), 'utf8');
 
 /** The exclusion list of the workflow on this branch. */
 const exclusionList = () => readExclusionList(workflowText());
-
-/**
- * A file as it is on the default branch, read from git (full history is checked out in CI; locally the
- * remote-tracking ref is used, then the local branch).
- *
- * @param {string} path repository-relative path.
- * @returns {string} the file text.
- * @throws {assert.AssertionError} when neither ref can be read.
- */
-function fileOnMain(path) {
-  for (const ref of ['origin/main', 'main']) {
-    try {
-      return execFileSync('git', ['-C', ROOT, 'show', `${ref}:${path}`], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-    } catch {
-      // try the next ref
-    }
-  }
-  return assert.fail(
-    `cannot read ${path} from origin/main or main: fetch the default branch first`,
-  );
-}
 
 /** Tracked files under the given paths, from git (never from a directory walk, so untracked files do not count). */
 function trackedFiles(...paths) {
@@ -313,6 +382,7 @@ function trackedFiles(...paths) {
 
 describe('@INFRA-23 The glob matcher applies CodeQL rules (@unit)', () => {
   test('@INFRA-23 matcher self-test: known paths, in and out', () => {
+    /** @type {Array<[string, string, boolean]>} */
     const cases = [
       ['tests/**', 'tests/infra/a.mjs', true],
       ['tests/**', 'apps/tests/a.ts', false],
@@ -396,15 +466,7 @@ describe('@INFRA-23 Product code and tooling stay in the scan (@unit @security)'
 describe('@INFRA-23 Every workflow is still scanned by the actions language (@unit @security)', () => {
   test('@INFRA-23 Every workflow is still scanned by the actions language', () => {
     const text = workflowText();
-    const matrix = /^\s*language:\s*\[([^\]]*)\]\s*$/m.exec(text);
-    assert.ok(matrix, `${WORKFLOW} has no inline "language: [...]" matrix`);
-    assert.deepEqual(
-      matrix[1]
-        .split(',')
-        .map((language) => language.trim())
-        .sort(),
-      ['actions', 'javascript-typescript'],
-    );
+    assertMatrixLanguages(text);
     const list = readExclusionList(text);
     assert.ok(
       list.length > 0,
@@ -441,29 +503,7 @@ describe('@INFRA-23 A pattern that would hide product code, tooling or workflows
 
 describe('@INFRA-23 The workflow hands the list to CodeQL and changes nothing else about the scan (@unit)', () => {
   test('@INFRA-23 The workflow hands the list to CodeQL and changes nothing else about the scan', () => {
-    const text = workflowText();
-    const lines = text.split('\n');
-    const list = readExclusionList(text);
-    assert.deepEqual(
-      list,
-      EXPECTED_PATTERNS,
-      'the list is not the seven patterns the story fixes, in order',
-    );
-
-    const range = configRange(lines);
-    assert.match(
-      lines[range.comment],
-      /^\s*#.*INFRA-23.*D49|^\s*#.*D49.*INFRA-23/,
-      'the line above "config" is not a comment naming INFRA-23 and D49',
-    );
-
-    const init = stepRange(lines, 'github/codeql-action/init');
-    const initText = lines.slice(init.start, init.end).join('\n');
-    assert.match(initText, /^\s+languages: \$\{\{ matrix\.language \}\}\s*$/m);
-    assert.match(initText, /^\s+build-mode: none\s*$/m);
-    assert.match(initText, /^\s+queries: security-extended\s*$/m);
-
-    assertPinnedToSameSha(text);
+    checkWorkflowRule(workflowText());
   });
 });
 
@@ -471,35 +511,19 @@ describe('@INFRA-23 The workflow hands the list to CodeQL and changes nothing el
 // Checkable rules 1 to 4
 
 describe('@INFRA-23 Checkable rules (@unit @security)', () => {
-  test('@INFRA-23 rule: only the config input and its comment line change in the workflow', () => {
-    const difference = differenceOutsideConfig(fileOnMain(WORKFLOW), workflowText());
-    assert.equal(
-      difference,
-      null,
-      `${WORKFLOW} differs from main outside the config block, its comment and the codeql-action pin SHAs, ${difference}`,
-    );
+  // INFRA-26: rules 1 and 2 judge the files as they are on this branch, never against another ref, so a later
+  // branch with its own test entry or a workflow edit outside the config block is not stopped by them.
+  test('@INFRA-23 rule: codeql.yml keeps every INFRA-23 promise', () => {
+    checkWorkflowRule(workflowText());
   });
 
-  test('@INFRA-23 rule: package.json only gains the INFRA-23 test entry and no dependency', () => {
-    const head = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-    const base = JSON.parse(fileOnMain('package.json'));
-    const withoutEntry = (script) => script.replace(` ${INFRA_23_SCRIPT_ENTRY}`, '');
-    const headScript = head.scripts['test:infra-static'];
-    assert.equal(typeof headScript, 'string', 'package.json has no test:infra-static script');
-    assert.ok(
-      headScript.includes(INFRA_23_SCRIPT_ENTRY),
-      `test:infra-static does not run ${INFRA_23_SCRIPT_ENTRY}`,
-    );
-    assert.equal(
-      withoutEntry(headScript),
-      withoutEntry(base.scripts['test:infra-static']),
-      'test:infra-static changed in more than the INFRA-23 entry',
-    );
-    const rest = (manifest) => ({
-      ...manifest,
-      scripts: { ...manifest.scripts, 'test:infra-static': undefined },
-    });
-    assert.deepEqual(rest(head), rest(base), 'package.json changed outside test:infra-static');
+  test('@INFRA-23 rule: package.json runs the INFRA-23 test entry', () => {
+    checkPackageRule(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  });
+
+  // "INFRA-23 added no dependency", as an end state: this file needs no package outside Node (INFRA-26).
+  test('@INFRA-23 rule: the test file needs no package beyond Node built-ins', () => {
+    checkImportsRule(readFileSync(join(ROOT, SELF), 'utf8'));
   });
 
   test('@INFRA-23 rule: no pattern matches a file in scripts or the workflows folder', () => {
@@ -550,11 +574,11 @@ describe('@INFRA-23 Pin handling is tried on in-memory workflows (@unit)', () =>
       `$1@${NEW_SHA} # v9.9.9`,
     );
 
-  test('@INFRA-23 pin self-test: a bump of both pins passes scenario 5 and rule 1', () => {
+  test('@INFRA-23 pin self-test: a bump of both pins passes scenario 5 and the workflow rule', () => {
     const text = bumped();
     assert.notEqual(text, workflowText(), 'the bump changed nothing: the self-test proves nothing');
     assert.equal(assertPinnedToSameSha(text), NEW_SHA);
-    assert.equal(differenceOutsideConfig(workflowText(), text), null);
+    assert.doesNotThrow(() => checkWorkflowRule(text));
   });
 
   test('@INFRA-23 pin self-test: a mismatched, short or tag-only pin fails scenario 5', () => {
@@ -573,30 +597,257 @@ describe('@INFRA-23 Pin handling is tried on in-memory workflows (@unit)', () =>
       /full 40-character commit SHA/,
     );
   });
+});
 
-  test('@INFRA-23 pin self-test: masking hides nothing but the pin SHA and version', () => {
-    const base = workflowText();
-    const mutations = {
-      'a changed queries line': base.replace('queries: security-extended', 'queries: default'),
-      'a changed build-mode line': base.replace('build-mode: none', 'build-mode: autobuild'),
-      'a changed action name': base.replace(
-        'github/codeql-action/analyze@',
-        'github/codeql-action/upload-sarif@',
-      ),
-      'a tag instead of a SHA': base.replace(
-        /(github\/codeql-action\/init)@[0-9a-f]{40} # v\S+/,
-        '$1@v4',
-      ),
-      'another action re-pinned': base.replace(/(actions\/checkout)@[0-9a-f]{40}/, `$1@${NEW_SHA}`),
-      'a line added': `${base.trimEnd()}\n# extra\n`,
+// ---------------------------------------------------------------------------------------------------
+// INFRA-26: the INFRA-23 rules judge the end state of the text given. Every variant below is built in memory
+// from the real files, so nothing is written and nothing is compared with another ref (docs/stories/INFRA-26.md).
+
+/**
+ * A full SHA that differs from every pin in the text: `a` repeated 40 times, or `b` if a later bump already
+ * landed on that value, so a variant can never be the unchanged text.
+ *
+ * @param {string} text the workflow text.
+ * @returns {string} 40 hex characters not present in the text.
+ */
+const anotherSha = (text) => (text.includes('a'.repeat(40)) ? 'b' : 'a').repeat(40);
+
+/**
+ * Applies one edit to a text and refuses an edit that changed nothing, so a variant cannot silently be the
+ * unchanged file (which would make a "still fails" test pass for the wrong reason).
+ *
+ * @param {string} text the text to edit.
+ * @param {string | RegExp} from what to find.
+ * @param {string | ((match: string, ...groups: string[]) => string)} to the replacement.
+ * @returns {string} the edited text.
+ * @throws {assert.AssertionError} when the edit left the text unchanged.
+ */
+function edit(text, from, to) {
+  const next = text.replace(from, to);
+  assert.notEqual(next, text, `the edit ${String(from)} changed nothing: the test proves nothing`);
+  return next;
+}
+
+/**
+ * Asserts that a rule fails as an assertion (not as a crash such as a TypeError) with a message that matches.
+ *
+ * @param {() => void} run the rule applied to a variant.
+ * @param {RegExp | string} expected a pattern, or a substring, the failure message must contain.
+ * @returns {void}
+ */
+function assertRuleFails(run, expected) {
+  assert.throws(run, (error) => {
+    assert.ok(
+      error instanceof assert.AssertionError,
+      `the rule crashed instead of failing: ${error}`,
+    );
+    const found =
+      typeof expected === 'string'
+        ? error.message.includes(expected)
+        : expected.test(error.message);
+    assert.ok(found, `the rule failed for another reason: ${error.message}`);
+    return true;
+  });
+}
+
+describe('@INFRA-26 A branch that adds a second test:infra-static entry still passes (@unit)', () => {
+  test('@INFRA-26 A branch that adds a second test:infra-static entry still passes', () => {
+    const real = readFileSync(join(ROOT, 'package.json'), 'utf8');
+    const second = 'tests/infra/INFRA-25.*.test.mjs';
+    const text = edit(real, INFRA_23_SCRIPT_ENTRY, `${INFRA_23_SCRIPT_ENTRY} ${second}`);
+    const script = JSON.parse(text).scripts['test:infra-static'];
+    assert.ok(
+      script.indexOf(second) > script.indexOf(INFRA_23_SCRIPT_ENTRY),
+      'the second entry is not after the INFRA-23 entry: the variant is wrong',
+    );
+    assert.doesNotThrow(() => checkPackageRule(text));
+  });
+});
+
+describe('@INFRA-26 A paths-ignore block that loses a pattern fails (@unit @security)', () => {
+  for (const pattern of EXPECTED_PATTERNS) {
+    test(`@INFRA-26 A paths-ignore block that loses a pattern fails: ${pattern}`, () => {
+      const real = workflowText();
+      const lines = real.split('\n');
+      const kept = lines.filter((line) => line.trim() !== `- "${pattern}"`);
+      assert.equal(kept.length, lines.length - 1, `expected one "${pattern}" line to remove`);
+      assertRuleFails(() => checkWorkflowRule(kept.join('\n')), `missing "${pattern}"`);
+    });
+  }
+});
+
+// Fix round 1 (combined review, D55): the rule also refuses a list that has all seven patterns but is not exactly
+// them, in order. The story's rows only drop patterns, so these two tests keep that assertion from being deleted.
+describe('@INFRA-26 A paths-ignore block with an extra or reordered pattern fails (@unit @security)', () => {
+  const NOT_SEVEN = 'the list is not the seven patterns the story fixes, in order';
+
+  test('@INFRA-26 A paths-ignore block with an extra pattern after the seventh fails', () => {
+    const lines = workflowText().split('\n');
+    const last = lines.findIndex((line) => line.trim() === `- "${EXPECTED_PATTERNS[6]}"`);
+    assert.notEqual(last, -1, `no "${EXPECTED_PATTERNS[6]}" line to add after`);
+    // Same indentation as the seventh line, so only the list content changes, not the block's shape.
+    const extra = lines[last].replace(EXPECTED_PATTERNS[6], 'apps/**');
+    const text = [...lines.slice(0, last + 1), extra, ...lines.slice(last + 1)].join('\n');
+    assert.deepEqual(
+      readExclusionList(text),
+      [...EXPECTED_PATTERNS, 'apps/**'],
+      'the variant is wrong: the extra pattern is not the eighth entry',
+    );
+    assertRuleFails(() => checkWorkflowRule(text), NOT_SEVEN);
+  });
+
+  test('@INFRA-26 A paths-ignore block with two patterns swapped fails', () => {
+    const lines = workflowText().split('\n');
+    const first = lines.findIndex((line) => line.trim() === `- "${EXPECTED_PATTERNS[0]}"`);
+    const second = lines.findIndex((line) => line.trim() === `- "${EXPECTED_PATTERNS[1]}"`);
+    assert.ok(
+      first !== -1 && second === first + 1,
+      'the first two patterns are not on adjacent lines',
+    );
+    [lines[first], lines[second]] = [lines[second], lines[first]];
+    const text = lines.join('\n');
+    assert.deepEqual(
+      readExclusionList(text).slice(0, 2),
+      [EXPECTED_PATTERNS[1], EXPECTED_PATTERNS[0]],
+      'the variant is wrong: the two patterns were not swapped',
+    );
+    assertRuleFails(() => checkWorkflowRule(text), NOT_SEVEN);
+  });
+});
+
+describe('@INFRA-26 A later change to codeql.yml outside the config block still passes (@unit)', () => {
+  test('@INFRA-26 A later change to codeql.yml outside the config block still passes', () => {
+    const real = workflowText();
+    assert.doesNotThrow(() => checkWorkflowRule(real), 'the real workflow must pass first');
+    // The new cron differs from the current one, whatever a later branch has set it to.
+    let text = edit(real, /cron: '([^']*)'/, (_match, cron) =>
+      cron === '15 2 * * 3' ? "cron: '45 6 * * 2'" : "cron: '15 2 * * 3'",
+    );
+    text = edit(
+      text,
+      /(github\/codeql-action\/[\w-]+)@[0-9a-f]{40} # v\S+/g,
+      (_match, action) => `${action}@${anotherSha(real)} # v9.9.9`,
+    );
+    text = edit(
+      text,
+      /^( *)- uses: github\/codeql-action\/init@/m,
+      (match, indent) => `${indent}- name: Extra step\n${indent}  run: echo extra\n\n${match}`,
+    );
+    assert.doesNotThrow(() => checkWorkflowRule(text));
+  });
+});
+
+describe('@INFRA-26 A workflow that breaks an INFRA-23 promise still fails (@unit @security)', () => {
+  // Typed so that `change` is a string where the title is built; without it the rows mix strings, functions and
+  // regular expressions, and the type-aware lint rejects `${change}` in a template literal.
+  /** @type {Array<[string, (text: string) => string, RegExp]>} */
+  const rows = [
+    [
+      'the init and analyze steps pinned to two different SHAs',
+      (text) =>
+        edit(
+          text,
+          /(codeql-action\/init)@[0-9a-f]{40}/,
+          (_m, step) => `${step}@${anotherSha(text)}`,
+        ),
+      /pinned to different SHAs/,
+    ],
+    [
+      'the init step pinned to a tag instead of a full SHA',
+      (text) => edit(text, /(codeql-action\/init)@[0-9a-f]{40} # v\S+/, (_m, step) => `${step}@v4`),
+      /full 40-character commit SHA/,
+    ],
+    [
+      '"queries: security-extended" changed to "queries: default"',
+      (text) => edit(text, 'queries: security-extended', 'queries: default'),
+      /no longer has "queries: security-extended"/,
+    ],
+    [
+      '"build-mode: none" changed to "build-mode: autobuild"',
+      (text) => edit(text, 'build-mode: none', 'build-mode: autobuild'),
+      /no longer has "build-mode: none"/,
+    ],
+    [
+      'an extra key "paths:" added to the config block',
+      (text) =>
+        edit(
+          text,
+          '              - "**/*.fixture.*"',
+          '              - "**/*.fixture.*"\n            paths:\n              - "apps/**"',
+        ),
+      /not an indented - "<pattern>" entry/,
+    ],
+    [
+      'the comment line above "config" no longer naming INFRA-23 and D49',
+      (text) => edit(text, '# INFRA-23 (decision D49): test files', '# Test files'),
+      /not a comment naming INFRA-23 and D49/,
+    ],
+  ];
+  for (const [change, makeVariant, reason] of rows) {
+    test(`@INFRA-26 A workflow that breaks an INFRA-23 promise still fails: ${change}`, () => {
+      assertRuleFails(() => checkWorkflowRule(makeVariant(workflowText())), reason);
+    });
+  }
+});
+
+describe('@INFRA-26 A package.json that drops the INFRA-23 entry fails (@unit @security)', () => {
+  test('@INFRA-26 A package.json that drops the INFRA-23 entry fails', () => {
+    const real = readFileSync(join(ROOT, 'package.json'), 'utf8');
+    assert.doesNotThrow(() => checkPackageRule(real), 'the real package.json must pass first');
+    const text = edit(real, ` ${INFRA_23_SCRIPT_ENTRY}`, '');
+    assertRuleFails(() => checkPackageRule(text), INFRA_23_SCRIPT_ENTRY);
+  });
+});
+
+describe('@INFRA-26 A test file that needs a package beyond Node built-ins fails (@unit)', () => {
+  const rows = [
+    ["import YAML from 'yaml';", 'yaml'],
+    ["import { z } from 'zod';", 'zod'],
+    ["import x from '../../package.json';", '../../package.json'],
+  ];
+  for (const [line, specifier] of rows) {
+    test(`@INFRA-26 A test file that needs a package beyond Node built-ins fails: the line ${line} added`, () => {
+      const real = readFileSync(join(ROOT, SELF), 'utf8');
+      assert.doesNotThrow(() => checkImportsRule(real), 'the real test file must pass first');
+      assertRuleFails(() => checkImportsRule(`${real}\n${line}\n`), `"${specifier}"`);
+    });
+  }
+});
+
+describe('@INFRA-26 No permanent test compares a file with another ref (@unit)', () => {
+  /**
+   * Signs that a test reads a file from another ref. Each pattern is written so that its own source does not
+   * match it (an escaped slash, a character class), otherwise this file would fail its own check.
+   */
+  const REF_READS = [
+    ['a remote-tracking ref', /origin\//],
+    ['a quoted branch name', /['"`](?:main|master)['"`]/],
+    ['a call that shows a file at a ref', /git\s+show|['"`]show['"`]/],
+    ['the old file-at-ref helper', /file[O]nMain/],
+  ];
+
+  /**
+   * @param {string} text module source.
+   * @returns {string[]} the names of the signs found in the text (empty when it reads no other ref).
+   */
+  const readsAnotherRef = (text) =>
+    REF_READS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
+
+  test('@INFRA-26 rule: no test in this file reads main', () => {
+    const found = readsAnotherRef(readFileSync(join(ROOT, SELF), 'utf8'));
+    assert.deepEqual(found, [], `${SELF} reads another ref: ${found.join(', ')}`);
+  });
+
+  test('@INFRA-26 the other-ref check notices the old code', () => {
+    // The offending words are built from pieces so that this test's own text stays clean.
+    const old = {
+      'a remote-tracking ref': ['orig', 'in/', 'ma', 'in'].join(''),
+      'a quoted branch name': ["'", 'ma', 'in', "'"].join(''),
+      'a call that shows a file at a ref': ['g', 'it', ' ', 'sh', 'ow'].join(''),
+      'the old file-at-ref helper': ['file', 'On', 'Main'].join(''),
     };
-    for (const [name, text] of Object.entries(mutations)) {
-      assert.notEqual(
-        text,
-        base,
-        `mutation "${name}" changed nothing: the self-test proves nothing`,
-      );
-      assert.notEqual(differenceOutsideConfig(base, text), null, `rule 1 did not notice ${name}`);
+    for (const [name, text] of Object.entries(old)) {
+      assert.ok(readsAnotherRef(`const x = ${text};`).includes(name), `the check missed ${name}`);
     }
   });
 });
