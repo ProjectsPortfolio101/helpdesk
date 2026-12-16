@@ -153,6 +153,12 @@ function repairLink(link, { main, worktree, realWorktree }) {
   if (lstatSync(join(realParent, link.name), { throwIfNoEntry: false }))
     return { result: 'present', path };
 
+  // The place the target names, worked out from where the link would sit. The boundary comes before any lookup
+  // of that place, so a target that leaves the worktree (more "..", or a main checkout laid out deeper than
+  // the worktree) is never probed, let alone linked to, and is reported as outside whether it exists or not.
+  if (!isInside(realWorktree, resolve(realParent, link.target)))
+    return { result: 'unresolved', path, reason: 'outside-worktree' };
+
   // existsSync follows the link, so a link that dangles in the main checkout is not copied as a dangling one.
   const mainPath = join(main, ...rel, link.name);
   if (!existsSync(mainPath)) return { result: 'unresolved', path, reason: 'main-target-missing' };
