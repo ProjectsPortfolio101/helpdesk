@@ -709,6 +709,41 @@ describe('@INFRA-21 rule: a link target must stay inside the worktree (@unit @se
     });
   });
 
+  test('@INFRA-21 rule: a link whose absolute target lies outside the worktree is not created', () => {
+    withFixture({ mainLinks: ['L1'], wtLinks: ['L1'] }, (fx) => {
+      // An absolute target ignores the folder that holds the link, so it must be judged on its own: the
+      // neighbouring folder exists, in main and in the worktree, and is not inside the worktree.
+      symlinkSync(
+        fx.neighbour,
+        join(fx.main, 'node_modules', '.pnpm', APP, 'node_modules', 'escape'),
+      );
+      const neighbourBefore = snapshot(fx.neighbour);
+      const mainBefore = snapshot(fx.main);
+
+      const run = runBootstrap(fx);
+
+      const place = join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules', 'escape');
+      assert.equal(
+        lstatSync(place, { throwIfNoEntry: false }) === undefined,
+        true,
+        `a link was created at ${place}`,
+      );
+      assert.match(
+        run.output,
+        unresolvedLine(`${APP}/node_modules/escape`, 'outside-worktree'),
+        run.output,
+      );
+      assert.equal(
+        lastLine(run.stdout),
+        'worktree-bootstrap: created=0 present=1 unresolved=1 install=ok',
+        'summary',
+      );
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+      assert.deepEqual(snapshot(fx.neighbour), neighbourBefore, 'the neighbouring folder changed');
+      assert.deepEqual(snapshot(fx.main), mainBefore, 'the main checkout changed');
+    });
+  });
+
   test('@INFRA-21 rule: a main checkout laid out deeper than the worktree cannot make a link leave the worktree', () => {
     withFixture({ mainLinks: [], wtLinks: ['L1'] }, (fx) => {
       // The main checkout sits one folder deeper than the worktree. The same five ".." end in
