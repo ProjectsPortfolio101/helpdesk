@@ -25,10 +25,15 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--ignore-scripts', '--offline'];
 
-/** Prints `message` on standard error and ends the process with exit code 2 ("refused or could not start"). */
+/**
+ * Refuses to go on: throws an error whose message the code at the bottom prints on standard error before ending with exit
+ * code 2 ("refused or could not start"). Throwing, not exiting here, keeps one place that decides the exit code.
+ *
+ * @param {string} message what is wrong and what to do about it.
+ * @returns {never} always throws.
+ */
 function stop(message) {
-  process.stderr.write(`worktree-bootstrap: ${message}\n`);
-  process.exit(2);
+  throw new Error(message);
 }
 
 /**
@@ -160,50 +165,69 @@ function repairLink(link, { main, worktree, realWorktree }) {
   return { result: 'created', path };
 }
 
-const options = parseArgs(process.argv.slice(2));
+/**
+ * The whole run. Any error it throws, a refusal from `stop()` or an unexpected file-system error (EACCES, a
+ * race), is caught below: it is reported as one line and exit 2, never as a stack trace, because a
+ * crash exits 1 and exit 1 is the normal "links left unresolved" result (D46).
+ *
+ * @returns {number} the exit code: 0, 1 or 3 (a throw becomes 2 below).
+ */
+function run() {
+  const options = parseArgs(process.argv.slice(2));
 
-const worktreeInput = options.worktree ?? gitRevParse(process.cwd(), '--show-toplevel');
-if (!worktreeInput)
-  stop('not inside a git checkout; run it inside an agent worktree or pass --worktree <dir>');
-const worktree = realFolder(worktreeInput, 'worktree');
+  const worktreeInput = options.worktree ?? gitRevParse(process.cwd(), '--show-toplevel');
+  if (!worktreeInput)
+    stop('not inside a git checkout; run it inside an agent worktree or pass --worktree <dir>');
+  const worktree = realFolder(worktreeInput, 'worktree');
 
-let mainInput = options.main;
-if (!mainInput) {
-  // The shared .git folder sits directly inside the main checkout; a bare or renamed git folder is not handled.
-  const common = gitRevParse(worktree, '--path-format=absolute', '--git-common-dir');
-  if (!common || basename(common) !== '.git')
-    stop('cannot find the main checkout; pass --main <dir>');
-  mainInput = dirname(common);
+  let mainInput = options.main;
+  if (!mainInput) {
+    // The shared .git folder sits directly inside the main checkout; a bare or renamed git folder is not handled.
+    const common = gitRevParse(worktree, '--path-format=absolute', '--git-common-dir');
+    if (!common || basename(common) !== '.git')
+      stop('cannot find the main checkout; pass --main <dir>');
+    mainInput = dirname(common);
+  }
+  const main = realFolder(mainInput, 'main checkout');
+
+  // Checked before anything is read or started, so a refused run leaves no trace.
+  if (main === worktree) {
+    stop(`refusing to run in the main checkout (${worktree}); run it inside an agent worktree`);
+  }
+
+  const mainStore = join(main, 'node_modules', '.pnpm');
+  if (!lstatSync(mainStore, { throwIfNoEntry: false })?.isDirectory()) {
+    stop(`the main checkout has no node_modules/.pnpm folder (${mainStore}); install there first`);
+  }
+
+  const counts = { created: 0, present: 0, unresolved: 0 };
+  for (const link of mainLinks(mainStore)) {
+    const done = repairLink(link, { main, worktree, realWorktree: worktree });
+    counts[done.result] += 1;
+    if (done.result === 'unresolved')
+      process.stdout.write(`unresolved: ${done.path} (${done.reason})\n`);
+  }
+
+  // One install, after every link exists: it rewrites node_modules/.pnpm-workspace-state-v1.json, which still holds
+  // the main checkout's paths and would otherwise make pnpm start its own install (and fail on the lefthook step).
+  const install = spawnSync('pnpm', INSTALL_ARGS, {
+    cwd: worktree,
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  const installed = install.status === 0;
+
+  process.stdout.write(
+    `worktree-bootstrap: created=${counts.created} present=${counts.present} unresolved=${counts.unresolved} install=${installed ? 'ok' : 'failed'}\n`,
+  );
+  return !installed ? 3 : counts.unresolved > 0 ? 1 : 0;
 }
-const main = realFolder(mainInput, 'main checkout');
 
-// Checked before anything is read or started, so a refused run leaves no trace.
-if (main === worktree) {
-  stop(`refusing to run in the main checkout (${worktree}); run it inside an agent worktree`);
+// exitCode, not process.exit(): the summary line is written first and a piped stdout must be flushed, not cut off.
+try {
+  process.exitCode = run();
+} catch (error) {
+  process.stderr.write(
+    `worktree-bootstrap: ${error instanceof Error ? error.message : String(error)}\n`,
+  );
+  process.exitCode = 2;
 }
-
-const mainStore = join(main, 'node_modules', '.pnpm');
-if (!lstatSync(mainStore, { throwIfNoEntry: false })?.isDirectory()) {
-  stop(`the main checkout has no node_modules/.pnpm folder (${mainStore}); install there first`);
-}
-
-const counts = { created: 0, present: 0, unresolved: 0 };
-for (const link of mainLinks(mainStore)) {
-  const done = repairLink(link, { main, worktree, realWorktree: worktree });
-  counts[done.result] += 1;
-  if (done.result === 'unresolved')
-    process.stdout.write(`unresolved: ${done.path} (${done.reason})\n`);
-}
-
-// One install, after every link exists: it rewrites node_modules/.pnpm-workspace-state-v1.json, which still holds
-// the main checkout's paths and would otherwise make pnpm start its own install (and fail on the lefthook step).
-const install = spawnSync('pnpm', INSTALL_ARGS, {
-  cwd: worktree,
-  stdio: ['ignore', 'inherit', 'inherit'],
-});
-const installed = install.status === 0;
-
-process.stdout.write(
-  `worktree-bootstrap: created=${counts.created} present=${counts.present} unresolved=${counts.unresolved} install=${installed ? 'ok' : 'failed'}\n`,
-);
-process.exit(!installed ? 3 : counts.unresolved > 0 ? 1 : 0);
