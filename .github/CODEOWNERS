@@ -40,3 +40,10 @@
 /scripts/board-automation.mjs       @mhussain101
 /scripts/codeowners-check.mjs       @mhussain101
 /scripts/schedule-watchdog.mjs      @mhussain101
+# D33: the files that decide what pnpm installs and what a new worktree receives. Added 16 Dec 2026.
+/.worktreeinclude                   @mhussain101
+/.npmrc                             @mhussain101
+/pnpm-workspace.yaml                @mhussain101
+/pnpm-lock.yaml                     @mhussain101
+/package.json                       @mhussain101
+/.pnpmfile.*                        @mhussain101

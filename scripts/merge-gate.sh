@@ -202,8 +202,8 @@ if [ "$restricted" = yes ]; then
   # push moved it in the meantime (G-L3). --match-head-commit at the merge is the last line, this is the early one.
   head_again=$(gh pr view "$pr" --json headRefOid | jq -r '.headRefOid // ""') || fail "could not re-read the PR's head commit after listing its files"
   [ "$head_again" = "$early_head" ] || fail "the PR's head moved while the gate was reading its files (was ${early_head:0:12}, now '${head_again:0:12}'); run the gate again"
-  # Never through this gate: CODEOWNERS, this script, and everything under .claude/.
-  printf '%s\n' '^\.github/CODEOWNERS$' '^scripts/merge-gate\.sh$' '^\.claude(/|$)' > "$tmpd/never.rx"
+  # Never through this gate: CODEOWNERS, this script, .worktreeinclude, and everything under .claude/.
+  printf '%s\n' '^\.github/CODEOWNERS$' '^scripts/merge-gate\.sh$' '^\.claude(/|$)' '^\.worktreeinclude$' > "$tmpd/never.rx"
   # grep answers 0 (match), 1 (no match) or 2 and above (an error). Only 0 and 1 are answers (G-L1).
   grc=0; grep -Eq -f "$tmpd/never.rx" "$tmpd/files.txt" || grc=$?
   [ "$grc" -le 1 ] || fail "grep failed (exit $grc) while checking the changed files against the never-through-the-gate list; the gate will not guess"
