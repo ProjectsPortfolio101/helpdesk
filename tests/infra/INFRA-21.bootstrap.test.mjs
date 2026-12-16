@@ -1,6 +1,8 @@
 // INFRA-21 behaviour tests (@unit, @security): `node scripts/worktree-bootstrap.mjs` re-creates the symbolic
 // links that Claude Code's node_modules copy drops from an agent worktree, then runs one offline pnpm install
-// (docs/stories/INFRA-21.md, decision D45). Eight scenarios, the last one an outline of four rows.
+// (docs/stories/INFRA-21.md, decision D45). Eight scenarios, the last one an outline of four rows, then the
+// "rule:" tests that close the gaps the first code review found (unexpected file-system errors, a link target
+// that leaves the worktree, exit-code precedence, and the refusal and unresolved reasons).
 //
 // Every case is built in a temporary folder from os.tmpdir(): a fake main checkout, a worktree, a neighbouring
 // folder and a stand-in `pnpm` placed first on PATH. Nothing here reads or writes the real main checkout, the
@@ -160,6 +162,7 @@ function makeFixture({ mainLinks = ALL, wtLinks = [], absent = [], pnpmExit = 0 
   fx.cleanup = () => {
     unlock(fx.main);
     unlock(fx.neighbour);
+    unlock(fx.wt);
     rmSync(fx.root, { recursive: true, force: true });
   };
   return fx;
@@ -612,4 +615,301 @@ describe('@INFRA-21 The summary line and the exit code report what happened (@un
       );
     });
   }
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Rule tests added after the first code review. Same story tag; each is a boundary or branch of the
+// scenarios above (docs/stories/INFRA-21.md, Definitions "Unresolved" and "Exit codes").
+// ---------------------------------------------------------------------------------------------------
+
+describe('@INFRA-21 rule: unexpected file-system errors (@unit @security)', () => {
+  // chmod cannot forbid anything to the super-user, so these cases only mean something for a normal user
+  // (the CI runner and the Mac mini both are). The skip is explicit and carries its reason.
+  const NOT_ROOT = process.getuid?.() !== 0 ? false : 'running as root: chmod cannot block root';
+
+  /**
+   * Each case breaks one folder in a way that makes a read or a write fail with EACCES, so the script meets a
+   * file-system error that no scenario names. `break` receives the fixture and returns nothing.
+   */
+  const CASES = [
+    {
+      name: 'a package folder in the worktree cannot be read',
+      break: (fx) => chmodSync(join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules'), 0o000),
+    },
+    {
+      name: 'a package folder in the worktree cannot be written',
+      break: (fx) => chmodSync(join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules'), 0o555),
+    },
+    {
+      name: 'a package folder in the main checkout cannot be read',
+      break: (fx) => chmodSync(join(fx.main, 'node_modules', '.pnpm', APP, 'node_modules'), 0o000),
+    },
+  ];
+
+  for (const row of CASES) {
+    test(
+      `@INFRA-21 rule: an unexpected file-system error stops the run with exit 2 (${row.name})`,
+      {
+        skip: NOT_ROOT,
+      },
+      () => {
+        withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+          row.break(fx);
+          const run = runBootstrap(fx);
+          assert.equal(run.status, 2, `exit code (output: ${run.output})`);
+          assert.match(run.stderr, /worktree-bootstrap:/, `a message on stderr: ${run.stderr}`);
+          assert.doesNotMatch(
+            run.stderr,
+            /^\s+at .+:\d+:\d+\)?$/m,
+            `a stack trace is not a message: ${run.stderr}`,
+          );
+          assert.doesNotMatch(
+            run.stdout,
+            /^worktree-bootstrap: created=/m,
+            `no summary line may pretend the run finished: ${run.stdout}`,
+          );
+          assert.deepEqual(readPnpmLog(fx), [], 'pnpm must not be started after the error');
+        });
+      },
+    );
+  }
+});
+
+describe('@INFRA-21 rule: a link target must stay inside the worktree (@unit @security)', () => {
+  test('@INFRA-21 rule: a link whose relative target lands outside the worktree is not created', () => {
+    withFixture({ mainLinks: ['L1'], wtLinks: ['L1'] }, (fx) => {
+      // From the folder that holds the link, five ".." reach the folder that holds both checkouts, so the
+      // target is the neighbouring folder: it exists, in main and in the worktree, and is not in the worktree.
+      const escape = '../../../../../neighbour';
+      symlinkSync(escape, join(fx.main, 'node_modules', '.pnpm', APP, 'node_modules', 'escape'));
+      const neighbourBefore = snapshot(fx.neighbour);
+      const mainBefore = snapshot(fx.main);
+
+      const run = runBootstrap(fx);
+
+      const place = join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules', 'escape');
+      assert.equal(
+        lstatSync(place, { throwIfNoEntry: false }) === undefined,
+        true,
+        `a link was created at ${place}`,
+      );
+      assert.match(
+        run.output,
+        unresolvedLine(`${APP}/node_modules/escape`, 'outside-worktree'),
+        run.output,
+      );
+      assert.equal(
+        lastLine(run.stdout),
+        'worktree-bootstrap: created=0 present=1 unresolved=1 install=ok',
+        'summary',
+      );
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+      assert.deepEqual(snapshot(fx.neighbour), neighbourBefore, 'the neighbouring folder changed');
+      assert.deepEqual(snapshot(fx.main), mainBefore, 'the main checkout changed');
+    });
+  });
+
+  test('@INFRA-21 rule: a main checkout laid out deeper than the worktree cannot make a link leave the worktree', () => {
+    withFixture({ mainLinks: [], wtLinks: ['L1'] }, (fx) => {
+      // The main checkout sits one folder deeper than the worktree. The same five ".." end in
+      // <root>/deep from the main checkout (where the target exists, so the link looks sound there) and in
+      // <root> from the worktree, where <root>/neighbour exists but is outside the worktree.
+      const deepMain = join(fx.root, 'deep', 'main');
+      buildTree(deepMain, ['L1']);
+      mkdirSync(join(fx.root, 'deep', 'neighbour'));
+      const escape = '../../../../../neighbour';
+      symlinkSync(escape, join(deepMain, 'node_modules', '.pnpm', APP, 'node_modules', 'escape'));
+      assert.ok(
+        existsSync(join(deepMain, 'node_modules', '.pnpm', APP, 'node_modules', 'escape')),
+        'setup: the link must resolve in the main checkout',
+      );
+      const neighbourBefore = snapshot(fx.neighbour);
+
+      const run = runBootstrap(fx, { args: ['--worktree', fx.wt, '--main', deepMain] });
+
+      const place = join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules', 'escape');
+      assert.equal(
+        lstatSync(place, { throwIfNoEntry: false }) === undefined,
+        true,
+        `a link was created at ${place}`,
+      );
+      assert.match(
+        run.output,
+        unresolvedLine(`${APP}/node_modules/escape`, 'outside-worktree'),
+        run.output,
+      );
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+      assert.deepEqual(snapshot(fx.neighbour), neighbourBefore, 'the neighbouring folder changed');
+    });
+  });
+});
+
+describe('@INFRA-21 rule: exit-code precedence and refusals (@unit)', () => {
+  test('@INFRA-21 rule: a failed install and an unresolved link give exit 3 and install=failed', () => {
+    withFixture(
+      { mainLinks: ALL, wtLinks: ['L1', 'L4', 'L5'], absent: ['L2'], pnpmExit: 1 },
+      (fx) => {
+        const run = runBootstrap(fx);
+        assert.equal(
+          lastLine(run.stdout),
+          'worktree-bootstrap: created=1 present=3 unresolved=1 install=failed',
+          `summary (output: ${run.output})`,
+        );
+        assert.equal(run.status, 3, `exit code (output: ${run.output})`);
+        assert.match(
+          run.output,
+          unresolvedLine(`${APP}/node_modules/example-util`, 'main-target-missing'),
+          run.output,
+        );
+        assertLinkInPlace(fx.wt, 'L3', 'the link made before the install failed stays');
+      },
+    );
+  });
+
+  test('@INFRA-21 rule: a main checkout without node_modules/.pnpm exits 2 and starts nothing', () => {
+    withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+      rmSync(join(fx.main, 'node_modules'), { recursive: true });
+      const wtBefore = snapshot(fx.wt);
+      const run = runBootstrap(fx);
+      assert.equal(run.status, 2, `exit code (output: ${run.output})`);
+      assert.match(run.stderr, /worktree-bootstrap:/, `a message on stderr: ${run.stderr}`);
+      assert.doesNotMatch(run.stdout, /^worktree-bootstrap: created=/m, 'no summary line');
+      assert.deepEqual(readPnpmLog(fx), [], 'pnpm was started');
+      assert.deepEqual(snapshot(fx.wt), wtBefore, 'the worktree changed');
+    });
+  });
+
+  // Every option the script does not know, or knows but is given no value, ends in exit 2 before any work.
+  const BAD_OPTIONS = [
+    { label: 'an unknown option with a value', args: (fx) => ['--bogus', 'x'] },
+    { label: 'a force option, which does not exist', args: (fx) => ['--force'] },
+    { label: 'a loose argument', args: (fx) => ['somewhere'] },
+    { label: '--worktree without a folder', args: (fx) => ['--main', fx.main, '--worktree'] },
+    { label: '--main without a folder', args: (fx) => ['--worktree', fx.wt, '--main'] },
+  ];
+  for (const row of BAD_OPTIONS) {
+    test(`@INFRA-21 rule: a bad option exits 2 and starts nothing (${row.label})`, () => {
+      withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+        const wtBefore = snapshot(fx.wt);
+        const run = runBootstrap(fx, { args: row.args(fx) });
+        assert.equal(run.status, 2, `exit code (output: ${run.output})`);
+        assert.match(run.stderr, /worktree-bootstrap:/, `a message on stderr: ${run.stderr}`);
+        assert.deepEqual(readPnpmLog(fx), [], 'pnpm was started');
+        assert.deepEqual(snapshot(fx.wt), wtBefore, 'the worktree changed');
+      });
+    });
+  }
+});
+
+describe('@INFRA-21 rule: a scope folder that leads out of the worktree is not written through (@unit @security)', () => {
+  test('@INFRA-21 rule: a scope folder that is a link out of the worktree gets nothing written and is outside-worktree', () => {
+    withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+      // The scope folder "@example" of example-app in the worktree is a link to <root>/o1/o2/o3. Three ".."
+      // from there reach <root>, where the scoped link's target folder exists, so without the boundary check
+      // the script would create the link inside that outside folder.
+      const outside = join(fx.root, 'o1', 'o2', 'o3');
+      mkdirSync(outside, { recursive: true });
+      mkdirSync(join(fx.root, '@example+scoped@1.0.0', 'node_modules', '@example', 'scoped'), {
+        recursive: true,
+      });
+      const scopeFolder = join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules', '@example');
+      rmSync(scopeFolder, { recursive: true });
+      symlinkSync(outside, scopeFolder);
+      const outsideBefore = snapshot(join(fx.root, 'o1'));
+      const mainBefore = snapshot(fx.main);
+
+      const run = runBootstrap(fx);
+
+      assert.deepEqual(
+        snapshot(join(fx.root, 'o1')),
+        outsideBefore,
+        'something was written outside',
+      );
+      assert.deepEqual(readdirSync(outside), [], 'something was written inside the linked folder');
+      assert.deepEqual(snapshot(fx.main), mainBefore, 'the main checkout changed');
+      assert.equal(readlinkSync(scopeFolder), outside, 'the scope folder link was replaced');
+      assert.match(
+        run.output,
+        unresolvedLine(`${APP}/node_modules/@example/scoped`, 'outside-worktree'),
+        run.output,
+      );
+      assert.equal(
+        lastLine(run.stdout),
+        'worktree-bootstrap: created=4 present=0 unresolved=1 install=ok',
+        'summary',
+      );
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+    });
+  });
+});
+
+describe('@INFRA-21 rule: worktree-folder-missing (@unit)', () => {
+  test('@INFRA-21 rule: a package folder the worktree lacks is reported worktree-folder-missing and not made', () => {
+    withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+      const packageDir = join(fx.wt, 'node_modules', '.pnpm', APP);
+      rmSync(packageDir, { recursive: true });
+
+      const run = runBootstrap(fx);
+
+      for (const name of ['example-lib', 'example-util', '@example/scoped']) {
+        assert.match(
+          run.output,
+          unresolvedLine(`${APP}/node_modules/${name}`, 'worktree-folder-missing'),
+          run.output,
+        );
+      }
+      assert.equal(existsSync(packageDir), false, 'the missing package folder was invented');
+      assert.equal(
+        lastLine(run.stdout),
+        'worktree-bootstrap: created=2 present=0 unresolved=3 install=ok',
+        'summary',
+      );
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+    });
+  });
+
+  test('@INFRA-21 rule: a scope folder the worktree lacks is reported worktree-folder-missing and not made', () => {
+    withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+      const scopeFolder = join(fx.wt, 'node_modules', '.pnpm', APP, 'node_modules', '@example');
+      rmSync(scopeFolder, { recursive: true });
+
+      const run = runBootstrap(fx);
+
+      assert.match(
+        run.output,
+        unresolvedLine(`${APP}/node_modules/@example/scoped`, 'worktree-folder-missing'),
+        run.output,
+      );
+      assert.equal(existsSync(scopeFolder), false, 'the missing scope folder was invented');
+      assertLinkInPlace(fx.wt, 'L1', 'a link whose folder exists is still made');
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+    });
+  });
+
+  test('@INFRA-21 rule: a link whose target folder is missing in the worktree is reported worktree-folder-missing and not made', () => {
+    withFixture({ mainLinks: ALL, wtLinks: [] }, (fx) => {
+      // example-lib's own folder is what L1 and L4 point at; the copy dropped it from the worktree.
+      const targetFolder = join(fx.wt, 'node_modules', '.pnpm', 'example-lib@1.0.0');
+      rmSync(targetFolder, { recursive: true });
+
+      const run = runBootstrap(fx);
+
+      for (const id of ['L1', 'L4']) {
+        assertNoEntry(fx.wt, id, `link ${id} would dangle, so it must not exist`);
+        assert.match(
+          run.output,
+          unresolvedLine(`${LINKS[id].pkg}/node_modules/example-lib`, 'worktree-folder-missing'),
+          run.output,
+        );
+      }
+      assert.equal(existsSync(targetFolder), false, 'the missing target folder was invented');
+      assertLinkInPlace(fx.wt, 'L2', 'a link whose target folder exists is still made');
+      assert.equal(
+        lastLine(run.stdout),
+        'worktree-bootstrap: created=3 present=0 unresolved=2 install=ok',
+        'summary',
+      );
+      assert.equal(run.status, 1, `exit code (output: ${run.output})`);
+    });
+  });
 });
