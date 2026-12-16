@@ -520,6 +520,11 @@ describe('@INFRA-23 Checkable rules (@unit @security)', () => {
     checkPackageRule(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   });
 
+  // "INFRA-23 added no dependency", as an end state: this file needs no package outside Node (INFRA-26).
+  test('@INFRA-23 rule: the test file needs no package beyond Node built-ins', () => {
+    checkImportsRule(readFileSync(join(ROOT, SELF), 'utf8'));
+  });
+
   test('@INFRA-23 rule: no pattern matches a file in scripts or the workflows folder', () => {
     const list = exclusionList();
     assert.doesNotThrow(() => checkExclusionList(list));
