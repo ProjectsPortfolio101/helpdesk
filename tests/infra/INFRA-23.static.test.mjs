@@ -1,7 +1,8 @@
 // INFRA-23 static tests (@unit, @security): CodeQL scans product code and workflows, not test files
 // (docs/stories/INFRA-23.md, decision D49). Reads `.github/workflows/codeql.yml` as text (the `config` input of
 // the init step), `package.json` and `git ls-files`; carries a small matcher for CodeQL's glob rules, tried on
-// known paths first. Node built-ins only, no network, no Docker, no YAML dependency.
+// known paths first. The action pins are read, never hard-coded, so a Renovate bump of `github/codeql-action`
+// keeps the suite green. Node built-ins only, no network, no Docker, no YAML dependency.
 // Run: node --test tests/infra/INFRA-23.static.test.mjs (any working directory: every read is anchored to ROOT)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,6 @@ import assert from 'node:assert/strict';
 import { ROOT } from './lib/infra-03.mjs';
 
 const WORKFLOW = '.github/workflows/codeql.yml';
-const PINNED_ACTION_SHA = '915412ff23e8b7659517e607487dbeae018f2934';
 const INFRA_23_SCRIPT_ENTRY = 'tests/infra/INFRA-23.*.test.mjs';
 
 /** The seven patterns the story fixes (Definitions and values), in order. */
@@ -198,6 +198,75 @@ function readExclusionList(workflowText) {
     );
     return match[2];
   });
+}
+
+/**
+ * Hides the part of a `github/codeql-action` `uses:` line that a Renovate bump rewrites, `@<40-hex SHA> # v<version>`,
+ * and nothing else: the action name, the line's indent and every other line stay as they are.
+ *
+ * @param {string} line one workflow line.
+ * @returns {string} the line with the SHA and version replaced by placeholders, or the line unchanged when it is
+ *   not a pinned `github/codeql-action` step.
+ */
+const maskCodeqlPin = (line) =>
+  line.replace(
+    /^(\s*- uses: github\/codeql-action\/[\w-]+)@[0-9a-f]{40} # v\S+$/,
+    '$1@<sha> # v<version>',
+  );
+
+/**
+ * Checkable rule 1: where two versions of the workflow differ, ignoring the init step's `config` block with its
+ * comment line and the masked pin part of the `github/codeql-action` lines.
+ *
+ * @param {string} baseText the workflow on the default branch.
+ * @param {string} headText the workflow on this branch.
+ * @returns {string | null} a description of the first difference, or null when there is none.
+ * @throws {assert.AssertionError} when the head workflow has no `config` input yet.
+ */
+function differenceOutsideConfig(baseText, headText) {
+  /** The lines without the init step's config block and the single comment line above it, pins masked. */
+  const normalise = (text) => {
+    const lines = text.split('\n');
+    const range = configRange(lines);
+    const kept = range ? [...lines.slice(0, range.comment), ...lines.slice(range.blockEnd)] : lines;
+    return kept.map(maskCodeqlPin);
+  };
+  assert.ok(
+    configRange(headText.split('\n')),
+    'the init step has no "config" input: INFRA-23 is not built yet',
+  );
+  const before = normalise(baseText);
+  const after = normalise(headText);
+  const first = before.findIndex((line, i) => line !== after[i]);
+  if (first === -1 && before.length === after.length) return null;
+  return `near: ${after[Math.max(first, 0)] ?? '(end of file)'}`;
+}
+
+/**
+ * Scenario 5's pin check: the init and analyze steps are each pinned to a full 40-hex commit SHA, and to the
+ * same one. The SHA itself is not fixed here: Renovate bumps it in its own PRs.
+ *
+ * @param {string} text the workflow text.
+ * @returns {string} the shared SHA.
+ * @throws {assert.AssertionError} when a step is not pinned to a full SHA or the two SHAs differ.
+ */
+function assertPinnedToSameSha(text) {
+  const lines = text.split('\n');
+  const shas = ['init', 'analyze'].map((action) => {
+    const step = lines[stepRange(lines, `github/codeql-action/${action}`).start];
+    const match = /@([0-9a-f]{40})(?:\s|$)/.exec(step);
+    assert.ok(
+      match,
+      `github/codeql-action/${action} is not pinned to a full 40-character commit SHA`,
+    );
+    return match[1];
+  });
+  assert.equal(
+    shas[0],
+    shas[1],
+    'github/codeql-action/init and /analyze are pinned to different SHAs',
+  );
+  return shas[0];
 }
 
 /** The workflow on this branch, as text. */
@@ -394,13 +463,7 @@ describe('@INFRA-23 The workflow hands the list to CodeQL and changes nothing el
     assert.match(initText, /^\s+build-mode: none\s*$/m);
     assert.match(initText, /^\s+queries: security-extended\s*$/m);
 
-    for (const action of ['init', 'analyze']) {
-      const step = lines[stepRange(lines, `github/codeql-action/${action}`).start];
-      assert.ok(
-        step.includes(`github/codeql-action/${action}@${PINNED_ACTION_SHA}`),
-        `github/codeql-action/${action} is not pinned to ${PINNED_ACTION_SHA}`,
-      );
-    }
+    assertPinnedToSameSha(text);
   });
 });
 
@@ -409,24 +472,11 @@ describe('@INFRA-23 The workflow hands the list to CodeQL and changes nothing el
 
 describe('@INFRA-23 Checkable rules (@unit @security)', () => {
   test('@INFRA-23 rule: only the config input and its comment line change in the workflow', () => {
-    /** The workflow lines without the init step's config block and the single comment line above it. */
-    const withoutConfig = (text) => {
-      const lines = text.split('\n');
-      const range = configRange(lines);
-      if (!range) return lines;
-      return [...lines.slice(0, range.comment), ...lines.slice(range.blockEnd)];
-    };
-    const head = workflowText();
-    assert.ok(
-      configRange(head.split('\n')),
-      'the init step has no "config" input: INFRA-23 is not built yet',
-    );
-    const before = withoutConfig(fileOnMain(WORKFLOW));
-    const after = withoutConfig(head);
-    const firstDifference = before.findIndex((line, i) => line !== after[i]);
-    assert.ok(
-      firstDifference === -1 && before.length === after.length,
-      `${WORKFLOW} differs from main outside the config block and its comment, near: ${after[Math.max(firstDifference, 0)] ?? '(end of file)'}`,
+    const difference = differenceOutsideConfig(fileOnMain(WORKFLOW), workflowText());
+    assert.equal(
+      difference,
+      null,
+      `${WORKFLOW} differs from main outside the config block, its comment and the codeql-action pin SHAs, ${difference}`,
     );
   });
 
@@ -485,5 +535,68 @@ describe('@INFRA-23 Checkable rules (@unit @security)', () => {
     );
     const hidden = source.filter((file) => listExcludes(list, file));
     assert.deepEqual(hidden, [], `the list hides product source files: ${hidden.join(', ')}`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Self-tests of the pin masking and the pin check, on in-memory text (nothing committed as a fixture)
+
+describe('@INFRA-23 Pin handling is tried on in-memory workflows (@unit)', () => {
+  const NEW_SHA = 'a'.repeat(40);
+  /** The workflow on this branch, then the same text as a Renovate bump would leave it. */
+  const bumped = () =>
+    workflowText().replace(
+      /(github\/codeql-action\/[\w-]+)@[0-9a-f]{40} # v\S+/g,
+      `$1@${NEW_SHA} # v9.9.9`,
+    );
+
+  test('@INFRA-23 pin self-test: a bump of both pins passes scenario 5 and rule 1', () => {
+    const text = bumped();
+    assert.notEqual(text, workflowText(), 'the bump changed nothing: the self-test proves nothing');
+    assert.equal(assertPinnedToSameSha(text), NEW_SHA);
+    assert.equal(differenceOutsideConfig(workflowText(), text), null);
+  });
+
+  test('@INFRA-23 pin self-test: a mismatched, short or tag-only pin fails scenario 5', () => {
+    const text = workflowText();
+    const init = /(github\/codeql-action\/init)@[0-9a-f]{40}/;
+    assert.throws(
+      () => assertPinnedToSameSha(text.replace(init, `$1@${NEW_SHA}`)),
+      /pinned to different SHAs/,
+    );
+    assert.throws(
+      () => assertPinnedToSameSha(text.replace(init, `$1@${'a'.repeat(39)}`)),
+      /full 40-character commit SHA/,
+    );
+    assert.throws(
+      () => assertPinnedToSameSha(text.replace(init, '$1@v4')),
+      /full 40-character commit SHA/,
+    );
+  });
+
+  test('@INFRA-23 pin self-test: masking hides nothing but the pin SHA and version', () => {
+    const base = workflowText();
+    const mutations = {
+      'a changed queries line': base.replace('queries: security-extended', 'queries: default'),
+      'a changed build-mode line': base.replace('build-mode: none', 'build-mode: autobuild'),
+      'a changed action name': base.replace(
+        'github/codeql-action/analyze@',
+        'github/codeql-action/upload-sarif@',
+      ),
+      'a tag instead of a SHA': base.replace(
+        /(github\/codeql-action\/init)@[0-9a-f]{40} # v\S+/,
+        '$1@v4',
+      ),
+      'another action re-pinned': base.replace(/(actions\/checkout)@[0-9a-f]{40}/, `$1@${NEW_SHA}`),
+      'a line added': `${base.trimEnd()}\n# extra\n`,
+    };
+    for (const [name, text] of Object.entries(mutations)) {
+      assert.notEqual(
+        text,
+        base,
+        `mutation "${name}" changed nothing: the self-test proves nothing`,
+      );
+      assert.notEqual(differenceOutsideConfig(base, text), null, `rule 1 did not notice ${name}`);
+    }
   });
 });
