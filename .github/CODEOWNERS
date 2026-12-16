@@ -1,6 +1,11 @@
 # Gate G2: changes to these paths need Mohsin's approval before merge.
 # Enable "Require review from Code Owners" in the main branch protection rule.
 # Owner: @mhussain101 (org admin of ProjectsPortfolio101). The bot account must never be listed here.
+# No GitHub App is ever listed here either (D51, D52).
+
+# D52: every pull request needs Mohsin's approval until gate G4. This line must stay FIRST: GitHub applies the last
+# matching line, and every line below also names @mhussain101.
+*                                   @mhussain101
 
 /CLAUDE.md                          @mhussain101
 /BUILD-PLAN.md                      @mhussain101
