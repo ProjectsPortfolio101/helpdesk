@@ -160,6 +160,42 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   `auth-token.repository.ts`, `auth_two_factor` and `auth_recovery_code` from
   `two-factor.repository.ts`. A use case that needs a delete calls that file's function
   (`deleteAuthTokensForUser`, `deleteSecondFactor`); the clean-up job of K13 does too.
+
+  **The session cookie, and what a full backoff answers** (added 17 Dec 2026, IAM-01a: the
+  story proposed three values and no ADR held them).
+  1. **Name and attributes.** The session cookie is `__Host-helpdesk-session`, with `Secure`,
+     `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`. The name and the attributes are
+     constants in `apps/api/src/auth/`, and no setting weakens them (ADR 0008 E8.2, which
+     ARCH-08 adds and which names the CSRF cookie `__Host-helpdesk-csrf`).
+     `SessionCookie.name` is that constant,
+     not a name read back from Better Auth. The handler writes `Set-Cookie` itself from the
+     `SessionCookie` the use case returns (ADR 0008 E1), and the session hook reads this
+     name only, so the name on the wire is ours whatever Better Auth calls the cookie
+     inside. I could not verify whether Better Auth 1.7 puts a prefix of its own before a
+     custom cookie name when secure cookies are on: its cookie documentation, read on
+     17 Dec 2026, does not say. The check row reads the exact name from the response
+     header, so it fails if that happens.
+  2. **`Max-Age` is the absolute limit for the person's role**, in whole seconds, from the
+     constants of IAM-01a's session-lifetime rule in `packages/domain/src/auth/`: 604800
+     (7 days) for staff and 7776000 (90 days) for a customer today. No `Expires`. The cookie
+     is set when the session is created and never sent again to extend it: the idle limit
+     is the server's, read from the row on every request (K8 rule 3). So the browser never
+     holds the cookie longer than a session can live, and a person who closes the browser
+     is still signed in when they return, until the idle limit passes.
+  3. **A full backoff answers 429 with the delay it would have imposed.** A sign-in that
+     meets IAM-01a's held-request cap (three requests already waiting on a key) answers 429
+     `rate_limited` with `Retry-After` set to the delay that request would have waited: the
+     larger of its account value and its address value, the number the backoff itself
+     uses, in whole seconds and never under 1. The delay comes from the failure counts
+     alone, and a failure for an unknown address is counted like any other, so the header
+     says nothing about whether an account exists. It is not INFRA-11's formula (the time
+     until the oldest counted request leaves the window), which here could say 15 minutes.
+
+  Forecast: prevents a cookie that outlives its session or loses `__Host-`, and a client
+  told to come back at a time the backoff does not mean. All three are cheap to change; a
+  new cookie name signs everyone out once. No cost in money or operations. Nothing here
+  rests on one process or a local path: the counts are in Valkey, so G4 is not affected.
+  Revisit item 2 if Mohsin wants a closed browser to sign a person out (question 10).
 - **K7. Two-factor is our own code and tables** (IAM-02a). The Better Auth two-factor plugin is
   not enabled. `auth_two_factor`: the secret under AES-256-GCM from `node:crypto`, a key version,
   `verified` default false, `last_used_step`, `failed_count`, `locked_until`.
@@ -537,6 +573,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | After `revokeSessions` the next request with the old cookie is 401; the same person's account at B stays signed in | INFRA-10 | a deleted session opens a request, or B's session ends |
 | Every `revokeSessions` call, and a sign-out, leaves exactly one `session.revoked` row with `reason` and `sessions_revoked`, committed with the delete; the row's actor is the admin, and its target the person, when an admin ended the sessions (deactivation, role change, two-factor reset, the admin's session end), and its IP address and user agent are the admin's request's; after "keep this device signed in" every old cookie is 401 and the new one opens a request; a session past its limit (fake clock) is 401, its row is gone and no audit row was written; none of it touches the same person's sessions or audit rows at B | IAM-01a (sign-out, expiry), IAM-02a (replace), IAM-07 (a spy over every caller; the admin as actor), IAM-02b (the admin as actor of a reset) | an ending has no row or two, a row names the person as the actor of an admin's action, a caller deletes sessions another way, an old cookie survives a replace, an expiry is audited, or B changes |
 | With a pool of one connection, a sign-in held in its backoff (injected sleep) does not block a second request | IAM-01a | the second request waits |
+| The session cookie and the full backoff (added 17 Dec 2026, K6; fake clock and injected sleep, never a real wait). After a staff sign-in the response carries one `Set-Cookie` named `__Host-helpdesk-session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and `Max-Age=604800`, and no `Domain` and no `Expires`; a customer's has `Max-Age=7776000`; no `Set-Cookie` in the response has another session cookie name (none starts `better-auth` or `__Secure-`). A request that presents the cookie 11 hours later gets no `Set-Cookie` for it. With 7 failures counted and three sign-ins held for one account and address, a fourth answers 429 `rate_limited` with `Retry-After: 4` (IAM-01a's schedule: the eighth attempt waits 4 s), the same for an address with an account and one without, and `checkPassword` is not called. Two workspaces: the cookie A issued is 401 at B, and failures at A leave a sign-in at B undelayed | IAM-01a | the name, an attribute or the lifetime differs, the cookie is sent again, `Retry-After` is not the delay or differs between a real and an unknown account, or A's counts reach B |
 | The two-factor cipher: two encryptions of one secret for one person give different bytes (a fresh IV each time); `secret_enc` copied from person P to person Q in the same workspace, from A's row to the same person's row at B, or kept while `key_version` is changed, fails to decrypt and the code is refused, never accepted and never read as "not enrolled"; after the rotation run every row decrypts under the new version and its IV has changed | IAM-02a (the cipher), IAM-02b (the rotation run) | an IV repeats, a moved ciphertext decrypts, or a failed decryption opens the gate |
 | RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
 | A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
@@ -617,6 +654,13 @@ except where a line below says otherwise.
    person or changes their role. The admin sends a new invitation if one is wanted. It costs
    one more click in a rare case and closes a way back in for someone who was removed (K9,
    K10). Recommended: accept. What would change it: admins often re-inviting by mistake.
+10. New (17 Dec 2026), accept together: someone who closes the browser and comes back is
+    still signed in, until they have been away for the idle time you set (12 hours for
+    staff, 30 days for a customer) or the session reaches its longest life (7 or 90 days).
+    This is what those times in the PRD mean, so nothing new is decided (K6). Recommended:
+    accept. The other choice, signing out whenever the browser closes, would make a
+    customer sign in on every visit, whatever the 30 days say, and staff after every
+    restart of the browser.
 
 ## Context
 
