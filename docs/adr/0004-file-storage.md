@@ -59,7 +59,8 @@ Rules INFRA-02c and later stories follow literally:
 6. **Download.** Inside `withTenant`, the api loads the row by ID (another tenant gets 404 because
    RLS hides it), requires `scan_status = 'clean'`, and returns a presigned download URL. Links
    expire after 5 minutes. The api never lists the bucket and never accepts a key from a client.
-7. **Delete.** Object first, then the row. `attachment` has no cascading foreign key from
+7. **Delete.** Object first, then the row (how, and by which functions: ADR 0006 J5 and
+   ADR 0014 R21; pointer added 17 Dec 2026). `attachment` has no cascading foreign key from
    `comment` or `kb_article`, so a row cannot vanish while its file remains. Deleting a tenant
    deletes everything under `tenants/<tenant_id>/` first.
 8. **S3 API only, one PUT per upload.** Presigned URLs (SigV4). An upload is one presigned `PUT`
@@ -72,7 +73,9 @@ Rules INFRA-02c and later stories follow literally:
    upload link expires after 5 minutes, like a download link (rule 6). Its signature covers
    the header `If-None-Match: *` (besides `Content-Length` and `Content-Type`, ADR 0008 L4),
    so the client must send that header, and the store then refuses a `PUT` to a key that
-   already holds an object. The scan job reads the object once and scans those bytes. It
+   already holds an object. INFRA-02c states the headers the client must send in the
+   contract's description of `upload_url`, which is where a client reads them (added after
+   the delta reviews of that day). The scan job reads the object once and scans those bytes. It
    sets `clean` only on a row that is `pending`, and a row that has left `pending` is never
    scanned again: a key the scan job emptied (rule 5) can be written once more while its
    link lives, and that object is never served and goes with the retention job.
