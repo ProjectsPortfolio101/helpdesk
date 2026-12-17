@@ -93,19 +93,19 @@ sequenceDiagram
   A->>P: claim the token (single use, 5 minutes) and create a session
   A-->>S: 200 and the session cookie. The session is held and shows the holding page only.
   W->>P: issue the email_verification token (only its hash is stored)
-  W->>M: a confirmation email, link to /verify-email on the workspace host, token in the URL fragment
+  W->>M: a confirmation email, link to /verify-email on the workspace host,<br/>token and the address it was sent to in the URL fragment
   alt The link is opened in the browser that signed up
     M->>S: the page reads the fragment and asks getSession, and a held session answers
     S->>A: POST /auth/verify_email { token }, with the held session's cookie and CSRF header
     A->>P: one withTenant: lock the person, claim the token for that person, is_verified = true,<br/>activate_tenant() for an owner, end every session, create one new session, audit rows
     A-->>S: 200 and a new session cookie. Signed in. An owner then enrols a second factor.
   else The link is opened anywhere else (another device, a mail scanner, a preview)
-    M->>O: the page reads the fragment and asks getSession, which answers 401. It shows the sign-in form.
-    Note over O: No request has carried the token, and nothing has changed.
+    M->>O: the page reads the fragment and asks getSession, which answers 401. It shows the sign-in form,<br/>with the address from the link filled in.
+    Note over O: No request has carried the token or the address, and nothing has changed.
     O->>A: POST /auth/sign_in { email, password, verification_token }
     A->>P: one withTenant: lock the person, check the password. Wrong: a failed sign-in, the token untouched.<br/>Right: claim the token, is_verified = true, activate, end every session, create one new session
     A-->>O: 200 and the session cookie, or the generic 401
-    Note over S: The held session was ended. The holding page learns it from getSession (401)<br/>and shows the sign-in page.
+    Note over S: The held session was ended. The holding page learns it from getSession (401)<br/>and shows the sign-in form, with the address it was showing filled in (D84).
   end
   opt On the holding page, before the link is used (D79)
     S->>A: POST /auth/verify_email/resend, with the held session's cookie and CSRF header
