@@ -102,7 +102,9 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
 
 ## Amendment (ARCH-06, 11 Dec 2026): auth routes, the order of refusals, the hook order
 
-Accepted by Mohsin on 11 Dec 2026 with the step 2 plan and decisions D1 (a), D2 and D4 (a);
+Accepted by Mohsin on 11 Dec 2026 with the step 2 plan and decisions D1 (a), D2 and D4 (a)
+(replaced by D30 on 14 Dec 2026; E4 is unchanged by it, the hold rule is ADR 0005 K11 and K12;
+corrected 15 Dec 2026);
 effective when this amendment merges. It records the step 2 answers the architect's plan of
 11 Dec 2026 numbers A2 and A8 (the contract side), A5 (401 or 404) and A9 (hook order); the
 decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
@@ -164,21 +166,121 @@ that describes a schema to a caller who has no right to the operation.
   | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
   A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
-  code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 and the
-  origin-check refusal sit is not fixed here; INFRA-11, which builds both, states it for each. Row 7 is the use case's, never a hook's (E3: no
-  hook reads the body): it calls the pure rule (`canResetTwoFactor`, `canChangeTenantSettings`
+  code are stated by the story that builds the CSRF plugin (IAM-05b).
+
+  Where 429 and the origin refusal sit (corrected 15 Dec 2026; INFRA-11 builds both; this
+  replaces "is not fixed here"): both come after row 1 and before row 2. A cross-site request
+  to an unsafe public auth operation is 403 `origin_not_allowed` first. Then an exceeded `ip`
+  rule is 429 `rate_limited`, or 503 `unavailable` when the counter store does not answer.
+  Both come before the session lookup, so before any 401. An exceeded `workspace` rule is 429
+  after row 3 and before row 4. A `subject` rule (a value from the body or the signed-in
+  person) is the handler's, at row 7's place: the handler checks it before it calls the use
+  case, so before a transaction is opened and before a password or a token is hashed (added
+  15 Dec 2026). So a 429 from an `ip` or a `workspace` rule always comes before 400; only a
+  `subject` rule's 429 comes after it, with the other row 7 answers. One refusal can come
+  before row 1 itself: for a host the api has not looked up lately, slot 1 may answer 429
+  `rate_limited` or 503 `unavailable` without asking the database (E3, "Slot 1 and the
+  database"; added 15 Dec 2026). The same 503 answers a host lookup that times out or fails
+  (added 15 Dec 2026).
+
+  Row 7 is the use case's, never a hook's (E3: no hook reads the body): it calls the pure
+  rule (`canResetTwoFactor`, `canChangeTenantSettings`
   and the like) after validation and after the record is found, so such a 403 never comes
   before a 400 or a 404. Where a story has several row 7 checks it fixes their order. The order
   of row 7 against row 6 is not fixed here; the first story whose operation has both states it.
-- **E3. Auth hooks run before body validation.** Tenant context, session (or the visitor token:
-  section 5 has one auth hook that reads `access.kind`), verification hold, two-factor gate,
-  CSRF and capability run as `onRequest` hooks, in that order, before the body is parsed: six
-  slots. TEN-02 registers the order; the slots are filled by TEN-02 (tenant context), IAM-01a
-  (session), TEN-01 (verification hold), IAM-02a (two-factor gate), IAM-05b (CSRF) and IAM-05
-  (capability). None of them reads the body. A provider webhook is not one of them: it is verified on the raw bytes in
-  `preValidation` (finding M2, unchanged). **One transaction per use case, none per request**
-  (ADR 0005 K6): `tenant-context` only resolves the tenant ID; the session hook runs one short
-  `withTenant` to load the principal; the use case opens its own.
+- **E3. Auth hooks run before body validation.** Tenant context, origin check, rate limit (`ip`
+  rules), session (or the visitor token: section 5 has one auth hook that reads `access.kind`),
+  verification hold, two-factor gate, CSRF, capability and rate limit (`workspace` rules) run as
+  `onRequest` hooks, in that order, before the body is parsed: nine slots. TEN-02 registers the
+  nine names in order; the slots are filled by TEN-02 (tenant context), INFRA-11 (origin check
+  and both rate-limit slots), IAM-01a (session), TEN-01 (verification hold), IAM-02a (two-factor
+  gate), IAM-05b (CSRF) and IAM-05 (capability). (Corrected 15 Dec 2026: this list had six
+  slots and did not place the origin check or the rate limits.)
+
+  | Slot | Hook name | What it does | Filled by |
+  | --- | --- | --- | --- |
+  | 1 | `tenantContext` | tenant context | TEN-02 |
+  | 2 | `originCheck` | origin check | INFRA-11 |
+  | 3 | `rateLimitIp` | rate limit, `ip` rules | INFRA-11 |
+  | 4 | `sessionOrVisitorToken` | session, or the visitor token | IAM-01a |
+  | 5 | `verificationHold` | verification hold | TEN-01 |
+  | 6 | `twoFactorGate` | two-factor gate | IAM-02a |
+  | 7 | `csrfCheck` | CSRF | IAM-05b |
+  | 8 | `capabilityCheck` | capability | IAM-05 |
+  | 9 | `rateLimitWorkspace` | rate limit, `workspace` rules | INFRA-11 |
+
+  The hook names are identifiers, not descriptions (added 15 Dec 2026). TEN-02 keeps the nine,
+  in this order, in one frozen list, `ON_REQUEST_SLOTS`, in `apps/api`, and registers one
+  named function per slot; the function's `name` is the hook name. A slot whose story has not
+  merged is a function of that name that does nothing. A later story fills in its own slot
+  and never adds, renames or moves one: a tenth slot is a change to this ADR.
+
+  None of them reads the body. A provider webhook is not one of them: it is verified on the
+  raw bytes in `preValidation` (finding M2, unchanged). **One transaction per use case, none
+  per request** (ADR 0005 K6): `tenantContext` (slot 1; the name corrected 15 Dec 2026) only
+  resolves the tenant ID; the session hook runs one short `withTenant` to load the principal;
+  the use case opens its own.
+
+  **Slot 1 and the database (added 15 Dec 2026).** Slot 1 runs before every limit, and
+  finding the workspace from the host is a query (`resolve_tenant_by_subdomain`, ADR 0005).
+  A flood of made-up workspace hosts must not be able to use up the connection pool that
+  every workspace shares. Three rules:
+  1. **A cache.** Slot 1 looks a host up through a cache in the api process that remembers
+     both a found workspace and "no such workspace". Its key is the normalised host: the
+     `Host` header's host name in lower case, with no port and no trailing dot. Slot 1
+     normalises once and uses that one string for the cache, for sharing a query (rule 2),
+     for the subdomain it hands the query and for the entry a handler deletes, so two
+     spellings of one host are one entry and one query (added 15 Dec 2026). The cache holds
+     at most 10,000 entries and drops the least recently used one first. A found entry is
+     used for at most 60 seconds and a not-found entry for at most 10 seconds, by an injected
+     clock. So 60 seconds is the longest a suspended, renamed or newly activated workspace is
+     served on its old answer. The handler of an operation that creates a workspace, or
+     changes its subdomain or its activation, deletes that host's entry once its use case has
+     returned (TEN-01: signup and email verification), so the signup journey never waits for
+     the cache.
+  2. **One lookup at a time.** Lookups the cache cannot answer run one after another, so host
+     lookups hold at most one pooled connection per process. Requests for the same host
+     share one query. When 100 lookups are already waiting, the next is answered 503
+     `unavailable` at once. Each lookup runs under a Postgres statement timeout of 2 seconds,
+     set for that lookup only (`SET LOCAL statement_timeout` in the lookup's own short
+     transaction, never on the pool), so one stuck query cannot hold the line. A lookup that
+     times out or fails is answered 503 `unavailable`, for every request that shares it, and
+     nothing is cached (added 15 Dec 2026).
+  3. **A limit per address.** The rule is `host_lookup_ip`, in INFRA-11's limiter: 30 per
+     client address per minute. The address is `request.clientIp`, which INFRA-11 makes
+     readable in slot 1. The order is cache, count, line, query. For a request the cache
+     cannot answer, slot 1 first takes one from the address's count, in one atomic step in
+     the counter store (add one and read the new total in a single operation, never a read
+     followed by a write), before the request joins the line of rule 2. If the new total is
+     over 30, the request is answered 429 `rate_limited` without a query. Otherwise the
+     lookup goes ahead, and slot 1 gives the one back, again in one atomic step, only when
+     the query finds a workspace. A not-found answer, a refusal and a failed lookup are not
+     given back. So a burst is counted before its first query, and traffic to real
+     workspaces holds a count only until its lookup returns. (Corrected 15 Dec 2026: the count
+     rose only after a query had found no workspace, so requests sent together all passed
+     the check before any of them was counted.) If the counter store does not answer, the
+     lookup goes ahead, and a give-back that fails is dropped: this limit fails open, unlike
+     the `ip` rules of slot 3, because failing closed here would take every workspace down
+     with the counter store. The limit counts requests from browsers and other outside
+     callers only. A call the web server makes while it builds a page is
+     bounded by rules 1 and 2 alone, because all such calls come from one address and would
+     share one count.
+
+  TEN-02 builds rules 1 and 2, and INFRA-11 adds rule 3. Options: a limit with no cache
+  (every request to a busy workspace still costs a query); the cache in Valkey (a network
+  call on every request to save a query on an indexed column, and shared state to clear);
+  the cache in the process (chosen). Forecast: prevents an anonymous flood from stalling
+  every workspace. Cheap to change (one plugin). G4: the cache and the line are state inside
+  one process, on purpose. Each api instance has its own, nothing has to be shared, and the
+  cost is the 60 seconds above; it does not block the move. Not prevented: a flood from many
+  addresses can fill the line of rule 2 with made-up hosts, and real hosts that are not in
+  the cache then wait or get 503 while cached ones are served. Revisit when that is seen,
+  with a limit at the edge in front of the api. Accepted with the count-first order of rule 3
+  (added 15 Dec 2026): when more than 30 requests from one address are in flight at the same
+  moment, all for hosts the cache cannot answer, the 31st gets 429 even if every host is
+  real. Each count comes back when its lookup returns, within milliseconds. An office behind
+  one address meets this only if 31 of its requests arrive in the instant its host's
+  60-second entry has run out.
 - **E4. Held sessions: two marks, both default deny.**
   1. **Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
      marked `allowed_while_unverified`; every unmarked one answers 403
@@ -242,6 +344,9 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
+| A test reads the `name` of each `onRequest` hook function of `buildApp()` and compares them, in order, with `ON_REQUEST_SLOTS`, and compares `ON_REQUEST_SLOTS` with the nine hook names of E3's table written out in the test (added 15 Dec 2026; corrected 15 Dec 2026 to compare identifiers) | TEN-02 (the list), INFRA-11 (its three) | a hook is out of order, renamed or outside the list |
+| Slot 1's cache and line (E3, "Slot 1 and the database", rules 1 and 2; fake clock, a spy on the lookup query): a second request for a known host inside 60 s runs no query and one at 60 s plus 1 ms does; an unknown host is remembered for 10 s; after 10,001 different hosts the cache holds 10,000; with a pool of two and one connection held by the test, 50 requests for 50 hosts not in the cache all finish and never hold the second connection twice at once; with 100 lookups waiting the next gets 503 `unavailable`; a host looked up as unknown answers for its workspace at once after signup creates it. Two workspaces: A's host never resolves to B, and deleting A's entry leaves B's (added 15 Dec 2026). A known host sent again in upper case, with a port and with a trailing dot runs no second query and adds no second entry. Inside the lookup's transaction `SHOW statement_timeout` reads `2s`, and on the same pooled connection afterwards it reads the pool's own value; a lookup whose query is refused with Postgres's timeout code `57014` (thrown by a stub, no real wait) is answered 503 `unavailable` and leaves no entry (the last two sentences added 15 Dec 2026) | TEN-02 (TEN-01 the signup and verification clause) | a cached host costs a query, an entry outlives its time, lookups take more than one connection, one workspace's entry answers for another, two spellings of one host cost two queries, or a lookup can run without its timeout |
+| Slot 1's limit (rule 3; fake clock, a spy on the lookup query): 100 requests from one address for 100 different unknown hosts, sent at once (all 100 are started before any is answered, and the spy holds the first query open until all 100 have reached slot 1), run at most 30 lookup queries, and the other 70 get 429 `rate_limited`; the same 100 sent one after another inside a minute also run at most 30; a request from a second address is still looked up; after 100 requests, one after another, for known hosts, in the cache or not, the address's count is 0; with the counter store stopped the lookups go ahead (added 15 Dec 2026; corrected 15 Dec 2026: the requests are sent at once, and the count is read back after found hosts) | INFRA-11 | a flood of unknown hosts from one address costs more than 30 queries a minute, sent together or one by one; a found host keeps its count; or a stopped counter store refuses real workspaces |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026).** Sending another workspace's
 ID in a request is refused as a malformed request (400), not with its own message (422):
@@ -866,8 +971,14 @@ review kept or changed; every later story follows them.
 | Every ticket field classified; every event name has a schema | `tsc` (`TICKET_FIELD_HISTORY`, `outboxEventSchemas`) | a `Ticket` field or an event name is added without one |
 | Audit actions are an allowlist | same test file | an action is not `thing.verb`, a key is not snake_case, or a key names a secret, token, password or reset link |
 
-Follow-up checks owned by later stories: TEN-01 adds an apps/api test that every contract
-operation has a route and no route exists outside the contract; IAM-05 tests the public list,
+Follow-up checks owned by later stories: IAM-05 adds an apps/api test
+(`route-capabilities.integration.test.ts`) that no route exists outside the contract: every
+registered route is one contract operation, with its method and path, and names a capability or
+is on the public list (**corrected 15 Dec 2026:** this was TEN-01's, together with "every
+contract operation has a route", which cannot hold while most of the contract is unbuilt). The
+other half is a release check: the same test lists the contract operations that have no route,
+reports the count without failing, and at G3 the list is empty or each remaining operation is
+named in the G3 file with its reason. IAM-05 also tests the public list,
 that every `x-audience: staff` operation answers 403 to an end user, that a public operation
 without `session: 'optional'` ignores a session cookie, and that no operation accepts a second
 credential; AI-02b tests the event order of the draft stream; CHT-01 tests the bootstrap checks;
@@ -900,8 +1011,8 @@ to that story's acceptance criteria.
 | L9 | IAM-01, IAM-07, TEN-05, AI-01, PRV-03, RPT-02, RUL-07, the ownership-transfer story | add the missing audit actions (password change and reset, invite, deactivation, ownership transfer, settings, exports, automations, macros) |
 | N1 | this PR (backend-dev) | `PATCH /users/me`: `name` refuses control characters, `timezone` is an IANA zone, `locale` is a BCP 47 tag (`src/schemas/user-field-hardening.test.ts`) |
 | N1 | IAM-07, CHT-02, TKT-01b | the same name rule (no control characters) on the other name fields: `CreateUserRequest.name` and `UpdateUserRequest.name` (IAM-07); `StartChatRequest.name` (CHT-02); `CreateTicketRequest.requester.name` (TKT-01b). Reuse the one schema `PATCH /users/me` uses, never a second regex |
-| N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
-| N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
+| N3 | TEN-02 (#14), which adds the `errors` plugin and the logger to `apps/api`; the worker's logger uses the same serialiser (corrected 15 Dec 2026: this named INFRA-02b (#141), "or whichever story first adds" them) | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
+| N4 | IAM-05 (**superseded, ARCH-06:** IAM-05b, split from IAM-05 on 11 Dec 2026, D5; corrected 15 Dec 2026) | a lint rule, not a review rule: ESLint refuses a `ProblemError` whose `detail` is not a string literal or a template that interpolates only a field name, switched on for `apps/api` and `packages/services`; `detail` reaches the client as written. (Corrected 15 Dec 2026, answer A7 as written: this said "a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text".) Checkable form: the `detail` argument is a string literal, or a template literal in which every `${...}` is the identifier `field` or a member access ending in `.field`; anything else fails, a cast included. There is no exception: `/readyz` uses a literal `detail` and names each failing dependency in `errors[].code`, from the fixed set `postgres_unreachable`, `valkey_unreachable`, `storage_unreachable`, with `field` `""` (INFRA-02b). The alternative, a rule that reads TypeScript types so that `/readyz` could keep dependency names in `detail`, was not taken: it also needs a rule against `as` casts, and a custom rule that reads types, which the slim ESLint layer does not have today |
 | N5 | test-engineer, this PR or ARCH-02b | Proved at the function level by `src/generate/loose-problem-schema.test.ts`: a loose object on either side of an intersection, in a field inside one, in an array and in a union, `.passthrough()` and `.catchall()` are found; `Problem` and `StaleTicketProblem` are clean. Still to add: one case in `src/generate/problem-schema-refusal.test.ts` that the generator itself throws for a loose object inside an intersection (today it proves the loose root only) |
 | no-store | IAM-05 (**superseded, ARCH-06:** IAM-05b, here and in "Until IAM-05 merges") | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
 
