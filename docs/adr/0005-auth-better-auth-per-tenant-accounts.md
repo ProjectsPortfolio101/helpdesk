@@ -5,16 +5,19 @@
 - Story: ARCH-02c (#112). Closes the "auth spike" condition in ADR 0001.
 - **Amended by ARCH-06 (11 Dec 2026):** one person table (`"user"`), no `membership`, our own
   tokens and two-factor, the unverified-owner rule. Accepted by Mohsin on 11 Dec 2026 (D1 (a),
-  D4 (a)); effective when the amendment merges. Corrected on 13 Dec 2026 after the code and
-  security reviews of PR #258; each correction is dated where it stands, and K13 (the clean-up
-  of ended sign-in rows) is new. See "Amendment" below. Lines it replaces are
-  marked **Superseded (ARCH-06)** where they stand.
+  D4 (a)); effective when the amendment merges. **D4 (a) was replaced by D30 on 14 Dec 2026**
+  (PRD PR #287): the owner is held from the first sign-in and there is no 24-hour window. K11,
+  K12 and their checks are corrected where they stand (corrected 15 Dec 2026). Corrected on
+  13 Dec 2026 after the code and security reviews of PR #258; each correction is dated where
+  it stands, and K13 (the clean-up of ended sign-in rows) is new. See "Amendment" below.
+  Lines it replaces are marked **Superseded (ARCH-06)** where they stand.
 - Longer than one page on purpose: the spike code is deleted, so this file carries its evidence.
 
 ## Amendment (ARCH-06, 11 Dec 2026): one person table, our own tokens and two-factor, unverified accounts
 
 Accepted by Mohsin on 11 Dec 2026 (decisions D1 (a) and D4 (a), and defaults 1 to 14 of the step 2
-plan); effective when this amendment merges. Longer than a page on purpose: it is the brief for
+plan; D4 (a) was replaced by D30 on 14 Dec 2026, corrected 15 Dec 2026); effective when this
+amendment merges. Longer than a page on purpose: it is the brief for
 INFRA-10, TEN-01, IAM-01, IAM-02, IAM-05 and IAM-07 and their splits. Option A of this ADR (Better
 Auth 1.7.29, per-workspace rows, RLS underneath) stands. What changes is how much Better Auth
 does: password sign-in, session cookies and session lookup now, social sign-in in V1. Tokens,
@@ -30,7 +33,7 @@ already has rules A1 to A5). The stories build from the rules, not from the plan
 | A1: auth tables, no `auth_user`, no `membership`, our own two-factor | K1 to K4, K7, the stop rule | |
 | A2: links, credentials and sessions | K5, K6, K8 | ADR 0008 E1 |
 | A4: how "deactivated" is stored | K9, K10 | ADR 0009 amendment |
-| A8: unverified accounts, with decision D4 (a) | K11, K12 | ADR 0008 E4 |
+| A8: unverified accounts, with decision D30 (14 Dec 2026; it replaced D4 (a); corrected 15 Dec 2026) | K11, K12 | ADR 0008 E4 |
 | A9: one transaction per use case, not per request | K6 | ADR 0008 E3 |
 | Not a step 2 answer: the security review of PR #258, finding 3 (13 Dec 2026) | K13 | ADR 0006 J6 |
 
@@ -55,9 +58,9 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 | | (c) Drop Better Auth now | No upgrade risk | A stack change with no spike behind it. Kept as the fallback behind the stop rule |
 | Email links | Our own single-use hashed tokens (chosen) | Single use, stored hashed, sent by POST: Mohsin's G0 condition | One table and about 80 lines of ours |
 | | Better Auth's verification and reset | No code of ours | Reported as opened by GET and not single use. I could not verify either against 1.7.29 (check `node_modules/better-auth/dist` once INFRA-10 installs it); the choice does not depend on it |
-| Unverified owner (D4) | (a) Admin area for 24 hours, nothing public until verified (chosen) | Matches the PRD scenario; meets the G0 condition "verified before the help centre is public" | A guard and a workspace flag to build |
-| | (b) Held at once, like customers | Simplest | The PRD's 24-hour scenario would mean nothing; needs a PRD edit |
-| | (c) Full use for 24 hours, public pages included | Fastest start | Fails the G0 condition |
+| Unverified owner (D30, 14 Dec 2026; replaces D4) | (b) Held at once, like customers: only the verify screen until the email is verified (chosen, D30; corrected 15 Dec 2026) | No clock and no grace number; an unverified workspace can send nothing through our mail service; the PRD scenario was changed to match (PR #287) | A new owner cannot look round the admin area before opening their mail |
+| | (a) Admin area for 24 hours, nothing public until verified (chosen on 11 Dec 2026 as D4 (a); **superseded by D30**, corrected 15 Dec 2026) | A faster first look | A clock, a grace number and a second state to test; an unverified owner could invite and reply for 24 hours |
+| | (c) Full use for 24 hours, public pages included (rejected; no 24-hour window under D30, corrected 15 Dec 2026) | Fastest start | Fails the G0 condition |
 | Public surfaces before the owner verifies (K12) | Refused in the `tenant-context` plugin unless the operation's public-list entry is marked (chosen, 13 Dec 2026) | Default deny: an operation nobody marked is refused, and one test generated from the contract covers every later public story | One field, one branch in the plugin and one lint rule, in TEN-01 (about a quarter of a dev-day) |
 | | Each public story adds its own check (as first written) | No code in TEN-01 | A story that forgets serves an unverified workspace, and a test that uses an activated workspace does not notice |
 
@@ -99,7 +102,7 @@ request" breaks on the first use case that opens its own. F5: no migration defin
 
   | Table | What it holds | Built by |
   | --- | --- | --- |
-  | `auth_session` | Better Auth's sessions; the token is stored as its SHA-256 (the wrapper of this ADR) | INFRA-10 |
+  | `auth_session` | Better Auth's sessions; the token is stored as its SHA-256 (the wrapper of this ADR). Columns beyond Better Auth's own: `last_seen_at timestamptz NULL` with no default. No `ip_address` column: INFRA-10 sets `advanced.ipAddress.disableIpTracking: true`, and the one fallback shape allowed is in K13.5. No time column defaults to `now()` (added 15 Dec 2026; the `ip_address` sentence corrected 15 Dec 2026) | INFRA-10 |
   | `auth_account` | Better Auth's credential rows (the argon2id password hash; provider links in V1) | INFRA-10 |
   | `auth_verification` | Better Auth's own scratch table. The library and V1 social sign-in need it; no MVP flow writes it | INFRA-10 |
   | `auth_token` | Our single-use tokens (K5) | INFRA-10 |
@@ -142,14 +145,21 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   the use case opens its own `withTenant`. **A backoff delay never holds a database
   connection. One argon2id run inside a port call does** (corrected 13 Dec 2026: `checkPassword`
   and `setPassword` hash inside the caller's `tx`, so the earlier sentence "or a password hash"
-  was false as the port is designed). It is bounded by the sign-in rate limits (INFRA-11) and
-  the held-request cap (IAM-01a). Cost: under a flood each in-flight hash holds one pool
-  connection for the length of one hash; that length is not measured. Follow-up: the first
-  `@perf` story measures it and sizes the pool. `packages/services/src/identity/` also holds
+  was false as the port is designed). For one address it is bounded by `signin_ip` (20 per IP
+  per minute, IAM-01a, through INFRA-11) and the held-request cap (IAM-01a). A flood from many
+  addresses is not bounded by either; the first `@perf` story measures it and decides whether
+  concurrent hashes need a cap (corrected 15 Dec 2026). Cost: under a flood each in-flight
+  hash holds one pool connection for the length of one hash; that length is not measured.
+  Follow-up: the first `@perf` story measures it and sizes the pool.
+  `packages/services/src/identity/` also holds
   `issueAuthToken`, `claimAuthToken`, `revokeSessions(tx, userId, reason, audit)` (K8) and
   `findActivePrincipal`, and
   `findValidAuthToken(tx, hash, purpose, now)`, which IAM-02a adds: it reads a token without
   claiming it (the pending second step survives a wrong code and is claimed on success).
+  Each auth table is written from one repository file (added 15 Dec 2026): `auth_token` from
+  `auth-token.repository.ts`, `auth_two_factor` and `auth_recovery_code` from
+  `two-factor.repository.ts`. A use case that needs a delete calls that file's function
+  (`deleteAuthTokensForUser`, `deleteSecondFactor`); the clean-up job of K13 does too.
 - **K7. Two-factor is our own code and tables** (IAM-02a). The Better Auth two-factor plugin is
   not enabled. `auth_two_factor`: the secret under AES-256-GCM from `node:crypto`, a key version,
   `verified` default false, `last_used_step`, `failed_count`, `locked_until`.
@@ -175,14 +185,21 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   three separate settings; `config/env.ts` refuses to start if any two-factor key equals the
   cookie-signing key, or if `RECOVERY_CODE_KEY` equals the cookie-signing key or any two-factor
   key.
-- **K8. Ending sessions.** `revokeSessions(tx, userId, reason, audit: { actor, request? })` is a
-  plain `DELETE FROM auth_session WHERE user_id = $1` returning the count. `audit` carries who
+- **K8. Ending sessions.** `revokeSessions(tx, userId, reason, audit: { actor, request })` is a
+  plain `DELETE FROM auth_session WHERE user_id = $1` returning the count, run after the
+  function has taken the person lock itself (rule 4; added 15 Dec 2026). `audit` carries who
   ended the sessions and from where: the `actor` and `request` values of `recordAuditEvent`
   (ADR 0007 section 3), passed through unchanged (corrected 13 Dec 2026, code review of
-  PR #258, finding 1; the three-argument form could not name the actor). It is safe because the
-  cookie cache is off (decision 5) and no secondary storage is set, so every request reads the
-  row. Three rules make it the one way a session ends (corrected 13 Dec 2026 with decision D9;
-  under D8 the audit log is the only record of an ended session):
+  PR #258, finding 1; the three-argument form could not name the actor). `request` is
+  required: the request's IP address and user agent, or an explicit `null` from a caller that
+  has no HTTP request (corrected 15 Dec 2026, IAM-01a: an optional field let a caller inside a
+  request lose both without an error). Only code under `apps/worker/**` writes that `null`;
+  in `apps/api` one helper builds the value (ADR 0007 section 3; added 15 Dec 2026). It is
+  safe because the cookie cache is off (decision 5) and no secondary storage is set, so every
+  request reads the row. Rules 1 to 3 make it the one way a session ends (corrected
+  13 Dec 2026 with decision D9; under D8 the audit log is the only record of an ended
+  session); rule 4 is the lock rule (corrected 15 Dec 2026: this line counted three rules
+  above a list of four):
   1. **Every ending is audited.** Every `revokeSessions` call writes one `session.revoked` row
      in the same transaction, with the details `reason` (the fixed code its caller passed:
      `password_reset`, `role_changed`, `deactivated`, `two_factor_reset`,
@@ -194,7 +211,8 @@ request" breaks on the first use case that opens its own. F5: no migration defin
      the same actor and request as the row of the action that caused the ending.** An admin
      who deactivates Aisha is the actor and Aisha is the target; a person who confirms their
      own second factor is both. For a password reset, where nobody is signed in, the actor is
-     the one IAM-01b gives its `password.reset` row. The function reads nothing from an
+     the person whose password was reset, as `user` (D29, 14 Dec 2026; corrected 15 Dec 2026):
+     the link went to their address. The function reads nothing from an
      ambient request context (K6), and `audit` is required, so a call without it does not
      compile. The parameter and the write arrive together, in the story that adds the write
      (IAM-01a by its refinement, once INFRA-12's `recordAuditEvent` exists); until then the
@@ -212,7 +230,61 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   3. **An expiry deletes the row and writes nothing.** The session hook treats a session past
      its idle or absolute limit as no session (401) and deletes it; no audit row is written, so
      the access log (PRV-04) cannot show "session expired". Mohsin accepted this (D9);
-     recording it would be a new audit action and a new decision.
+     recording it would be a new audit action and a new decision. Idle time is counted from
+     `coalesce(last_seen_at, created_at)` (added 15 Dec 2026): `last_seen_at` is NULL until
+     the session is first presented (K4).
+  4. **A sign-in and a credential change for one person never overlap** (added 15 Dec 2026,
+     from the security consult of 14 Dec 2026). Two functions in
+     `packages/services/src/identity/principal.repository.ts`; no other code locks a `"user"`
+     row for these purposes.
+     - `lockPersonForSignIn(tx, { email } | { userId })`:
+       `SELECT id FROM "user" WHERE ... FOR KEY SHARE`. Every use case that creates a session
+       from a credential calls it **before the credential is read**: `signIn` before
+       `checkPassword`; the two second-step use cases after the pending token is found and
+       before the second factor is read. An unknown email locks nothing and goes on to the
+       dummy hash.
+     - `lockPersonForCredentialChange(tx, { email } | { userId })`:
+       `SELECT id, role, deactivated_at FROM "user" WHERE ... FOR UPDATE`. Every use case that
+       changes a credential or ends all of a person's sessions calls it before its first
+       write for that person. The list (corrected 15 Dec 2026, security review:
+       `changePassword` and erasure were missing, and `signOut` was not ruled out):
+       `confirmPasswordReset`; `changePassword` (WEB-04; the same use case serves staff,
+       whichever story gives them the screen); `acceptInvitation` (K10); `deactivateUser`; a
+       role change; `resetTwoFactor` (the target); `confirmTwoFactor`;
+       `regenerateRecoveryCodes`; `endUserSessions`; and erasure (PRV-02a: the transaction
+       that removes the person's credentials and sessions). **`signOut` is not on the list:**
+       it deletes one session by its ID and changes no credential (rule 1), so it takes no
+       lock.
+     - **The list cannot fall behind** (added 15 Dec 2026, security review). `revokeSessions`
+       calls `lockPersonForCredentialChange(tx, { userId })` as its first statement. A row
+       lock the transaction already holds is taken again without a wait, so the use cases
+       above pay one statement and nothing else, and a use case nobody listed still locks
+       before its sessions are deleted. This is the backstop, not the rule: each use case
+       still takes the lock itself, first, because its own writes (the new password, the
+       role) must come after the lock, and because of the lock order below.
+
+     `FOR UPDATE` must be written out: a plain `UPDATE` of `role` or `deactivated_at` takes
+     the weaker `FOR NO KEY UPDATE`, which does not wait for `FOR KEY SHARE`. Sign-ins do not
+     wait for each other. A credential change waits for the sign-ins in flight and then
+     deletes their sessions. A sign-in that waited reads the password and the second factor
+     after the change committed: `withTenant` opens every transaction at `READ COMMITTED`,
+     written into the `BEGIN` (ADR 0002 decision 4), so each statement sees what was
+     committed before it began (corrected 15 Dec 2026: this relied on the database default,
+     which a managed Postgres at G4 may set stricter).
+
+     **One lock order, for every use case** (corrected 15 Dec 2026, security review; it read
+     "one person row per transaction, taken before any ticket or conversation lock"):
+     (1) `invitation` rows, in `id` order when a use case takes more than one (added
+     15 Dec 2026; K9), (2) the one `"user"` row, (3) tickets and conversations, which keep
+     their own order among themselves (ADR 0014 R12 and R13: the conversation row first). A
+     use case that needs fewer starts further down the list and never goes back
+     up; no use case locks two `"user"` rows. Four use cases hold invitation rows and a
+     person together: `acceptInvitation` (K10), `deactivateUser` and a role change (K9), and
+     erasure (D17).
+     Postgres ends a deadlock by aborting one transaction (`40P01`), so a breach of the order
+     costs a failed request and no data; the order is what keeps it from happening. Cost: one
+     statement per sign-in; a credential change waits at most one password hash. Cheap to
+     change.
 - **K9. Deactivated.** `"user".deactivated_at`; `active` on the wire is `deactivated_at IS NULL`.
   IAM-07 deactivates by setting the column and calling `revokeSessions` in the same transaction.
   One repository function, `findActivePrincipal(tx, userId)`, is used by the session hook, by
@@ -221,15 +293,83 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   capability matrix has no "deactivated" input. Sign-in for a deactivated person gives the
   generic failure; a reset request sends nothing. The role, group memberships and tickets are
   kept.
-- **K10. Invitations.** An account is created when an invitation is accepted, not when it is
-  sent. An invitation accepted by a deactivated person, or by an existing customer, updates that
-  person's row: role set, `deactivated_at` cleared, a new password, sessions ended, two-factor
-  rows deleted. Inviting an existing customer is **subject to the security reviewer's
-  confirmation** (below).
+  **Open invitations go with the person** (added 15 Dec 2026, security review).
+  `deactivateUser` and a role change revoke, in the same transaction, every open invitation
+  to the person's address, in two statements (corrected 15 Dec 2026, security review: it was
+  one `UPDATE`, which locks its rows in no stated order). The first locks the rows in `id`
+  order:
+  `SELECT id FROM invitation WHERE email = $email AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $now ORDER BY id FOR UPDATE`.
+  The second ends the rows it returned, and is skipped when it returned none:
+  `UPDATE invitation SET revoked_at = $now WHERE id = ANY($ids) RETURNING id`,
+  with one `invitation.revoked` audit row for each, the admin as actor (ADR 0007). The row's
+  `reason` is `person_deactivated` from `deactivateUser` and `role_changed` from a role change
+  (added 15 Dec 2026; the four codes are listed in ADR 0007's amendment). PRD section 14
+  allows one open invitation per address, so the first statement normally locks one row or
+  none; the order is stated so that the rule does not depend on that. Without the revoke, a
+  link sent before the removal lets the removed person reactivate themselves with the
+  invitation's role (K10). Order (K8.4): the use case reads the person's address with a plain
+  `SELECT`, runs these two statements, and only then calls `lockPersonForCredentialChange`.
+  `invitation.email` is stored in lower case, as `"user".email` is (migration `0003`:
+  `CHECK (email = lower(email))`); IAM-07's migration carries the same check. No MVP use case
+  changes `"user".email`; the story that adds one joins the K8.4 list and reads the address
+  again under the lock.
+- **K10. Invitations** (corrected 15 Dec 2026: the lock, the two deletes and a fixed order).
+  An account is created when an invitation is accepted, not when it is sent. An invitation
+  accepted by a deactivated person, or by an existing customer, updates that person's row and
+  leaves no credential made before it: role set, `deactivated_at` cleared, `is_verified` set,
+  a new password, every other `auth_account` row deleted, sessions ended (`revokeSessions`,
+  reason `invitation_accepted`), the two-factor rows and every recovery code deleted, and
+  every `auth_token` row of the person deleted, used or not (verification, reset, pending
+  second step). The security reviewer confirmed inviting an existing customer on 14 Dec 2026,
+  with the lock and the two deletes (security consult, question 3). The order is fixed:
+  1. Before the transaction: the name and the password policy, so a refused password never
+     burns a link.
+  2. **Claim**, one statement:
+     `UPDATE invitation SET accepted_at = $now WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $now RETURNING id, email, role, group_id`.
+     No row: one read of the link's state, and nothing else runs (corrected 15 Dec 2026,
+     security review: "422, and nothing else runs" forbade the read the messages need):
+     `SELECT accepted_at IS NOT NULL AS accepted, expires_at <= $now AS expired FROM invitation WHERE token_hash = $1`.
+     `accepted`: 422 "This invite has already been used". Otherwise `expired`: 422 "This
+     invite has expired". Anything else, a revoked link or no row at all: 422 "not valid"
+     (IAM-07 words it). Nothing is written and nothing else is returned: no email, role,
+     group or name. Only the holder of the 256-bit link can ask, so the three answers tell a
+     guesser nothing. The claim comes first because the invitation is the only place the
+     address is known, and its row lock makes two accepts of one link take turns.
+  3. **Lock the person:** `lockPersonForCredentialChange(tx, { email })` (K8.4).
+  4. **A row came back:** a row whose role is `owner`, or an active staff row, is refused
+     409, and the refusal **ends the invitation** (corrected 15 Dec 2026, security review; it
+     read "the transaction rolls back, claim included", which left the link live):
+     `UPDATE invitation SET accepted_at = NULL, revoked_at = $now WHERE id = $id`, one
+     `invitation.revoked` audit row with the actor the `invitation.accepted` row would have
+     had (ADR 0007 section 1) and `reason` `acceptance_refused` (added 15 Dec 2026), and the
+     transaction **commits**. Nothing of the person is
+     changed. The use case returns the refusal as a value and the handler answers 409: a
+     throw would make `withTenant` roll back (F3) and hand the link back. Otherwise the
+     changes above, the deletes last.
+  5. **No row came back:**
+     `INSERT INTO "user" (...) ON CONFLICT (tenant_id, email) DO NOTHING RETURNING id`. A row
+     back: it is ours and nobody else can see or lock it; continue as a new person, with
+     nothing to delete. No row back: another transaction committed the same address while the
+     insert waited on the unique index; run step 3 once more, which now finds the row, and
+     take step 4. A second miss is 409, and the invitation is ended and committed as in
+     step 4, with actor `anonymous` because no person was found (corrected 15 Dec 2026).
+
+  **Every 409 from this use case ends the invitation** (added 15 Dec 2026). A 422 (step 2)
+  and a refused password (step 1) write nothing.
+
+  When no person exists there is nothing to lock: `UNIQUE (tenant_id, email)` is the guard,
+  and `ON CONFLICT DO NOTHING` turns it from an error that aborts the transaction into a wait
+  followed by the existing-row path. Deactivation, a role change and erasure also hold
+  `invitation` rows and a `"user"` row together (K9, D17); all four take the invitation rows
+  first, which is the one lock order of K8.4 (corrected 15 Dec 2026: this sentence said that
+  no other use case held both and that the order could not deadlock).
 - **K11. Unverified accounts.** Sign-in gives an unverified account a normal session.
   `SessionUser` gains `email_verified`. A pure rule,
-  `isHeldForVerification({ role, isVerified, createdAt, now, graceHours })` in
-  `packages/domain/src/auth/`, says whether the session is held. A held session gets 403
+  `isHeldForVerification({ role, isVerified })` in `packages/domain/src/auth/`, says whether
+  the session is held: true for an `owner` or an `end_user` whose `isVerified` is false; false
+  for an `agent` or `admin` whatever `isVerified` says; false for anyone verified. It takes no
+  clock and no creation time (corrected 15 Dec 2026, D30: `createdAt`, `now` and `graceHours`
+  are removed with the 24-hour window). A held session gets 403
   `email_verification_required` on every session operation except those the contract marks
   `allowed_while_unverified`: `getSession`, `signOut`, `resendVerificationEmail`. Default deny: a
   new operation is held unless marked. The hold is not for session operations only: on an
@@ -237,13 +377,13 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   refuses a held person (ADR 0008 E4.3, ADR 0009; corrected 13 Dec 2026). The ARCH-02c review asked for `requireEmailVerification`;
   the PRD scenario (the owner signs in and sees only verify-email) cannot pass with it, so the
   security reviewer confirms on the INFRA-10 or TEN-01 PR that this guard protects equally.
-- **K12. Who is held, and when (D4 (a)).**
+- **K12. Who is held, and when (D30, 14 Dec 2026; it replaced D4 (a); corrected 15 Dec 2026).**
 
   | Who | Rule |
   | --- | --- |
-  | Owner, email not verified | May sign in and use the admin area for 24 hours after signup. **The two-factor gate limits this** (added 13 Dec 2026): the owner is staff, so until they have confirmed a second factor only the five operations marked `allowed_without_two_factor` answer (ADR 0008 E4.2), and the admin area opens once they have enrolled. Enrolment is not held during the 24 hours. After 24 hours only the verify screen is available (K11), enrolled or not |
-  | The owner's workspace | **Nothing public works until the owner's email is verified**, whatever the hour: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies, by `activate_tenant()`, and is returned by the host lookup, `resolve_tenant_by_subdomain(text)`. **Default deny** (corrected 13 Dec 2026; "each public surface checks it" and "each later public story adds its check" are superseded): the `tenant-context` plugin refuses, by the rules "Nothing public before activation" below. TEN-01 builds the column, the five tenant functions (below), the mark and the refusal |
-  | Customer (`end_user`) | Held at once: grace 0 (WEB-05) |
+  | Owner, email not verified | Held at once, from the first request after sign-in: only the three operations marked `allowed_while_unverified` answer (K11), so the only screen is verify-email with its resend (PRD TEN-01). No clock is involved. **A held owner cannot enrol a second factor:** the enrolment operations are not marked `allowed_while_unverified`, and the hold answers before the two-factor gate (ADR 0008 E3). After verifying, the owner is staff with no second factor, so only the five operations marked `allowed_without_two_factor` answer until they enrol (ADR 0008 E4.2). Corrected 15 Dec 2026: "the admin area for 24 hours" and the sentence that enrolment was not held in that window are superseded |
+  | The owner's workspace | **Nothing public works until the owner's email is verified**: help centre, web form, widget and inbound email. `tenant.activated_at` (the global table) is set when the owner verifies, by `activate_tenant()`, and is returned by the host lookup, `resolve_tenant_by_subdomain(text)`. **Default deny** (corrected 13 Dec 2026; "each public surface checks it" and "each later public story adds its check" are superseded): the `tenant-context` plugin refuses, by the rules "Nothing public before activation" below. TEN-01 builds the column, the five tenant functions (below), the mark and the refusal |
+  | Customer (`end_user`) | Held at once, by the same rule (WEB-05; corrected 15 Dec 2026) |
   | Invited agent or admin | Never held: the invitation token proves the mailbox |
 
 **Nothing public before activation (K12, TEN-01; corrected 13 Dec 2026, code review of PR #258,
@@ -261,8 +401,11 @@ finding 5).** The hold on a workspace is default deny, like the two holds on a s
    under security review. Marked, exactly eight: `signIn`, `verifySignInTwoFactor`,
    `verifySignInRecoveryCode`, `verifyEmail`, `requestPasswordReset`, `confirmPasswordReset`,
    `inspectInvitation`, `acceptInvitation`. They are what the owner and an invited colleague
-   need to get in during the 24 hours; none shows a customer anything. The spec lint keeps the
-   mark to those eight, so a ninth is a change to this ADR.
+   need to get in and verify (corrected 15 Dec 2026, D30: there is no 24-hour window); none
+   shows a customer anything. The spec lint compares the set of marked operations with this
+   list, name by name, and fails on any difference: a mark added, removed or moved to another
+   operation. Changing the list is a change to this ADR (corrected 15 Dec 2026, security
+   review: the lint counted the marks, and a count lets a swap through).
 3. **Outside the plugin's reach.** Operations with `base: 'apex'` or `base: 'root'` are not
    on a workspace host, so there is nothing to refuse: `createWorkspace` and the health checks.
    One of them finds a workspace another way: `receiveInboundEmail` (apex) takes it from the
@@ -301,9 +444,9 @@ holds the full rule.
 
   | Table | A row is deleted when | Kept after that |
   | --- | --- | --- |
-  | `auth_session` | it is past its idle or absolute limit for its owner's role, by the same rule and the same constants the session hook uses (IAM-01a's session-lifetime rule in `packages/domain/src/auth/`); one statement that joins `"user"` for the role | not at all: gone at the first run after the limit |
+  | `auth_session` | it is past its idle or absolute limit for its owner's role, by the same rule and the same constants the session hook uses (IAM-01a's session-lifetime rule in `packages/domain/src/auth/`), with idle time counted from `coalesce(last_seen_at, created_at)` in both (added 15 Dec 2026; `last_seen_at` is NULL until the session is first presented, K4); one statement that joins `"user"` for the role | not at all: gone at the first run after the limit |
   | `auth_token` | `used_at` is set, or `expires_at` has passed | not at all |
-  | `invitation` | it was accepted, revoked or has expired | **30 days** after `accepted_at`, `revoked_at` or `expires_at`, whichever ended it (**proposed; Mohsin to confirm**). Until then the Team page can show what became of it, and a used link still answers "already been used" (IAM-07); after it the link answers "not valid" |
+  | `invitation` | it was accepted, revoked or has expired | **30 days** after `accepted_at`, `revoked_at` or `expires_at`, whichever ended it (**decided by Mohsin, D15, 13 Dec 2026**; corrected 15 Dec 2026). Until then the Team page can show what became of it, and a used link still answers "already been used" (IAM-07); after it the link answers "not valid" |
 
   1. `now` is the injected clock, never SQL `now()`. The job is safe to run twice.
   2. **It is silent, like an expiry (K8.3, D9):** no audit row, no outbox event, no socket
@@ -311,11 +454,18 @@ holds the full rule.
   3. An open invitation and an unused, unexpired token are never deleted by it.
   4. `auth_verification` (K4) is not covered: no MVP flow writes it. The V1 story that first
      writes it adds it to this job.
-  5. **A session row holds no IP address.** `AuthPort.createSession` takes none (K6), and
-     INFRA-10 leaves Better Auth's `ipAddress` field unset. The address of a sign-in is in the
-     audit row only, and is blanked at 30 days (ADR 0007). I could not verify whether Better
-     Auth 1.7.29 fills that field by itself when a session is created through its server API;
-     INFRA-10's check below settles it.
+  5. **A session row holds no IP address** (corrected 15 Dec 2026, to agree with K4).
+     `AuthPort.createSession` takes none (K6), INFRA-10 sets
+     `advanced.ipAddress.disableIpTracking: true` in the Better Auth options, and
+     `auth_session` has no `ip_address` column. The address of a sign-in is in the audit row
+     only, and is blanked at 30 days (ADR 0007). **One fallback, and only one:** if proof P1
+     cannot pass without the column, its only allowed shape is
+     `ip_address text NULL CHECK (ip_address IS NULL)` (INFRA-10): the column exists and can
+     never hold a value. Any other shape is a change to this ADR. The option is in Better
+     Auth's options reference (better-auth.com, read 15 Dec 2026), which says it also turns
+     off the library's built-in HTTP rate limiter; nothing here relies on that limiter (the
+     limits are INFRA-11's, K6). I could not verify either point against 1.7.29 itself, which
+     is not installed yet: P1 and the two check rows below settle them in INFRA-10.
   6. The job's story grants `helpdesk_worker` `SELECT` and `DELETE` on the three tables where
      INFRA-10's and IAM-07's migrations did not.
 
@@ -334,18 +484,19 @@ internal, the dev agent stops and the orchestrator calls the architect. A new AD
 dropping Better Auth for option B (our own sessions), and takes effect only when Mohsin signs
 it. Nobody works around a failed proof.
 
-**Defaults that wait for the security reviewer.** Both are accepted (defaults 3 and 10) and are
-subject to the security reviewer's confirmation on the PR of the story named: the subdomain
-look-alike rule, as proposed in TEN-01; and invitations to an existing customer (K10), in IAM-07.
-If the reviewer refuses either, the story stops and the orchestrator asks Mohsin.
+**Defaults that waited for the security reviewer: answered 14 Dec 2026** (security consult;
+corrected 15 Dec 2026). The subdomain look-alike rule was changed: the `skeleton(s)` rule,
+written in TEN-01. Invitations to an existing customer (K10) were confirmed with the lock and
+the two deletes, now in K10.
 
 **Forecast.** Prevents two rows per person drifting apart, a second home for the role, recovery
 codes that can be read back, a removed agent signing in again as a customer, and a public help
 centre run from an unproven mailbox. Cost of changing later: the table shapes (K1, K2, K4) are a
 **one-way door** once real accounts exist; the transaction rule (K6) is expensive after the
-first ten routes; the port's methods, the token module, K9, the grace numbers and the clean-up
-job with its 30 days (K13) are cheap. K13 prevents a user agent, a token hash or an invitee's
-address being kept with no time limit; it costs one daily job of three deletes per workspace. Cost
+first ten routes; the port's methods, the token module, K9, the hold rule (K11, K12; corrected
+15 Dec 2026) and the clean-up job with its 30 days (K13) are cheap. K13 prevents a user agent,
+a token hash or an invitee's address being kept with no time limit; it costs one daily job of
+three deletes per workspace. Cost
 now: about 1.5 dev-days more of our own code than the plugin route, two more keys (the two-factor
 key list and `RECOVERY_CODE_KEY`, D12) and a rotation runbook for the first. G4: nothing here blocks the move. Sessions and tokens are rows
 and there is no per-process state; all three keys come from a secrets manager. Revisit when a Better
@@ -357,7 +508,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | --- | --- | --- |
 | The same email at workspaces A and B is two `"user"` rows; each signs in with its own password; A's session reads and updates nothing of B (the spike's test 1, ported) | INFRA-10 | a sign-in at B succeeds with A's password, or a row crosses |
 | Two-tenant leak test for each new table: B's context reads and changes none of A's rows; with no tenant set, reads return nothing and an insert is refused (`42501`) | INFRA-10, IAM-02a, IAM-07 | any row crosses, or a write succeeds with no tenant |
-| The catalog has no table named `auth_user` or `membership`; the built Better Auth options have sign-up off, no two-factor plugin, cookie cache off, no secondary storage, and none of `emailVerification`, `sendResetPassword`, `requireEmailVerification` | INFRA-10 | a table appears, or an option changes on an upgrade |
+| The catalog has no table named `auth_user` or `membership`; the built Better Auth options have sign-up off, no two-factor plugin, cookie cache off, no secondary storage, `advanced.ipAddress.disableIpTracking` true (added 15 Dec 2026, K13.5), and none of `emailVerification`, `sendResetPassword`, `requireEmailVerification` | INFRA-10 | a table appears, or an option changes on an upgrade |
 | P1, P2 and P3, as three integration tests written first | INFRA-10 | any cannot pass with a documented API |
 | Tokens: reset works at 59 min and is refused at 61 min; verification works at 23 h 59 min and is refused at 24 h 01 min; two parallel claims give exactly one success; a second issue makes the first link fail; a token issued at A and claimed at B returns nothing, changes nothing at B and leaves A's token unclaimed | INFRA-10 | a used, expired or foreign token is accepted |
 | No raw token in `auth_token`, `outbox_event`, `audit_event` or a captured log line after a verification, a reset and an invitation | INFRA-09, IAM-01b, IAM-07 | the raw value is found anywhere |
@@ -368,15 +519,20 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
 | A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
 | After `deactivateUser`: sign-in gives the generic error, a reset sends no mail, the old cookie is 401, six open tickets are unchanged | IAM-07 | any side door opens |
-| `isHeldForVerification`: owner open at 23 h 59 min and held at 24 h 01 min; customer held at 0; an invited agent never | TEN-01 | the boundary moves |
+| `isHeldForVerification`: an unverified owner is held however long ago they signed up (no time is passed in); a verified owner is not; an unverified customer is held; an agent or admin is never held, whatever `isVerified` says (corrected 15 Dec 2026, D30) | TEN-01 | the rule takes a time, or any of the four answers changes |
 | A held owner gets 403 on every session operation not marked `allowed_while_unverified`, generated from the contract; an unverified owner at A changes nothing for B | TEN-01 | an unmarked operation answers |
 | The host lookup reports a workspace not active until its owner verifies | TEN-01 | a public surface is served before verification |
-| For workspace A with `activated_at` null, a test generated from the contract over every operation on the named public list with `base: 'api'` (test handlers on the real contract operations, as in ADR 0002's testing note): each unmarked one answers 404, byte-identical to an unknown host; the eight marked ones answer; a session operation answers its owner. After `activate_tenant()` every one answers. Workspace B, active, answers throughout. The spec lint fails a ninth `allowed_before_activation` | TEN-01 | an unmarked public operation answers for an inactive workspace, the 404 differs from an unknown host, B is affected by A, or a ninth mark passes the lint |
+| For workspace A with `activated_at` null, a test generated from the contract over every operation on the named public list with `base: 'api'` (test handlers on the real contract operations, as in ADR 0002's testing note): each unmarked one answers 404, byte-identical to an unknown host; the eight marked ones answer; a session operation answers its owner. After `activate_tenant()` every one answers. Workspace B, active, answers throughout. The spec lint compares the set marked `allowed_before_activation` with the list of K12 item 2, name by name: the test adds a mark, removes one and moves one to an unmarked operation, and each of the three fails (corrected 15 Dec 2026, security review) | TEN-01 | an unmarked public operation answers for an inactive workspace, the 404 differs from an unknown host, B is affected by A, or the lint passes a marked set that differs from the list |
 | Mail for an address of a workspace with `activated_at` null is handled exactly as mail for an unknown address: no ticket, no row in that workspace; the same mail after activation creates the ticket; mail for active workspace B is unaffected | the first inbound email story (EML-01) | mail reaches a workspace before its owner verified |
-| An unverified owner inside the 24 hours with no confirmed second factor gets 403 `two_factor_enrolment_required` on an admin operation and 2xx on the five marked ones; after confirming a code the admin operation answers; at 24 h 01 min (fake clock) it is 403 `email_verification_required` | IAM-02a (TEN-01 owns the hold) | the owner reaches the admin area with one factor, or enrolment is held inside the 24 hours |
+| An unverified owner gets 403 `email_verification_required` on `startTwoFactorEnrolment`, on `confirmTwoFactor` and on an admin operation (the hold answers before the gate). After `verifyEmail`, with no confirmed second factor, the admin operation is 403 `two_factor_enrolment_required` and the five marked ones answer 2xx; after confirming a code the admin operation answers. No clock is involved (corrected 15 Dec 2026, D30) | IAM-02a (TEN-01 owns the hold) | an unverified owner enrols or reaches the admin area, or a verified owner reaches it with one factor |
 | Only `apps/api/src/auth/**` imports `better-auth` | INFRA-03 | any other file imports it |
-| After `createSession`, and after a sign-in through the route, the `auth_session` row holds no IP address (K13.5) | INFRA-10 (the port), IAM-01a (the route) | an address is stored on a session row |
+| The catalog shows no `ip_address` column on `auth_session`; or, in the fallback shape of K13.5 only, the column is NULL after `createSession` and after a sign-in through the route, and an `UPDATE` that sets it fails with `23514`. The same holds for a session at workspace B (corrected 15 Dec 2026, K13.5) | INFRA-10 (the catalog, the port), IAM-01a (the route) | the column exists in any other shape, or an address is stored on a session row |
 | `purgeEndedSignInRows` with a fake clock, run inside `withTenant(A)`: an agent's session idle for 12 h 01 min is deleted and one idle for 11 h 59 min is kept; a session past the absolute limit is deleted although it was used a minute ago; a customer's session follows the customer limits; a used token and an expired token are deleted, an unused unexpired one is kept; an invitation accepted, revoked or expired 31 days ago is deleted, one ended 29 days ago is kept, an open one is kept. No `audit_event` and no `outbox_event` row is written. Workspace B's rows of the same ages are all still there, and running it for B then deletes B's only. `auth-cleanup` is in `SYSTEM_JOBS` | the clean-up story (K13) | a live row is deleted, an ended row survives a run, the job writes an audit row or an event, or a run for A changes B |
+| Pre-invite hijack, extended (added 15 Dec 2026, K10): Mallory registered Aisha's address as a customer and holds a session, a pending second-step token and an unused reset token; after Aisha accepts, Mallory's password, session and both tokens are refused and no recovery code of the old account works. An acceptance whose insert meets a row committed meanwhile (the test's own connection inserts the customer row after the claim) ends on the existing-row path with one `"user"` row. The same address at workspace B is untouched | IAM-07 | any credential made before acceptance still works, two rows exist for one address, or B changes |
+| Two connections, no timers (added 15 Dec 2026, K8.4): while connection 1 holds `lockPersonForCredentialChange` for P, `lockPersonForSignIn` for P on connection 2 is waiting (read from `pg_locks`, not from a timeout) and returns when connection 1 commits; for person Q, and for the same email at workspace B, it returns at once; two `lockPersonForSignIn` calls for P do not wait on each other | INFRA-10 | the two locks can be held together for one person, or one person's lock delays another person or workspace B |
+| The test's own connection plays the other transaction (added 15 Dec 2026, K8.4). (a) It holds `FOR UPDATE` on P; a sign-in with P's correct password is waiting; the test changes P's password and commits; the sign-in answers the generic failure and no session row exists. (b) It holds `FOR KEY SHARE` on P and inserts a session row for P; `confirmPasswordReset` (and, in IAM-07, `acceptInvitation` and `deactivateUser`) is waiting; the test commits; the use case completes and that session row is gone | IAM-01a (a), IAM-01b (b), IAM-02a (the second step, as a), IAM-07 (b) | a session made from an old credential survives the change |
+| A spy over `AuthPort.setPassword` and `revokeSessions`, run through every use case that reaches either (added 15 Dec 2026, K8.4). At the moment of each call, before the function's own first statement, a second connection in workspace A's context runs `SELECT 1 FROM "user" WHERE id = $1 FOR KEY SHARE NOWAIT` for that person: it fails with `55P03` (the caller holds the lock), or returns no row because the calling transaction inserted the person (signup, a new invitee); it never returns a row. For the same email at workspace B the statement returns B's row at once. `signOut` reaches neither function. A last case calls `revokeSessions` in a transaction that took no lock: when it returns, the same statement fails with `55P03` | IAM-07 (the spy, over every use case that exists then); WEB-04 adds `changePassword` and PRV-02a adds erasure to its list | a use case sets a password or ends sessions without holding the lock, `revokeSessions` deletes without locking, or B's row is locked |
+| Invitations ended by a refusal or a removal (added 15 Dec 2026; K9, K10, K8.4; fake clock). (a) Bob is active staff and holds an open invitation: accepting it answers 409; after the commit the row has `revoked_at` set and `accepted_at` null, one `invitation.revoked` audit row exists with `reason` `acceptance_refused`, Bob's role, password and sessions are unchanged, and the same link again answers 422 "not valid". (b) With an open invitation to Bob's address, `deactivateUser(Bob)` sets its `revoked_at`; the link then answers 422 and Bob stays deactivated. The same after a role change: Bob keeps the role the admin gave. The audit row's `reason` is `person_deactivated` in the first case and `role_changed` in the second. (c) Order: while the test's connection holds that invitation row `FOR UPDATE`, `deactivateUser(Bob)` is waiting on it (read from `pg_locks`) and a third connection's `FOR UPDATE NOWAIT` on Bob's `"user"` row succeeds. (d) A failed claim: a used link, a link 7 days and 1 minute old and a revoked link answer "already been used", "expired" and "not valid"; the response holds no email, role or group, and no row changed. (e) An open invitation to the same address at workspace B is untouched throughout and still accepts. (f) Added 15 Dec 2026 (K9): the statements `deactivateUser(Bob)` and a role change send, read from the test database client's query log, include one on `invitation` that holds `ORDER BY id` and `FOR UPDATE`, and it runs before the `UPDATE` of `invitation` | IAM-07 | a refused or removed person's link still works, a refusal changes the person, the person row is locked before the invitation rows, a failed claim returns or writes anything else, B changes, an `invitation.revoked` row has no `reason` or the wrong one, or the invitation rows are locked without `ORDER BY id` |
 
 **Not proven by the spike: the list now.** Owned, each with a check above: email verification,
 password reset, lockout, recovery codes, TOTP code reuse, invitations. Still open: session
@@ -396,7 +552,8 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
 | G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; the clean-up job of K13 is running (it purges ended sessions, tokens and invitations) | G4 gate file |
 | The clean-up job for ended sign-in rows (K13): `auth-cleanup`, `purgeEndedSignInRows`, the grants and the fitness row above | a new story the orchestrator files; recommended beside PRV-03 (P6), and before G4 without exception |
-| Proposed for PRV-02a: erasing a person also deletes the `invitation` rows sent to that person's address. An invitee who never accepted has no `"user"` row, so erasure does not find them: revoking the invitation and K13 remove the address within 30 days. Whether that is soon enough is a question for Mohsin | PRV-02a's refinement (orchestrator); the question goes to Mohsin |
+| Erasing a person also deletes, at once, the `invitation` rows sent to that person's address (**decided by Mohsin, D17, 13 Dec 2026**; corrected 15 Dec 2026; an invitee who never accepted has no `"user"` row, so erasure must look in `invitation` by address). Erasure takes the invitation rows first and then `lockPersonForCredentialChange`, the order of K8.4 (added 15 Dec 2026) | PRV-02a's refinement, with its PRD line in a `prd/*` PR (orchestrator) |
+| Story lines from the security review of 15 Dec 2026 (added 15 Dec 2026). (1) `withTenant` opens at `READ COMMITTED`, with its check (ADR 0002 decision 4). (2) A 409 on acceptance ends the invitation and commits; `deactivateUser` and a role change revoke open invitations to the person's address; `invitation.email` has the lower-case check; the failed-claim read; the two check rows above (K9, K10); the revoke locks its rows in `id` order, and each `invitation.revoked` row carries one of the four `reason` codes of ADR 0007 (added 15 Dec 2026). (3) `changePassword` and erasure call `lockPersonForCredentialChange` and join the spy's list (K8.4); each adds its own `reason` code for `session.revoked` to ADR 0007's list in its refinement, because none of the nine codes fits. (4) `revokeSessions` takes the lock itself (K8, K8.4). (5) `advanced.ipAddress.disableIpTracking: true` and the catalog check (K13.5). (6) The one `apps/api` builder of the audit `request` and the source test for `request: null`; the builder takes the client address from INFRA-11's resolution, so INFRA-12 depends on INFRA-11 (ADR 0007 section 3; the last clause added 15 Dec 2026) | (1) TEN-02. (2) IAM-07. (3) WEB-04, PRV-02a. (4) INFRA-10 (the call), IAM-01a (with the audit write). (5) INFRA-10. (6) INFRA-12. The orchestrator patches the story files |
 
 **Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
 except where a line below says otherwise.
@@ -408,19 +565,23 @@ except where a line below says otherwise.
 3. Question 6 (the "Not proven" list): **the list and its owners are the paragraph above.**
    TOTP code reuse is IAM-02a's.
 4. "We own the three glue pieces" (9 Dec 2026): **now four.** The fourth is two-factor (D1 (a)).
-5. New: what an owner can do before verifying their email: **D4 (a)** (K12).
+5. New: what an owner can do before verifying their email: **nothing but verify (D30,
+   14 Dec 2026, which replaced D4 (a))** (K12; corrected 15 Dec 2026).
 6. New: if INFRA-10 fails a proof, a new ADR proposes dropping Better Auth (the stop rule).
 7. New (13 Dec 2026), accept together with 8: until the owner has verified their email, anyone
    opening the workspace's help centre, web form or chat widget sees the same "not found" as
    for a workspace that does not exist, and mail sent to it is treated as mail to an unknown
-   address. Signing in, resetting a password, verifying the email and accepting an invitation
-   still work (K12). Recommended: accept.
+   address. Signing in, resetting a password and verifying the email still work (K12); nobody
+   can be invited before the owner verifies (D30; corrected 15 Dec 2026). Recommended: accept.
 8. New (13 Dec 2026): old sign-in records are deleted once a day. An expired session and a
    used or expired link go at once. **An invitation that was accepted, cancelled or has
-   expired is kept for 30 days and then deleted (proposed; Mohsin to confirm).** A shorter
-   time removes the invitee's address sooner; a longer one lets the Team page show old
-   invitations for longer. Recommended: 30 days, the time the audit log keeps an IP address
-   (K13).
+   expired is kept for 30 days and then deleted (decided, D15, 13 Dec 2026; corrected
+   15 Dec 2026).** The reason for 30 days: the time the audit log keeps an IP address (K13).
+9. New (15 Dec 2026), accept together: an invitation link stops working for good when its
+   use is refused because the person is already on the team, and when an admin removes the
+   person or changes their role. The admin sends a new invitation if one is wanted. It costs
+   one more click in a rare case and closes a way back in for someone who was removed (K9,
+   K10). Recommended: accept. What would change it: admins often re-inviting by mistake.
 
 ## Context
 
