@@ -1,3 +1,5 @@
+> Changed by D84 (17 Dec 2026), which wins over the text below: the signed-out holding page says "Sign in to continue", with the email address already filled in; on another device the line is "Use the email address we sent the link to, and the password you chose when you signed up.", also with the address filled in; after too many presses "That's too many tries for now. Try again in an hour." A browser with no session cannot know that a link is dead, so that state is shown on the holding page after signing in.
+
 # D79 holding page copy: draft 1 (default page and deliverable 1)
 
 Draft only. Nothing in the repository was changed. Not checked with a screen reader: the last
