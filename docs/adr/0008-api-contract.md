@@ -431,8 +431,15 @@ that describes a schema to a caller who has no right to the operation.
   K14.4).
   **The three operations of a held session** (added 17 Dec 2026, ARCH-09, D79):
   `verifyEmail`, `resendVerificationEmail` (`POST /auth/verify_email/resend`, no body,
-  202 with no body) and `changeSignUpEmail` (`POST /auth/sign_up/email`, body `{ email }`,
-  200 `SessionResponse` and a new session cookie). Each has
+  202 with no body, which means an email was queued) and `changeSignUpEmail`
+  (`POST /auth/sign_up/email`, body `{ email }`, 200 `SessionResponse` and a new session
+  cookie). When the address has had its three emails, each of the two answers 422
+  `unprocessable` with the code `verification_email_limit` and changes nothing, with no
+  `Retry-After`, count or time (corrected 17 Dec 2026, D82 and D84: the answer was the
+  same whether or not an email was queued). Both list 422 in `errors`, because the
+  generator adds none for an operation served by Better Auth (section 2). `SessionResponse`
+  gains `verification`, null for a verified person, otherwise
+  `{ email_sent, resend_wait_seconds, email_changes_left }` (ADR 0005 K14.3). Each has
   `access: { kind: 'session', capability: 'user.update_self', audience: 'all' }`, the
   shape `getSession` and `signOut` have (read in `packages/api-spec/src/schemas/`,
   17 Dec 2026), carries both marks of E4, needs the CSRF header, and keeps
@@ -522,8 +529,8 @@ that describes a schema to a caller who has no right to the operation.
      E3, before the body is parsed. Safe methods are not checked and never change state.
   4. **Rotation.** None on a timer and none per request: the token lives exactly as long as its
      session row. A new session (sign-in, the replace of ADR 0005 K8.2, an accepted invitation,
-     the sign-up hand-over, a verified email address; the last two as of 17 Dec 2026,
-     D74 and D77)
+     the sign-up hand-over, a verified email address, a changed sign-up address; the last
+     three as of 17 Dec 2026, D74, D77 and D79)
      has a new ID and so a new token; a deleted session has no principal and is answered 401
      first (E2 row 2). Changing the cookie-signing key changes every token. The web client, on
      `csrf_failed`, calls `getSession` once. It retries the change once, and only if

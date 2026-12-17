@@ -109,11 +109,11 @@ sequenceDiagram
   end
   opt On the holding page, before the link is used (D79)
     S->>A: POST /auth/verify_email/resend, with the held session's cookie and CSRF header
-    A->>P: one withTenant: lock the person, read the session again, delete the unused links,<br/>queue one email if the address has a place left
-    A-->>S: 202, the same whether or not an email was queued
+    A->>P: one withTenant: lock the person, read the session again. With a place left for the address:<br/>delete the unused links, queue one email. With no place left, change nothing
+    A-->>S: 202, or 422 when the address has had its three emails
     S->>A: POST /auth/sign_up/email { email }, with the held session's cookie and CSRF header
-    A->>P: one withTenant: lock the person, change the address (at most 3 times), delete the links,<br/>end every session, create one new held session, audit signup_email.changed,<br/>queue one email if the new address has a place left
-    A-->>S: 200 and a new session cookie. The session is still held.
+    A->>P: one withTenant: lock the person. With a place left for the new address: change the address<br/>(at most 3 times), delete the links, end every session, create one new held session,<br/>audit signup_email.changed, queue one email. With no place left, change nothing
+    A-->>S: 200 and a new session cookie (still held), or 422 and nothing changed
   end
 ```
 
@@ -127,7 +127,9 @@ Steps 7 and 8 happen for each email that is queued: the first at sign-up, then o
 "send again" (steps 17 to 19) and each change of address (steps 20 to 22) whose address has
 a place left. One address is sent at most three such emails in 24 hours, across all
 workspaces, and one sign-up changes its address at most three times (D79; ADR 0005 K14.6
-and K14.12). Both actions need the held session, so only a browser whose user typed the
+and K14.12). A sign-up with no place left still succeeds, and its holding page says that
+no email went out; "send again" and a change of address then answer 422 and change
+nothing (D82 and D84). Both actions need the held session, so only a browser whose user typed the
 sign-up password can ask. Each new link ends the earlier ones. The address is typed once at
 sign-up, and the page may suggest a correction for the part after the `@` (ADR 0005 K14.1).
 The link lives 24 hours (D72); when it has expired, the holding page sends a new one. A
