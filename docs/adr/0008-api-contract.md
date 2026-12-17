@@ -193,33 +193,57 @@ that describes a schema to a caller who has no right to the operation.
   | 2 | A session operation with no session visible in this workspace. This includes **another workspace's cookie sent to this host** (RLS hides the row) and a deactivated person (ADR 0005 K9) | 401, the body identical to "no cookie" |
   | 3 | A held session (E4: email verification required, then two-factor enrolment required), the wrong audience, a missing capability | 403. When more than one applies, the first hook in E3's order answers |
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
-  | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
-  | 6 | `If-Match` missing, or stale | Missing is 428 `precondition_required`. It is a validation answer, part of row 4: the request is refused before the handler runs and before any record is read, so the answer is the same for every ID, whether the record exists or not. It is 428 only when the missing `If-Match` is the one thing wrong with the request: when the path, the body, the query or another header also fails its schema, the answer is row 4's 400 (Fastify checks them in that order, headers last, and stops at the first part that fails). Stale is 412 `precondition_failed`, only after the record was found, so after row 5 (corrected 17 Dec 2026: this row said 428 came "only after the record was found") |
+  | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host. Also a record in this workspace that this caller may not see: a ticket outside an agent's ticket-access scope (PRD IAM-06), and a record that is not a customer's own (PRD section 17, "Own") (added 17 Dec 2026) | 404, identical to an unknown ID. The use case finds the record and checks that the caller may see it before it compares `If-Match` (row 6) and before any row 7 rule, so nothing it answers about a record the caller may not see differs from the answer for an unknown ID |
+  | 6 | `If-Match` missing, or stale | Missing is 428 `precondition_required`. It is a validation answer, part of row 4: the request is refused before the handler runs and before any record is read, so the answer is the same for every ID, whether the record exists or not. It is 428 only when the missing `If-Match` is the one thing wrong with the request: when the path, the body, the query or another header also fails its schema, the answer is row 4's 400 (Fastify checks them in that order, headers last, and stops at the first part that fails). Stale is 412 `precondition_failed`, only after the record was found, so after row 5 (corrected 17 Dec 2026: this row said 428 came "only after the record was found"). A 412 carries the current ticket (`StaleTicketProblem`), so it is answered only to a caller who has passed row 5's check for that ticket, the scope check included (added 17 Dec 2026) |
   | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
   A failed CSRF check is refused at step 3 as well, before the body is parsed: 403
   `csrf_failed` (E8; corrected 15 Dec 2026, the status and code were left to IAM-05b's story).
 
   Where 429 and the origin refusal sit (corrected 15 Dec 2026; INFRA-11 builds both; this
-  replaces "is not fixed here"): both come after row 1 and before row 2. A cross-site request
-  to an unsafe public auth operation is 403 `origin_not_allowed` first. Then an exceeded `ip`
+  replaces "is not fixed here"): both come after row 1 and before row 2. A request to an
+  unsafe public auth operation whose origin is not the allowed one (the origin rule below)
+  is 403 `origin_not_allowed` first. Then an exceeded `ip`
   rule is 429 `rate_limited`, or 503 `unavailable` when the counter store does not answer.
   Both come before the session lookup, so before any 401. An exceeded `workspace` rule is 429
   after row 3 and before row 4. A `subject` rule (a value from the body or the signed-in
-  person) is the handler's, at row 7's place: the handler checks it before it calls the use
-  case, so before a transaction is opened and before a password or a token is hashed (added
-  15 Dec 2026). So a 429 from an `ip` or a `workspace` rule always comes before 400; only a
-  `subject` rule's 429 comes after it, with the other row 7 answers. One refusal can come
+  person) is the handler's, after row 4 and before row 5: the handler checks it before it
+  calls the use case, so before a transaction is opened, before a record is read and before
+  a password or a token is hashed (added 15 Dec 2026; corrected 17 Dec 2026: this said "at
+  row 7's place", which is after the 404). So a 429 from an `ip` or a `workspace` rule always
+  comes before 400; only a `subject` rule's 429 comes after it, and before any 404. One refusal can come
   before row 1 itself: for a host the api has not looked up lately, slot 1 may answer 429
   `rate_limited` or 503 `unavailable` without asking the database (E3, "Slot 1 and the
   database"; added 15 Dec 2026). The same 503 answers a host lookup that times out or fails
   (added 15 Dec 2026).
 
+  **The origin rule** (corrected 17 Dec 2026: this said only "a cross-site request", and a
+  page on another workspace's subdomain is same-site; the rule is the architect's answer of
+  15 Dec 2026 to INFRA-11, recorded here). INFRA-11 builds it in slot 2.
+  1. **The allowed origin** of an operation with `base: 'api'` is
+     `<scheme>://<subdomain>.<APP_BASE_DOMAIN>`: the subdomain is the stored one of the
+     workspace slot 1 resolved, never text from `Host`, a forwarded header or `Origin`. For
+     an operation with `base: 'apex'` it is `<scheme>://<APP_BASE_DOMAIN>`. There is no port
+     unless `APP_BASE_DOMAIN` carries one. `<scheme>` is `https`; it is `http` only when
+     `APP_SCHEME=http`, which `config/env.ts` refuses when `NODE_ENV=production`
+     (`APP_BASE_DOMAIN` is the setting ADR 0005 names; INFRA-11 adds `APP_SCHEME`).
+  2. **With an `Origin` header** it alone decides. The value is parsed with
+     `new URL(value).origin` and compared as a string with the allowed origin. A repeated,
+     unparsable or `null` value, another scheme, port or host, and a look-alike suffix are
+     all refused. **A sibling subdomain is another workspace and is refused**, although a
+     browser calls it same-site.
+  3. **With no `Origin` header**, a request that carries `Sec-Fetch-Site` is refused unless
+     the value is `same-origin` (`same-site`, `cross-site` and `none` are refused). A
+     request with neither header passes this check: a browser sends one of the two on every
+     unsafe request, so the caller is a script of its own, which the `ip` rules and the
+     credentials stop, not this check.
+
   Row 7 is the use case's, never a hook's (E3: no hook reads the body): it calls the pure
   rule (`canResetTwoFactor`, `canChangeTenantSettings` and the like) after validation and
   after the record is found, so such a 403 never comes before a 400 or a 404. Where a story
-  has several row 7 checks it fixes their order. The order of row 7 against row 6 is not
-  fixed here; the first story whose operation has both states it.
+  has several row 7 checks it fixes their order. The order of row 7 against row 6's 412 is
+  not fixed here; the first story whose operation has both states it. (Corrected
+  17 Dec 2026: this said "against row 6"; row 6's 428 is fixed, before the handler.)
 - **E3. Auth hooks run before body validation.** Tenant context, origin check, rate limit (`ip`
   rules), session (or the visitor token: section 5 has one auth hook that reads `access.kind`),
   verification hold, two-factor gate, CSRF, capability and rate limit (`workspace` rules) run as
@@ -256,7 +280,15 @@ that describes a schema to a caller who has no right to the operation.
   **Slot 1 and the database (added 15 Dec 2026).** Slot 1 runs before every limit, and
   finding the workspace from the host is a query (`resolve_tenant_by_subdomain`, ADR 0005).
   A flood of made-up workspace hosts must not be able to use up the connection pool that
-  every workspace shares. Three rules:
+  every workspace shares.
+
+  **Operations with no workspace (added 17 Dec 2026).** An operation with `base: 'root'`
+  (the health checks) or `base: 'apex'` (workspace signup) has no workspace. For it slot 1
+  runs no lookup, reads and writes no cache entry, takes nothing from the address's count,
+  sets no tenant, and never answers 404, 429 or 503. Slot 1 reads the base from the contract
+  operation of the matched route. The three rules below are for `base: 'api'` only.
+
+  Three rules:
   1. **A cache.** Slot 1 looks a host up through a cache in the api process that remembers
      both a found workspace and "no such workspace". Its key is the normalised host: the
      `Host` header's host name in lower case, with no port and no trailing dot. Slot 1
@@ -306,9 +338,12 @@ that describes a schema to a caller who has no right to the operation.
   every workspace. Cheap to change (one plugin). G4: the cache and the line are state inside
   one process, on purpose. Each api instance has its own, nothing has to be shared, and the
   cost is the 60 seconds above; it does not block the move. Not prevented: a flood from many
-  addresses can fill the line of rule 2 with made-up hosts, and real hosts that are not in
+  addresses, or from one address through page loads (rule 3 does not count the web server's
+  calls; corrected 17 Dec 2026, this named only many addresses), can fill the line of rule 2
+  with made-up hosts, and real hosts that are not in
   the cache then wait or get 503 while cached ones are served. Revisit when that is seen,
-  with a limit at the edge in front of the api. Accepted with the count-first order of rule 3
+  with a limit at the edge in front of the api; the G4 checklist carries the row "limit
+  made-up hosts at the edge". Accepted with the count-first order of rule 3
   (added 15 Dec 2026): when more than 30 requests from one address are in flight at the same
   moment, all for hosts the cache cannot answer, the 31st gets 429 even if every host is
   real. Each count comes back when its lookup returns, within milliseconds. An office behind
@@ -619,13 +654,17 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | B's session on B's host with A's record ID: 404, byte-identical to an unknown ID; A's rows are unchanged; A's own request succeeds | TEN-02 (the generated leak test, ADR 0002), IAM-05, and the enabler story of ADR 0014 section 17 for conversation operations | the status or the body differs, or A's row changes |
 | An agent's malformed body to an admin operation is 403, not 400 | IAM-05 | the answer is 400 |
 | A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
+| E2 row 6, the 428 half (added 17 Dec 2026; a test operation registered through `registerContract` with a required `If-Match`, a spy on its handler). `If-Match` missing and nothing else wrong: 428 `precondition_required`, byte-identical for an ID that exists, an unknown ID and another workspace's ID, and the handler never ran. `If-Match` missing together with a malformed path ID, a malformed body, or a malformed `Idempotency-Key`: 400 each time, never 428 | TEN-02 | a 428 differs between IDs, a handler runs, or a second fault still answers 428 |
+| E2 rows 5 and 6, the 412 half (added 17 Dec 2026). An update with a well-formed but stale `If-Match`, sent for an unknown ID and for another workspace's ticket ID: 404 both times, byte-identical, and that ticket is unchanged. The same update from an agent whose ticket-access scope leaves the ticket out: 404, byte-identical to the unknown ID, with no field of the ticket in the body, and the ticket is unchanged. The same update from an agent who may see the ticket: 412 with the current ticket | TKT-01a (the first operation with `If-Match`: unknown ID, other workspace, the 412), IAM-06 (the agent out of scope) | a stale update answers 412, or any ticket field, to a caller who may not see the ticket |
+| The origin rule (E2; added 17 Dec 2026; two workspaces A and B on the test base domain). To A's `signIn`: `Origin` of A's own origin passes on to the next hook; B's origin is 403 `origin_not_allowed`, and so are the apex origin, A's origin with another scheme or port, a look-alike host that ends in A's host, `null`, and the header sent twice; B's origin is still refused when the request also carries an `X-Forwarded-Host` naming B's host. With no `Origin`: `Sec-Fetch-Site: same-origin` passes, `same-site`, `cross-site` and `none` are each 403, and a request with neither header passes. To a test operation with `base: 'apex'`: the apex origin passes and A's origin is 403. No refusal body holds the header's value. With `NODE_ENV=production` and `APP_SCHEME=http` start-up fails | INFRA-11 | another workspace's page, or any origin but the allowed one, reaches a public auth handler |
+| A `subject` rule's place (E2; added 17 Dec 2026; a test operation with a `subject` rule already used up, a spy on the use case): with a valid body and an unknown record ID the answer is 429 `rate_limited`, not 404, and the use case never ran; with a malformed body it is 400, not 429 | INFRA-11 | the 429 waits for the record lookup, or comes before validation |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
 | A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
 | On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. None of the three answers carries a `Set-Cookie`: the CSRF cookie is set and cleared only where E8.2 says, and the session hook does not refresh or re-issue the session cookie of a held or gated person on such an operation (clause added 15 Dec 2026). A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause), IAM-01a (the session cookie clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
 | A test reads the `name` of each `onRequest` hook function of `buildApp()` and compares them, in order, with `ON_REQUEST_SLOTS`, and compares `ON_REQUEST_SLOTS` with the nine hook names of E3's table written out in the test (added 15 Dec 2026; corrected 15 Dec 2026 to compare identifiers) | TEN-02 (the list), INFRA-11 (its three) | a hook is out of order, renamed or outside the list |
-| Slot 1's cache and line (E3, "Slot 1 and the database", rules 1 and 2; fake clock, a spy on the lookup query): a second request for a known host inside 60 s runs no query and one at 60 s plus 1 ms does; an unknown host is remembered for 10 s; after 10,001 different hosts the cache holds 10,000; with a pool of two and one connection held by the test, 50 requests for 50 hosts not in the cache all finish and never hold the second connection twice at once; with 100 lookups waiting the next gets 503 `unavailable`; a host looked up as unknown answers for its workspace at once after signup creates it. Two workspaces: A's host never resolves to B, and deleting A's entry leaves B's (added 15 Dec 2026). A known host sent again in upper case, with a port and with a trailing dot runs no second query and adds no second entry. Inside the lookup's transaction `SHOW statement_timeout` reads `2s`, and on the same pooled connection afterwards it reads the pool's own value; a lookup whose query is refused with Postgres's timeout code `57014` (thrown by a stub, no real wait) is answered 503 `unavailable` and leaves no entry (the last two sentences added 15 Dec 2026) | TEN-02 (TEN-01 the signup and verification clause) | a cached host costs a query, an entry outlives its time, lookups take more than one connection, one workspace's entry answers for another, two spellings of one host cost two queries, or a lookup can run without its timeout |
+| Slot 1's cache and line (E3, "Slot 1 and the database", rules 1 and 2; fake clock, a spy on the lookup query): a second request for a known host inside 60 s runs no query and one at 60 s plus 1 ms does; an unknown host is remembered for 10 s; after 10,001 different hosts the cache holds 10,000; with a pool of five and no connection held by the test, 50 requests for 50 hosts not in the cache are all started before any lookup is answered; the spy keeps each lookup query open until the test releases it and counts the queries open at once; the most it ever counts is one, and all 50 requests finish (corrected 17 Dec 2026: with a pool of two and one connection held only one was free, so lookups run side by side passed as well); with 100 lookups waiting the next gets 503 `unavailable`; a host looked up as unknown answers for its workspace at once after signup creates it. Two workspaces: A's host never resolves to B, and deleting A's entry leaves B's (added 15 Dec 2026). A known host sent again in upper case, with a port and with a trailing dot runs no second query and adds no second entry. Inside the lookup's transaction `SHOW statement_timeout` reads `2s`, and on the same pooled connection afterwards it reads the pool's own value; a lookup whose query is refused with Postgres's timeout code `57014` (thrown by a stub, no real wait) is answered 503 `unavailable` and leaves no entry (the last two sentences added 15 Dec 2026). In this row every request for a host the cache cannot answer comes from its own client address (the injected request's `remoteAddress`), so the row still passes once INFRA-11 adds rule 3. Operations with no workspace (added 17 Dec 2026): `/healthz`, `/readyz` and a test operation with `base: 'apex'`, each asked on a host no workspace has while 100 lookups are waiting (the state in which a `base: 'api'` request gets 503): none starts a lookup query, none is answered by slot 1, and the cache and the address's count are as they were | TEN-02 (TEN-01 the signup and verification clause) | a cached host costs a query, an entry outlives its time, two lookup queries are open at once, a health check or signup costs a lookup or is refused by slot 1, one workspace's entry answers for another, two spellings of one host cost two queries, or a lookup can run without its timeout |
 | Slot 1's limit (rule 3; fake clock, a spy on the lookup query): 100 requests from one address for 100 different unknown hosts, sent at once (all 100 are started before any is answered, and the spy holds the first query open until all 100 have reached slot 1), run at most 30 lookup queries, and the other 70 get 429 `rate_limited`; the same 100 sent one after another inside a minute also run at most 30; a request from a second address is still looked up; after 100 requests, one after another, for known hosts, in the cache or not, the address's count is 0; with the counter store stopped the lookups go ahead (added 15 Dec 2026; corrected 15 Dec 2026: the requests are sent at once, and the count is read back after found hosts) | INFRA-11 | a flood of unknown hosts from one address costs more than 30 queries a minute, sent together or one by one; a found host keeps its count; or a stopped counter store refuses real workspaces |
 | Known answer: with a fixed key, workspace and session ID the token equals a value fixed in the test and computed once by a second HMAC implementation. The token of another session of the same person, of another person in A, and of the same person's session at B is refused 403 `csrf_failed`. A header of 42 or 44 characters, one of 43 characters holding a non-ASCII character, one of 43 holding `+`, `/` or `=`, and a header sent twice are each refused 403 without an exception. A planted `__Host-helpdesk-csrf` cookie with a matching header is refused. After the replace of K8.2 the old token is refused and the new one accepted. No token is in a captured log line (E8; added 15 Dec 2026; the header cases corrected 15 Dec 2026) | IAM-05b | a foreign or stale token passes, the cookie is trusted, or the check throws |
 | The CSRF cookie (E8.2; added 15 Dec 2026). A test generated from the contract calls every operation as a signed-in person and finds `Set-Cookie` for `__Host-helpdesk-csrf` only on `getSession` and on the responses that set the session cookie; `signOut` and a 401 on a session operation clear it, with or without the cookie in the request; every response that sets or clears it has `Cache-Control: no-store`. Two workspaces: B's session cookie sent to A's host gets the 401 and the clearing `Set-Cookie`, never a token. A source test finds both cookie names and their attributes as literals, with `secure: true`, and no environment value in the cookie options | IAM-05b (the CSRF cookie), IAM-01a (the session cookie in the source test) | the cookie rides on a response a cache may keep, an answer depends on the cookie sent, or a setting can drop `Secure` or `__Host-` |
