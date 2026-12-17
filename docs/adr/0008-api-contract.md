@@ -927,7 +927,7 @@ Every error is `application/problem+json`:
   (help centre reads, search, feedback, web form suggestions). **One exception** (ADR 0005 K8
   rule 2; added 17 Dec 2026, ARCH-09, code and security reviews of PR #326): the operations
   that create a session (`signIn`, the two second-step operations, `startSignUpSession` and
-  `acceptInvitation`; corrected 17 Dec 2026, D77: `verifyEmail` was the fourth name, and is
+  `acceptInvitation`; corrected 17 Dec 2026, D77: `verifyEmail` was one of the five, and is
   now a session operation) read it for one purpose, to end the session it names. It gives them no
   principal, changes no answer and needs no CSRF token; the origin rule (E2) protects them.
   They are not marked `session: 'optional'`: the hold and the gate would then hide the very
@@ -1536,7 +1536,10 @@ to that story's acceptance criteria.
     Recommendation: `GET /web_form`, rate limited, returning only fields marked visible to
     customers. (b) confirming an email address from the link in the verification email (WEB-05).
     Recommendation: `POST /auth/verify_email`, protected by its one-time token like the invite.
-    Add both to the list, with question 4's OAuth callback.
+    Add both to the list, with question 4's OAuth callback. **(b) is overtaken
+    (17 Dec 2026, D77):** the link's token alone confirms nothing, `POST /auth/verify_email`
+    is a session operation, and the public operation that joined the list is
+    `POST /auth/sign_up/session` (E5; ADR 0005 K14.3 and K14.4).
 19. **Widget key and widget secret.** The data model has one column, `widget_secret_hash`,
     "shown once, never stored". CHT-01 needs a public key the admin can copy again at any time;
     IAM-08 needs a secret the server can check an HMAC signature with, which a hash cannot do.
