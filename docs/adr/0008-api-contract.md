@@ -470,7 +470,9 @@ that describes a schema to a caller who has no right to the operation.
        ADR 0005 K8.2, an accepted invitation, the sign-up hand-over and a verified email
        address (`startSignUpSession` and `verifyEmail`, ADR 0005 K14.3 and K14.4; corrected
        17 Dec 2026, D74 and D77, ARCH-09), and any later operation that creates a session.
-       The 201 of `createWorkspace` sets neither cookie: it answers on the apex host.
+       The 201 of `createWorkspace` sets neither cookie: it answers on the apex host. It
+       sets the five-minute sign-up cookie of ADR 0005 K14.3, which is half of a
+       hand-over token and not a session; only `startSignUpSession` reads it.
 
      It clears the cookie on the response of `signOut` and on every 401 answered to a
      `session` operation (E2 row 2). The plugin never reads the cookie. It sets and clears

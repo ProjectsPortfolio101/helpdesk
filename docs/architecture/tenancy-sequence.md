@@ -88,8 +88,8 @@ sequenceDiagram
   Note over A: Before any transaction: schema (400), password rule and breached list (422).
   A->>P: one withTenant: register_tenant, tenant_settings, the owner's user row (is_verified false),<br/>the password's hash, starter pack, audit workspace.created (actor anonymous), outbox rows, a hand-over token
   Note right of P: No auth_session row yet. activated_at is null.
-  A-->>S: 201 WorkspaceResponse with handover_token. No cookie, because this is the apex host.
-  S->>A: POST /auth/sign_up/session on the workspace host { handover_token }
+  A-->>S: 201 WorkspaceResponse with handover_token, and a five-minute sign-up cookie (the token's other half).<br/>No session cookie, because this is the apex host.
+  S->>A: POST /auth/sign_up/session on the workspace host { handover_token }, with the sign-up cookie
   A->>P: claim the token (single use, 5 minutes) and create a session
   A-->>S: 200 and the session cookie. The session is held and shows the holding page only.
   W->>P: issue the email_verification token (only its hash is stored)
