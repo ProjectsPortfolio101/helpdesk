@@ -10,9 +10,9 @@
   replaces an error from the handler, the transaction or `afterCommit` with a fixed one; four
   check rows were added. The stories named INFRA-09 in the ARCH-06 amendment now read
   INFRA-09a or INFRA-09b (the split of 15 Dec 2026).
-  Added 17 Dec 2026, after the reviews of ARCH-08: a job that deletes a stored file is two
-  jobs, object first (J5, with one check row), and J5.4 records where else a query's
-  parameters sit in Drizzle's error.
+  Added 17 Dec 2026, after the reviews of ARCH-08: a stored file is deleted in one way, a
+  mark and then two jobs, object first (J5, with one check row; ADR 0014 R21 was corrected
+  with it), and J5.4 records where else a query's parameters sit in Drizzle's error.
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-01b (#113). Builds on ADR 0001 (BullMQ fed by the outbox), ADR 0002 (tenancy) and
   ADR 0003 (IDs). ADR 0007 covers the audit log.
@@ -187,28 +187,53 @@ row; a job running with no tenant, or with every tenant at once.
      `email_not_built`, INFRA-09b). The list does not apply to `afterCommit` (rule 1). The
      wrapper's own `missing_tenant_id` is not replaced.
 
-  **A job that deletes a stored file is two jobs** (added 17 Dec 2026, security review of
-  ARCH-08). ADR 0004 rule 7 stands: the object goes first, then the row, so a file never
-  outlives the only record of it. The wrapper's order is the reverse, transaction and then
-  network. A job that deleted the row in its handler and the object in `afterCommit` would,
-  after one failed call to the store, run again, find no row and leave the file for good.
-  1. **The first job's handler deletes nothing.** In its transaction it marks the row as
-     being deleted, so that from that commit the file can be neither downloaded nor
-     attached, and it returns the storage key. A second run finds the mark and returns the
-     same key: a handler returns the work still to be done, not the work this run did.
-  2. **Its `afterCommit` deletes the object**, counting an object that is already gone as
-     done, and only then adds the second job to its queue.
-  3. **The second job's handler deletes the row**, and only a row that carries the mark. A
-     row that is already gone is done.
+  **A stored file is deleted in one way: a mark, then two jobs** (added 17 Dec 2026, security
+  review of ARCH-08; corrected that day after the delta reviews, so that this rule and ADR
+  0014 R21 name the same functions; it was headed "A job that deletes a stored file is two
+  jobs" and had the first job set the mark). ADR 0004 rule 7 stands: the object goes first,
+  then the row, so a file never outlives the only record of it. The wrapper's order is the
+  reverse, transaction and then network. Code that deleted the row in a transaction and the
+  object after it would, after one failed call to the store, find no row on its next run and
+  leave the file for good. So the delete is three steps, each in one function of
+  `packages/services/src/storage/`, and no other code does any of them (ADR 0014 R21 and its
+  lint rule):
 
-  If anything fails between the steps, the row and its mark are still there and the first
-  job runs again. The mark is a column on the file's row. It is added by migration in the
-  first story that deletes a stored file: TKT-04's clean-up of unattached files or PRV-02a,
+  | Step | Function | Called from | What it does |
+  | --- | --- | --- | --- |
+  | 1. The mark | `releaseAttachments(tx, ...)` | a use case, in the api or in a job's handler, inside its own transaction | Decides which files nothing needs any more (ADR 0014 R21), sets the mark and its time on each of those rows, and raises one outbox event that names them by ID. It deletes nothing. From that commit a marked file can be neither downloaded nor attached |
+  | 2. The object | `deleteStoredObjects(keys)` | the first job's `afterCommit` | The only call of the store's delete. An object that is already gone counts as done |
+  | 3. The row | `deleteReleasedAttachments(tx, ids)` | the second job's handler | The only delete of an `attachment` row, and only of a row that carries the mark. A row that is already gone is done |
+
+  The relay routes the outbox event to the first job. Its handler deletes nothing: it reads
+  the marked rows and returns their keys, on every run, because a handler returns the work
+  still to be done, not the work this run did. Its `afterCommit` runs step 2 and only then
+  adds the second job to its queue. If anything fails between the steps, the row and its
+  mark are still there and the first job runs again. Two cases wait (added after the delta
+  reviews):
+
+  - **A file younger than 15 minutes.** An upload link lives 5 minutes (ADR 0004 rule 9),
+    an upload begun inside them may still be arriving later, and a key that step 2 emptied
+    can be written once more by that link. So when the handler reports a row created less
+    than 15 minutes ago, `afterCommit` runs step 2 and then adds the first job again,
+    delayed until the row is 15 minutes old, instead of the second job. The mark stops every
+    download in the meantime. An upload that is still arriving after the 15 minutes leaves
+    an object with no row: it is never served, and it goes when the workspace's prefix is
+    deleted.
+  - **A second job that is lost.** A daily system job (J6) adds the first job again for
+    every row whose mark is more than a day old.
+
+  The mark with its time is a column on the file's row, and the event is internal: a type in
+  `OUTBOX_EVENT_TYPES` and in `WEBHOOK_EXCLUDED_EVENT_TYPES`, with IDs only in its payload.
+  The column, the event type, the three functions and the jobs are added by the first story
+  that deletes a stored file: TKT-04's clean-up of unattached files, PRV-02a or CHT-06,
   whichever is built first. This ADR adds no column, and no story of step 2 deletes a file.
-  Deleting a whole workspace's files (ADR 0004 rule 7, by prefix) follows the same order:
-  the objects under the prefix first, the rows after. Cost: two jobs where one would do.
-  Changing it later is cheap. Revisit if the store ever offers a delete inside our
-  transaction, which S3 does not.
+  The scan job is not a caller of step 1: it deletes the object and keeps the row (ADR 0004
+  rules 5 and 9), through step 2's function. Deleting a whole workspace's files (ADR 0004
+  rule 7, by prefix) follows the same order, the objects under the prefix first and the rows
+  after, and empties the prefix once more when the workspace's last upload link can no longer
+  write. Cost: two jobs and an outbox event where one job would do, and up to 15 minutes
+  more in the store for a file deleted just after its upload. Changing it later is cheap.
+  Revisit if the store ever offers a delete inside our transaction, which S3 does not.
 
 - **J6. A system job reaches data only through `forEachTenant(fn)`**, which runs one
   `withTenant` per workspace (ADR 0002 decision 3). It gets no pool and no other database
@@ -241,7 +266,7 @@ when a system job needs a query across workspaces that `forEachTenant` cannot ex
 | `afterCommit` runs only after a second connection can read the handler's row; it does not run when the handler throws; when it throws the row stays and the job is retried; it is called with no database handle (added 15 Dec 2026, J5) | TEN-02 | it runs before the commit or after a rollback |
 | An `afterCommit` that throws an error whose message, `cause` and an extra property each hold a marker string: the failed job's `failedReason` is exactly `after_commit_failed:<class>`, and neither `failedReason`, `stacktrace` nor a captured log line holds the marker; an `UnrecoverableError` thrown there is not retried (added 15 Dec 2026, J5.1 and J5.2) | TEN-02 | the marker is found, or the message is anything else |
 | A handler whose own error holds a marker string, and a real query inside the handler that Postgres refuses and whose parameters hold the marker, in a value with a line break in it (clause added 17 Dec 2026): the failed job's `failedReason` is exactly `handler_failed:<class>` for the first and `handler_failed:<class>:<code>` for the second, and neither `failedReason`, `stacktrace` nor a captured log line holds the marker or the text `params:`. A job that declares `failureReasons: ['known_reason']`: an error whose message is `known_reason` keeps it, and one whose message is `known_reason` with anything added is replaced; the same message thrown from `afterCommit` is replaced; a job whose list holds an entry with a space or an upper-case letter is refused when it is registered. An `UnrecoverableError` from the handler is not retried. The wrapper's `missing_tenant_id` is unchanged (added 15 Dec 2026, J5.4) | TEN-02 | the marker or a query parameter is found, or a message outside the job's list reaches BullMQ |
-| A file delete with a fake store that fails its first delete call and records the order of calls (added 17 Dec 2026, J5, "A job that deletes a stored file is two jobs"). After the failed call the row is still there and carries the mark, a download of it is refused and it cannot be attached. After the retry the object is gone and then the row is gone, and the store's delete was called before the row's `DELETE` every time. The first job run a third time, and the second job run twice, change nothing and do not fail. The second job given a row without the mark deletes nothing. Two tenants: A's delete leaves B's row and B's object untouched, and a job for A that carries B's row ID finds no row and deletes no object | the first story that deletes a stored file: TKT-04 (the clean-up of unattached files) or PRV-02a, whichever is built first | a row is deleted while its object remains, a failed store call leaves a file with no row, or A's job reaches B's file |
+| A file delete with a fake store that fails its first delete call and records the order of calls, and a fake clock (added 17 Dec 2026, J5, "A stored file is deleted in one way"; the first sentence and the two clock clauses added that day after the delta reviews). `releaseAttachments` in a transaction that then commits: the row carries the mark, one outbox event names it, the store was not called, a download of the file is refused and it cannot be attached. After the failed store call the row is still there and carries the mark. After the retry the object is gone and then the row is gone, and the store's delete was called before the row's `DELETE` every time. The first job run a third time, and the second job run twice, change nothing and do not fail. The second job given a row without the mark deletes nothing. A file released 2 minutes after its row was created: the first run deletes the object and adds no second job; an object written to the same key after that run is deleted, and only then the row, once the clock has passed 15 minutes. A marked row whose second job was dropped: nothing changes for a day, and after the daily job's next run the row is gone. Two tenants: A's delete leaves B's row and B's object untouched, and a job for A that carries B's row ID finds no row and deletes no object | the first story that deletes a stored file: TKT-04 (the clean-up of unattached files), PRV-02a or CHT-06, whichever is built first. The lint half is ADR 0014's "Files" row | a row is deleted while its object remains, a failed store call or an upload link still alive leaves a file with no row, a marked row stays for good, or A's job reaches B's file |
 | After the email job completes, no key or value in Valkey (job data, return value) holds the raw token. After a forced failure, with a fake mail transport throwing an error whose message holds the link, neither the job's `failedReason`, its `stacktrace` nor an event captured by a test Sentry transport holds the token; a source test finds no `Sentry.init` under `apps/worker` without `includeLocalVariables: false` (added 15 Dec 2026, J5; the failure half and J5.3 corrected 15 Dec 2026) | INFRA-09b (INFRA-09 was split on 15 Dec 2026: 09a is the relay, 09b the email adapter and this job; the rows above that named INFRA-09 were re-labelled on 15 Dec 2026, each from its story's traceability table) | the token is found, or local variables can be captured |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026 with the step 2 plan).** Sign-in

@@ -13,6 +13,10 @@
   substitutions of section 12 here.
 - Longer than one page on purpose: it is the brief for CHT-02a, CHT-05a, CHT-05b, CHT-06,
   CHT-09, CHT-11, CHT-12 and the data side of WS-09.
+- **Corrected 17 Dec 2026 (ARCH-08):** R21 only, with the three lines that depend on it (the
+  section 16 row, the "Files" check row and the CHT-06 story row). `releaseAttachments` marks
+  a file and starts its delete; the object and the row are deleted by the two jobs of ADR 0006
+  J5, each through one function.
 
 ## Context
 
@@ -354,9 +358,18 @@ not be the caller's own (question 6). One transaction:
   updates a `comment` of kind `transcript`; the portal and outbound email read `public` comments
   only; `/requests` never returns it. Its content is the public messages only, so a chat's
   internal notes are never copied into a ticket.
-- **R21.** A stored file is deleted only by `releaseAttachments(tx, ...)` in
+- **R21.** The delete of a stored file is started only by `releaseAttachments(tx, ...)` in
   `packages/services/src/storage/`, and only when no owner (`comment_id`, `article_id`,
-  `conversation_id`) and no `attachment_share` remains. Deleting a conversation sets
+  `conversation_id`) and no `attachment_share` remains. (Corrected 17 Dec 2026, ARCH-08, to
+  say what ADR 0006 J5 says: this read "A stored file is deleted only by
+  `releaseAttachments(tx, ...)`", which put the store's delete inside a transaction.)
+  `releaseAttachments` deletes nothing itself. In the caller's transaction it marks the row,
+  sets the row's owner columns and `conversation_message_id` to NULL (the row outlives the
+  owner being deleted until the jobs have run, and these foreign keys have no `ON DELETE`
+  action) and raises the outbox event of J5. From
+  that commit the file can be neither downloaded nor attached: a download is 404 (R22). The
+  object and then the row are deleted by J5's two jobs, through `deleteStoredObjects` and
+  `deleteReleasedAttachments` in the same folder. Deleting a conversation sets
   `conversation_id` and `conversation_message_id` to NULL on files that still have a share and
   releases the rest. Purging a ticket deletes its shares, then releases files left with none.
 - **R22.** Who may download a conversation's file. Every refusal is a 404 with the body an
@@ -500,7 +513,7 @@ Staff operations take the session cookie; visitor operations the visitor JWT.
 | What | Where | Lane |
 | --- | --- | --- |
 | `startConversation`, `sendConversationMessage`, `insertConversationMessage` (**the only code that inserts `conversation_message` or raises either counter**), `appendConversationEvent` (the only writer of `conversation_event`), `createTicketFromConversation`, `rateConversation`, the read-position upsert, the two message mappers | `packages/services/src/chat/` | realtime-dev (security review by path) |
-| `releaseAttachments` | `packages/services/src/storage/` | backend-dev |
+| `releaseAttachments` (the only code that sets the delete mark on an `attachment`), `deleteStoredObjects` (the only call of the object store's delete), `deleteReleasedAttachments` (the only delete of an `attachment` row) (R21, ADR 0006 J5; the last two added 17 Dec 2026) | `packages/services/src/storage/` | backend-dev |
 | Migrations, `schema/conversations.ts`, the constraint tests | `packages/db/` | backend-dev (security review) |
 | `conversations.schema.ts`, `widget.schema.ts`, the event schemas | `packages/api-spec/` | backend-dev (`security` label) |
 | Routes | `apps/api/src/routes/conversations/`, `routes/widget/`, `routes/inbox/` | backend-dev |
@@ -634,7 +647,7 @@ tenant's prefix in a bucket listing.
 | **The read-only colleague.** Aisha watches Lee's chat: her `chat:send` gets `forbidden` and stores nothing; her note is stored; she receives Tom's messages. After a transfer to her commits, Lee's next send is `forbidden` (R16) | WS-09 | a colleague can reply, or a send crosses a transfer |
 | **Conversion** (`create-ticket-from-conversation.integration.test.ts`). A conversation with 3 public messages, 1 note, 1 clean file and the tag "returns": the ticket has `channel = 'chat'`, the tag, the caller as assignee, one `ticket_event` with source `agent` and `created_from`; one comment of kind `transcript`, not public, whose entries are the 3 public messages and not the note; one `attachment_share` and still one `attachment` row and one stored object; the conversation is unchanged and open (R18, R20). A second conversion makes a second ticket and note (R19). As workspace B: 404 and nothing created. With the visitor JWT: 403 | CHT-11 | failure 5 |
 | The transcript note is absent from `GET /requests/{id}/comments`, from outbound mail on the ticket and from the portal page; `PATCH` or `DELETE` on it is refused (R20) | CHT-11 | the customer sees or receives the note |
-| **Files.** Delete the conversation: the shared file's object and row remain, with no owner; purge the ticket: object and rows are gone. Delete a conversation whose file has no share: gone at once. The `single-writer` lint rule (E1) allows a delete of `attachment`, and a call of the object store's delete, only in `releaseAttachments` (R21). The visitor of conversation 8 and B's agent get 404 for a file of A's conversation 7 (R22) | CHT-06 (download), CHT-11 (share), PRV-06 (delete) | a file is stored twice, lost early or kept for ever |
+| **Files.** Delete the conversation: the shared file's object and row remain, with no owner; purge the ticket: its files are marked in that transaction, and object and rows are gone once the two jobs of ADR 0006 J5 have run. Delete a conversation whose file has no share: from that commit the file's row carries the mark and has no owner and its download is 404, and the object and then the row are gone once the two jobs have run (corrected 17 Dec 2026, ARCH-08: this said "gone at once"). The `single-writer` lint rule (E1) allows a write of the mark only in `releaseAttachments`, a call of the object store's delete only in `deleteStoredObjects`, and a delete of `attachment` only in `deleteReleasedAttachments` (R21; corrected 17 Dec 2026: it allowed both deletes in `releaseAttachments`). The visitor of conversation 8 and B's agent get 404 for a file of A's conversation 7 (R22) | CHT-06 (download), CHT-11 (share), PRV-06 (delete) | a file is stored twice, lost early or kept for ever |
 | **A note's file never reaches the visitor.** Lee adds a note with file F, and uploads G without sending it. With the conversation's own visitor JWT: the download of F and of G is 404 with the same body as an unknown ID; `chat:send` naming G is `invalid`, stores no message, and G still has no message; the visitor's message list and every `/visitor` event name neither ID. Aisha naming Lee's G in her own send or note is `invalid`. The visitor downloads a file of a public message, and Lee downloads F through the conversation (the positive controls): 200. The CHECK refuses a row with `uploaded_by_visitor` and an `uploader_id` (step 7, R22) | CHT-06 | a visitor reads a note's file, or makes someone else's upload public |
 | **Rating.** Fake clock. Accepted and ended by the agent: a rating is stored once; a second is 409; at 15 minutes and 1 second: 422; for `visitor_left` and `missed`: 422; from another conversation's JWT: 403; B's agent reading it: 404; the comment appears in no log line, outbox row or webhook body (R24 to R27) | CHT-12 | a chat is rated twice, late, by a stranger, or the comment leaks |
 | Unread: 3 visitor messages and 1 colleague's note after my position give 4; my own note gives 0 more; after `PUT .../read` the count is 0 and survives a new session; B's agent cannot write a position for A's conversation (R28, R29) | CHT-09 | counts are per browser, or cross workspaces |
@@ -665,7 +678,7 @@ migration `0004` (read there, not re-tested).
 | The enabler story of section 17: migrations, schema file, contract, events, the isolation test rows | new, before CHT-02a (orchestrator files it) |
 | `startConversation`, the pre-chat settings and their admin screen | CHT-02a; ADM for the settings |
 | `sendConversationMessage`, both mappers, the client's `staff_seq` handling | CHT-05a |
-| Uploads set `attachment.conversation_id`; `releaseAttachments` | CHT-06 |
+| Uploads set `attachment.conversation_id`; `releaseAttachments`, with the two delete functions and the two jobs of ADR 0006 J5 unless an earlier story (TKT-04, PRV-02a) has added them | CHT-06 |
 | Notes, read position, `chat:changed`, the `permissions` object | CHT-09, WS-09 |
 | Conversion, `transcript_note`, `attachment_share`, `created_from` | CHT-11 |
 | Rating and its setting | CHT-12 |
