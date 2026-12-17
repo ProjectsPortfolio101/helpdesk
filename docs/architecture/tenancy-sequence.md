@@ -61,17 +61,18 @@ What happens when a step is skipped:
 - **A signed-in person who is held or gated** (step 6: email not verified, or staff
   with no confirmed second factor): 403 on a session operation; on an optional-session
   operation the request goes on as signed out; the `/staff` socket refuses them (ADR 0008 E4).
-  Since D63 (17 Dec 2026) the "email not verified" half is a backstop: an unverified owner
-  or customer has no password, so no operation gives them a session (ADR 0005 K11, K14).
+  Since D74 (17 Dec 2026) the "email not verified" half is the normal path for a new owner:
+  sign-up gives a held session, and so does a sign-in before verifying (ADR 0005 K11, K14).
 - **A role that could skip RLS**: `connectDatabase()` refuses to start the process.
 
-## From signup to the first session (D63, 17 Dec 2026; ADR 0005 K14)
+## From sign-up to the first full session (D74 and D77, 17 Dec 2026; ADR 0005 K14)
 
-A person chooses their password only after their email address is verified. Signup writes a
-person and no password; the link's page sends nothing until the form is submitted; one
-transaction then claims the link, sets the password, verifies the person, activates the
-workspace and signs them in. The customer portal account (`signUp`, WEB-05) follows the same
-steps on the workspace host, without the activation.
+Email address and password are typed on one page (rewritten 17 Dec 2026: under D63 the
+password was chosen on the link's page). The link alone opens nothing. The account opens
+only when the link's token arrives together with a held session of the same person, or
+with the password in the same sign-in request. The customer portal account (`signUp`,
+WEB-05) follows the same rule on the workspace host, without the activation; how a
+customer's browser gets its proof is WEB-05's to choose (ADR 0005 K14.1).
 
 ```mermaid
 sequenceDiagram
@@ -81,40 +82,50 @@ sequenceDiagram
   participant P as Postgres 18
   participant W as apps/worker (email job)
   participant M as Mailbox of the address
-  participant L as Browser that opens the link
+  participant O as Another browser or device
 
-  S->>A: POST /workspaces on the apex host (name, email, workspace name, subdomain, timezone, no password)
-  A->>P: one withTenant: register_tenant, tenant_settings, the owner's user row (is_verified false), starter pack, audit workspace.created (actor anonymous), outbox rows
-  Note right of P: No auth_account, auth_session or auth_token row. activated_at is null.
-  A-->>S: 201 WorkspaceResponse. No cookie and no token: this browser holds nothing.
+  S->>A: POST /workspaces on the apex host (name, email, password, workspace name, subdomain, timezone)
+  Note over A: Before any transaction: schema (400), password rule and breached list (422).
+  A->>P: one withTenant: register_tenant, tenant_settings, the owner's user row (is_verified false),<br/>the password's hash, starter pack, audit workspace.created (actor anonymous), outbox rows, a hand-over token
+  Note right of P: No auth_session row yet. activated_at is null.
+  A-->>S: 201 WorkspaceResponse with handover_token. No cookie, because this is the apex host.
+  S->>A: POST /auth/sign_up/session on the workspace host { handover_token }
+  A->>P: claim the token (single use, 5 minutes) and create a session
+  A-->>S: 200 and the session cookie. The session is held and shows the holding page only.
   W->>P: issue the email_verification token (only its hash is stored)
-  W->>M: verification email, link to /verify-email on the workspace host, token in the URL fragment
-  M->>L: the holder opens the link
-  Note over L: The page reads the fragment and shows the password form.<br/>It sends no request that carries the token (a scanner or a preview changes nothing).
-  L->>A: POST /auth/verify_email { token, new_password }
-  Note over A: Before any transaction: schema (400), password rules and breached list (422).<br/>A refused password leaves the link usable.
-  A->>P: one withTenant: claim the token, lock the person, set the password, is_verified = true,<br/>activate_tenant() for an owner, audit email.verified and session.created, create the session
-  Note right of P: All of it commits together, or none of it.
-  A-->>L: 200 SessionResponse and the session cookie: signed in. An owner then enrols a second factor.
+  W->>M: one confirmation email, link to /verify-email on the workspace host, token in the URL fragment
+  alt The link is opened in the browser that signed up
+    M->>S: the page reads the fragment and asks getSession, and a held session answers
+    S->>A: POST /auth/verify_email { token }, with the held session's cookie and CSRF header
+    A->>P: one withTenant: lock the person, claim the token for that person, is_verified = true,<br/>activate_tenant() for an owner, end every session, create one new session, audit rows
+    A-->>S: 200 and a new session cookie. Signed in. An owner then enrols a second factor.
+  else The link is opened anywhere else (another device, a mail scanner, a preview)
+    M->>O: the page reads the fragment and asks getSession, which answers 401. It shows the sign-in form.
+    Note over O: No request has carried the token, and nothing has changed.
+    O->>A: POST /auth/sign_in { email, password, verification_token }
+    A->>P: one withTenant: lock the person, check the password. Wrong: a failed sign-in, the token untouched.<br/>Right: claim the token, is_verified = true, activate, end every session, create one new session
+    A-->>O: 200 and the session cookie, or the generic 401
+    Note over S: The held session was ended. The holding page learns it from getSession (401)<br/>and shows the sign-in page.
+  end
 ```
 
-Until step 8 commits: a sign-in for that address gets the generic failure of any wrong
-password; `requestPasswordReset` answers 202 and sends nothing; every public operation not
-marked in ADR 0005 K12 item 2 answers the unknown-host 404. An unfinished workspace signup is
-released by the clean-up job (IAM-09, #291; ADR 0005 K14.10).
+Until step 11 or step 15 commits, the workspace is not active: every public operation not
+marked in ADR 0005 K12 item 2 answers the unknown-host 404; a sign-in with the right
+password and no token gives another held session; `requestPasswordReset` answers 202 and
+sends nothing. An unfinished workspace sign-up is released by the clean-up job (IAM-09,
+#291; ADR 0005 K14.10).
 
-Step 6 happens once (corrected 17 Dec 2026, D67 to D70; this paragraph described a public
-resend, three emails a day and an address typed twice). A sign-up sends one confirmation
-email and no operation sends another. The address is typed once, and the page may suggest
-a correction for the part after the `@` (ADR 0005 K14.1). A person whose email does not
-arrive, whose link has expired or who mistyped the address contacts support, who sends a
-fresh link by a command run in the worker (INFRA-33; ADR 0005 K14.6). That link goes
-through steps 5 to 9 like the first: support never marks an address as confirmed.
+Step 8 happens once: a sign-up sends one confirmation email and no operation sends another
+(D70). The address is typed once, and the page may suggest a correction for the part after
+the `@` (ADR 0005 K14.1). The link lives 24 hours (D72). A person whose email does not
+arrive, whose link has expired, who mistyped the address or who forgot the sign-up password
+contacts support, who sends a link to set a new password by a command run in the worker
+(INFRA-33; ADR 0005 K14.6). That command ends the old password and every held session, and
+support never marks an address as confirmed.
 
-After step 9, sign-in has its own rule (ADR 0005 K6): from the sixth failed attempt in
-15 minutes each try waits longer, and the tenth locks the account until its holder sets a
-new password (D69; the number is proposed). A locked account answers like any wrong
-password.
+Sign-in has its own rule (ADR 0005 K6): the third wrong password in a row locks the
+account until its holder sets a new password (D69, D71), and a try waits only for the
+failures of its own IP address. A locked account answers like any wrong password.
 
 The worker follows steps 8 to 14 of the first diagram with the tenant ID from the job payload, as role
 `helpdesk_worker`. The tenant-job wrapper refuses a job with no tenant ID before its handler runs

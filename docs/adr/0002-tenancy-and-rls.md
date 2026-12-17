@@ -244,15 +244,17 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
    (TEN-01). A source test in TEN-01 keeps it the only caller (added 15 Dec 2026; the row
    below). A definer function that reads `"user"` would need the first exemption in the
    definer lint, and it would not stop a compromised API login, which can set `is_verified`
-   itself. Since D63 (17 Dec 2026) the one caller runs inside `verifyEmail`, in the
-   transaction that sets the owner's first password and `is_verified` (ADR 0005 K14.4).
+   itself. Since D74 and D77 (17 Dec 2026) that caller is itself called only by
+   `markEmailVerified`, in the transaction that sets `is_verified` with proof of the
+   mailbox and proof of the password both present (ADR 0005 K14; corrected 17 Dec 2026:
+   under D63 it ran inside `verifyEmail`, which set the owner's first password).
 5. No function deletes a `tenant` row (added 17 Dec 2026, D63). A signup that is never
    finished keeps its row, and so its subdomain, until IAM-09 (#291) releases it; that
    story proposes the sixth function in an amendment to this ADR, and until it merges the
    count stays five (ADR 0005 K14.10).
 6. A command that support runs by hand gets no role of its own (added 17 Dec 2026, D68 and
-   D70; ADR 0005 K14.6). INFRA-33's command, which sends a fresh confirmation link for an
-   unfinished signup, runs in `apps/worker` as `helpdesk_worker`, finds the workspace with
+   D70; ADR 0005 K14.6). INFRA-33's command, which sends a link to set a new password for an
+   unfinished sign-up (corrected 17 Dec 2026, D74: it sent a fresh confirmation link), runs in `apps/worker` as `helpdesk_worker`, finds the workspace with
    `resolve_tenant_by_subdomain` and does all its work inside one `withTenant`, so RLS
    keeps it to that workspace as it keeps any job. No role with `BYPASSRLS` is added and
    the runbook holds no hand-typed SQL. `helpdesk_worker` has no `EXECUTE` on
