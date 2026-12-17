@@ -132,7 +132,8 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   | `auth_verification` | Better Auth's own scratch table. The library and V1 social sign-in need it; no MVP flow writes it | INFRA-10 |
   | `auth_token` | Our single-use tokens (K5) | INFRA-10 |
   | `"user".deactivated_at timestamptz NULL` | K9 | INFRA-10 |
-  | `"user".sign_in_locked_at timestamptz NULL`, no default | Set when the account is locked after repeated failed sign-ins, cleared when a new password is set (K6 item 4; added 17 Dec 2026, D69). The column carries a comment saying so. No new policy: the `"user"` policy covers it | INFRA-10 |
+  | `"user".sign_in_locked_at timestamptz NULL`, no default | Set when the account is locked at the third wrong password in a row, cleared when a new password is set (K6 item 4; added 17 Dec 2026, D69 and D71). The column carries a comment saying so. No new policy: the `"user"` policy covers it | INFRA-10 |
+  | `"user".failed_sign_in_count smallint NOT NULL DEFAULT 0`, with `CHECK (failed_sign_in_count BETWEEN 0 AND 3)` | The wrong passwords in a row since the last successful sign-in or new password (K6 item 4; added 17 Dec 2026, D71). It has no time window, so it is a column and not a count in Valkey. It carries a comment saying so | INFRA-10 |
   | `auth_two_factor`, `auth_recovery_code` | K7 | IAM-02a |
   | `invitation` | One row per invitation, with `token_hash`; no person exists until it is accepted (K10) | IAM-07 |
 
@@ -225,190 +226,185 @@ request" breaks on the first use case that opens its own. F5: no migration defin
      other response clears it, a 401 included, so the 401 for a dead cookie or another
      workspace's cookie is the same as the 401 for no cookie (ADR 0008 E2 row 2). A dead
      cookie left in the browser opens nothing; the next sign-in overwrites it.
-  3. **A full backoff answers 429 with the delay it would have imposed.** A sign-in that
-     meets IAM-01a's held-request cap (three requests already waiting on the account's key
-     or on the IP address's key, below) answers 429
-     `rate_limited` with `Retry-After` set to the delay that request would have waited: the
-     larger of its per-account delay and its per-IP-address delay, the number the backoff
-     itself uses, in whole seconds and never under 1. It is not INFRA-11's formula (the
-     time until the oldest counted request leaves the window), which here could say
-     15 minutes. ("Address" alone is not used in this item: an account is counted under its
-     email address, a sender under its IP address; corrected 17 Dec 2026, code review of
-     PR #326, finding 4.)
+  3. **What limits sign-in attempts** (rewritten 17 Dec 2026, D71: the waits per account
+     are gone, because an account now locks at its third wrong password, item 4; the
+     waits per IP address stay).
+     - **Per IP address: the waits, counted when an attempt arrives.** IAM-01a's schedule
+       (PRD IAM-01: attempt 6 waits 1 s, then doubling up to 30 s) is counted per
+       workspace and IP address over 15 minutes, beside `signin_ip` (20 per IP address
+       per minute, INFRA-11). Before the delay and before the password is read, one
+       atomic step in Valkey reads that count, works out the place this attempt would
+       take (the count plus one) and its delay, and does exactly one of two things. When
+       the delay is above zero and three requests are already waiting on that IP
+       address's key, it adds nothing, and the request answers 429 `rate_limited` with
+       `Retry-After` set to the delay it would have waited, in whole seconds and never
+       under 1 (not INFRA-11's formula, which here could say 15 minutes). Otherwise it
+       adds the attempt to the count and, when the delay is above zero, to the waiting
+       requests, and the request waits that delay, holding no database connection. An
+       attempt takes its own entry out of the count only once its transaction has
+       committed a session or a pending second step; a wrong password, a right password
+       that is refused (K9, item 4) and a failed transaction stay counted. A waiting
+       place has its own expiry, so a process that dies leaves none taken for good. An
+       email address with no account is counted and delayed like any other. (Counting on
+       arrival is from the security review of PR #326, findings 2 and 4: counted after
+       the check, attempts sent together all read the same low count.)
+     - **Per account: one sign-in at a time.** After the wait and before its transaction,
+       the handler takes a lease in Valkey for the workspace and the SHA-256 of the
+       email address in lower case (`SET` with `NX` and a 30-second expiry), and gives it
+       back when the request ends. If the lease is taken, the request answers 429
+       `rate_limited` with `Retry-After: 1`; no password is checked for it and it is not
+       audited (ADR 0007 section 3). The lease is the same for an address with no
+       account. It exists because attempts for one person take turns in Postgres
+       (item 4): without it, attempts sent together would take longer for a real person
+       than for an unknown address, and each would hold a pool connection while it
+       waited. **It is not what holds the lock at three:** if Valkey loses a lease, or
+       all its data, the count is still exact (item 4).
 
-     **An attempt is counted when it arrives, in one atomic step** (corrected 17 Dec 2026,
-     security review of PR #326, finding 2: counted after the password check, attempts sent
-     together all read the same low count and none was delayed). Before the delay and
-     before the password is read, one atomic step in Valkey reads the per-account count and
-     the per-IP-address count, works out the place this attempt would take in each (the
-     count plus one) and the delay for it (IAM-01a's schedule, the larger of the two), and
-     then does exactly one of two things:
-     - the delay is above zero and three requests are already waiting on the account's key
-       **or** on the IP address's key: it adds nothing and reports "full" with that
-       delay. The request answers the 429 above. It is not counted, because no password
-       is checked for it;
-     - otherwise it adds the attempt to both counts and, when the delay is above zero, to
-       the waiting requests of **both** keys, whichever count set the delay, and returns
-       the delay. The request waits it, holding no database connection, and only then is
-       the password checked.
-
-     So each key has its own three waiting places, and a request that waits takes one on
-     each (corrected 17 Dec 2026, security review finding 2 and code review finding 14 of
-     PR #326: "that key" could be read as the key that set the delay, and a sender delayed
-     by its own IP address's count would then have waited outside the account's three
-     places). The account's three places are the cap on guesses for that account,
-     whoever sends them.
-
-     An attempt takes its own entry out of both counts only once its transaction has
-     committed a session or a pending second step. Every other outcome leaves it there: a
-     wrong password, a right password that is refused (a deactivated person, K9), and an
-     attempt whose transaction fails (corrected 17 Dec 2026, security review finding 4:
-     "a correct password takes its entry out" let a refused right password go
-     uncounted). A waiting place ends with its own
-     delay and has its own expiry, so a process that dies leaves no place taken for good.
-     So attempts sent together each get a different place, and an attempt cannot avoid
-     being counted by failing. An email address with no account is counted and delayed
-     like any other, so neither the delay nor the header says whether an account exists.
-     G4: the step touches several keys of one workspace at once; on a clustered Valkey
+     G4: the first step touches two keys of one workspace at once; on a clustered Valkey
      they must share a hash slot. I could not verify whether INFRA-11's
      `buildRateLimitKey` writes a hash tag; IAM-01a checks it and says so in its PR.
 
-  4. **The lock: after ten failed sign-ins the account is locked until its holder sets a
-     new password** (decided by Mohsin, D69, 17 Dec 2026; it replaces waiting alone,
-     default 6 of 11 Dec 2026). **The number is not his yet:** ten, counted in the same
-     15-minute window as the waits, is proposed here and is question 16. It is one
-     constant, `SIGN_IN_LOCK_AT`, beside the schedule in `packages/domain/src/auth/`. No
-     time limit ends a lock. The waits from the sixth attempt and the three waiting
-     places of item 3 are unchanged, also for attempts after the tenth.
+  4. **The lock: the third wrong password in a row locks the account until its holder
+     sets a new password** (decided by Mohsin, D69 and D71, 17 Dec 2026; D71 replaces
+     the ten in 15 minutes proposed here before). "In a row" has no time window: a
+     successful sign-in or a new password starts the count again, and nothing else does
+     (the orchestrator's reading, told to Mohsin the same day). The number is one
+     constant, `SIGN_IN_LOCK_AT = 3`, in `packages/domain/src/auth/`.
 
-     1. **Where the lock lives.** One column, `"user".sign_in_locked_at timestamptz NULL`
-        with no default (K4; INFRA-10's migration). It is on the person's row, so the
-        `"user"` policy of ADR 0002 already keeps it to one workspace, and it is in
-        Postgres, so a Valkey restart ends no lock. It is never on the wire: no schema
-        in `packages/api-spec` gains a field for it. **What the counts in Valkey still
-        do:** they set the delay, they cap the waiting requests, and the atomic step of
-        item 3 returns each attempt's **place** on the account's key (the count plus
-        one), which says when the tenth has come. If Valkey loses its data, a lock
-        stands, and an account not yet locked starts again at place 1.
-     2. **What `signIn` does**, after the atomic step and the wait, in its one
-        transaction and in this order: `lockPersonForSignIn` (K8.4), which returns the
-        row; then `AuthPort.checkPassword`, **called exactly once for every attempt,
-        whatever the row says**, so a locked, a deactivated, an unverified and an unknown
+     1. **Where the count and the lock live.** Two columns on the person's row (K4;
+        INFRA-10's migration): `"user".failed_sign_in_count`, a `smallint NOT NULL
+        DEFAULT 0` checked to lie between 0 and 3, and `"user".sign_in_locked_at
+        timestamptz NULL` with no default. They are in Postgres because a count with no
+        window never expires: a Valkey restart ends no lock and forgets no wrong
+        password. They are on the person's row, so the `"user"` policy of ADR 0002
+        already keeps them to one workspace. Neither is ever on the wire: no schema in
+        `packages/api-spec` gains a field. **An address with no account has no row, so
+        nothing is stored for it**, however often it is tried, and it gets the generic
+        answer for ever (rule 3).
+     2. **What `signIn` does**, after the steps of item 3, in its one transaction and in
+        this order: `lockPersonForSignIn` (K8.4), which returns the row and holds it
+        `FOR NO KEY UPDATE`, so sign-ins for one person take turns and each sees what the
+        one before it committed; then `AuthPort.checkPassword`, **called exactly once for
+        every attempt, whatever the row says**, so a locked, a deactivated and an unknown
         person each cost one hash. Then:
-        - **A session or a pending second step is created only when all four hold:**
-          `checkPassword` returned the person, `deactivated_at` is null,
-          `sign_in_locked_at` is null, and the attempt's place is 10 or lower.
-        - **Every other attempt gets the generic failure** (the 401 of K14.5) and a
-          `session.failed` row, and stays counted (item 3). **The right password of a
-          locked person is refused exactly as a wrong one is.**
-        - **The lock is set** when the refused attempt's place is 10 or higher,
-          `checkPassword` returned `null`, and the row has `is_verified` true and
-          `deactivated_at` null:
-          `UPDATE "user" SET sign_in_locked_at = $now WHERE id = $1 AND sign_in_locked_at IS NULL RETURNING id`.
-          Only when that statement returns a row does the same transaction write the
-          `sign_in.locked` audit row and one `auth.sign_in_failures_noticed` outbox row
-          (rule 7). So one lock has one audit row and one email, however many attempts
-          arrive together.
+        - **A session or a pending second step is created only when all three hold:**
+          `checkPassword` returned the person, `deactivated_at` is null and
+          `sign_in_locked_at` is null. The same transaction sets `failed_sign_in_count`
+          to 0 when it is above 0.
+        - **Every other attempt gets the generic failure** (the 401 of rule 3) and a
+          `session.failed` row. **The right password of a locked person is refused
+          exactly as a wrong one is.**
+        - **A wrong password is counted** when the row exists and its `deactivated_at`
+          and `sign_in_locked_at` are null:
+          `UPDATE "user" SET failed_sign_in_count = failed_sign_in_count + 1, sign_in_locked_at = CASE WHEN failed_sign_in_count + 1 >= $lockAt THEN $now END WHERE id = $1 RETURNING sign_in_locked_at`.
+          When the value that comes back is set, the same transaction writes the
+          `sign_in.locked` audit row and, for a person whose `is_verified` is true, one
+          `auth.sign_in_failures_noticed` outbox row (rule 7). So one lock has one audit
+          row and at most one email.
 
-        **Why the place is part of the rule.** Up to three attempts can be waiting at
-        once, and the one that sets the lock may not have committed when the next reads
-        the row. An attempt that arrived when ten were already counted is therefore
-        refused whatever its password, so attempts sent together cannot get an eleventh
-        guess. A right password refused only for its place sets no lock; it is a second
-        request racing the person's own first one.
+        **Attempts sent together cannot pass the third.** The row lock puts them in an
+        order, so the fourth reads the `sign_in_locked_at` that the third set and is
+        refused whatever its password. This holds in Postgres alone, with Valkey empty
+        or away.
      3. **No answer says that an account is locked, or that it exists.** A locked person
-        gets the 401 any wrong password gets, with the same headers, the same delay and
-        the same count, at every attempt and also after the 15-minute window has passed.
-        An address with no account, a person with no password and a deactivated person
-        get that same answer throughout, and none of them is ever locked (there is no
-        row to lock, no password to guess, or no way in to protect). The person learns
-        of the lock from the email (rule 7), and the sign-in page shows one line under
-        every failed sign-in, for every address, from the first failure: "Tried several
-        times? Reset your password", with the link (ARCH-04d words it). One difference
-        is left and is accepted: the attempt that sets the lock does one update and two inserts
-        more than the same attempt for an unknown address, a few milliseconds, once per
-        lock, after a wait of 16 seconds or more; sign-in has no response-time floor.
-        Options: (a) the generic answer always (chosen); (b) a "locked" answer for real
-        accounts only, which tells a stranger which addresses have accounts, for as long
-        as the lock lasts; (c) a "locked" answer for every address after ten failures,
-        which needs a lasting record for each address a stranger types, a table anyone
-        can fill. Cost of (a): a locked person who misses the email sees only
-        "incorrect" and the general line.
+        gets the 401 any wrong password gets, with the same headers, at every attempt
+        and for as long as the lock lasts. An address with no account and a deactivated
+        person get that same answer throughout, and neither is ever locked (there is no
+        row to lock, or no way in to protect). The person learns of the lock from the
+        email (rule 7) and from the page. **After three failed tries, counted by the
+        sign-in page itself in its own memory, the page shows everyone: "After three
+        wrong passwords, an account is locked. Reset your password to sign in."**, with
+        the link, whether or not an account exists. (The wording was told to Mohsin on
+        17 Dec 2026 and he did not object; he has not decided it.) The page reads no
+        field of a response to decide this. One difference is left and is accepted: a
+        wrong password for an unlocked account does one update more than the same attempt
+        for an unknown address, and the third also two inserts, at most three times per
+        lock; sign-in has no response-time floor. Options: (a) the generic answer always,
+        and the page's own count (chosen); (b) a "locked" answer for real accounts only,
+        which tells a stranger which addresses have accounts, for as long as the lock
+        lasts; (c) a "locked" answer for every address after three failures, which needs
+        a lasting record for each address a stranger types, a table anyone can fill.
+        Cost of (a): the page shows its sentence also to people whose account is not
+        locked, for example after three tries at an address that has no account.
      4. **A new password ends the lock, and only that does.** One function,
         `setPersonPassword(tx, userId, newPassword, audit)` in
         `packages/services/src/identity/`, is the only caller of `AuthPort.setPassword`
         (a source test). Its caller already holds `lockPersonForCredentialChange`
-        (K8.4). It sets the password, then runs
+        (K8.4), or has just inserted the person. It sets the password, then runs
         `UPDATE "user" SET sign_in_locked_at = NULL WHERE id = $1 AND sign_in_locked_at IS NOT NULL RETURNING id`,
         writes the `sign_in.unlocked` audit row with the `audit` actor when a row comes
-        back, and returns `{ unlocked }`. So the lock ends in the transaction that
-        changes the password, in every use case that sets one:
+        back, sets `failed_sign_in_count` to 0 when it is above 0, and returns
+        `{ unlocked }`. So the lock and the count end in the transaction that changes
+        the password, in every use case that sets one:
 
         | Use case | Why it may end a lock |
         | --- | --- |
         | `confirmPasswordReset` (IAM-01b) | The way out D69 names: the link went to the holder's mailbox |
         | `acceptInvitation`, for an existing person (K10) | An admin's invitation and the invitee's mailbox; every earlier credential is deleted |
         | `changePassword` (WEB-04) | **It counts.** The person holds a live session, which a lock does not end, and gives the current password; the password strangers were guessing no longer exists |
-        | `verifyEmail` (K14.4) | Never finds a lock: an unverified person is never locked |
+        | `createWorkspace` and `signUp` (K14.1) | The first password. A portal sign-up for an existing record replaces a password that somebody else may have typed and been locked on |
 
-        When `unlocked` is true, the handler deletes the account's failure count in
-        Valkey after the transaction has committed (never inside it), so the holder's
-        next sign-in is at place 1 with no wait. If that delete fails it is logged and
-        dropped, and the count ends by itself within 15 minutes. **Nothing else ends a
-        lock:** no clock, no successful second step, no admin operation in the MVP. An
-        admin helps by telling the person to use "Forgot password", or by inviting them
-        again. **A lock ends no session**, and the session hook, the second-step use
+        No count is kept in Valkey for an account, so nothing is deleted there.
+        **Nothing else ends a lock:** no clock, no successful second step, no verified
+        email address, no admin operation in the MVP. An admin helps by telling the
+        person to use "Forgot password", or by inviting them again. For an owner who has
+        not verified, support's command removes the password and the lock together
+        (K14.6). **A lock ends no session**, and the session hook, the second-step use
         cases and `findActivePrincipal` do not read the column: a person signed in, or
         past the password step, before the lock goes on working.
      5. **Per account, never per IP address.** The lock is decided from the account's
-        place alone, for staff and customers alike, in one workspace: the same address
+        own count alone, for staff and customers alike, in one workspace: the same address
         at another workspace is another row and another count. The count per IP
         address delays and never locks, so one sender trying a password or two on each
         of many accounts is `signin_ip`'s job and locks nobody. The second-step lock
         (15 minutes after five wrong codes, K7) is unchanged and separate.
      6. **A stranger cannot block the way out.** Both reset operations treat a locked
-        person exactly as any verified person: neither reads the column before
+        person exactly as any verified person: neither reads the two columns before
         `setPersonPassword`. `reset_email` (IAM-01b: 3 per workspace and address per
         hour, `report` mode; links live 60 minutes) gains one requirement: **a request
         over the limit is not counted**, so requests that send nothing cannot keep the
         limit full. Then every place was taken no later than the newest link was
         issued, and all three are free again by the time that link expires. So at every
         moment the holder either has a live reset link in the mailbox, whoever asked
-        for it, or can ask for one and get it. I could not verify how INFRA-11's
-        limiter (#328) counts a request it reports; IAM-01b's check below decides it.
+        for it, or can ask for one and get it. The orchestrator
+        confirmed on 17 Dec 2026 that INFRA-11 (#328) counts only the requests it
+        allows; IAM-01b's check below proves it.
         **Known limit:** a newer reset link kills the older one (K5.3), so a stranger
         can replace the link the holder is about to use, at most three times an hour;
         each replacement arrives in the same mailbox, and the newest email always
         works.
      7. **One email per lock.** `auth.sign_in_failures_noticed { user_id }` keeps its
         name and payload (ADR 0006 J1, unchanged) and now means "this account was
-        locked": it is written only by the statement that sets the lock (rule 2), and
-        the 15-minute notice flag in Valkey is not built. The email says that the
+        locked": it is written only by the transaction that sets the lock, at the third
+        wrong password, and only for a person whose address is verified (rule 2;
+        K14.5), and the 15-minute notice flag in Valkey is not built. The email says that the
         account was locked after repeated failed sign-ins and that nobody got in, and
         links to the workspace's reset page, built as K5.4 says. It carries no token,
         no IP address and no device. **A second lock needs a new password first**, which
         only the holder can set, so a stranger alone causes one such email and no
         more, however long they go on.
-     8. **Which story builds what.** INFRA-10: the column, and `lockPersonForSignIn`
-        returning it. IAM-01a: the atomic step returns the place; it builds no notice,
-        no flag and no lock, and its sign-in is item 3 as it stands. **IAM-01b switches
-        the lock on**, in the one change that also ships the way out: the four
-        conditions and the lock statement of rule 2, `setPersonPassword` (and
-        `verifyEmail` moved onto it), the count delete, both audit actions, the lock
-        email, and the `reset_email` requirement. So no build has a lock without a
-        reset. IAM-07 and WEB-04 call `setPersonPassword` from the start.
+     8. **Which story builds what.** INFRA-10: the two columns, and `lockPersonForSignIn`
+        returning them. TEN-01: `setPersonPassword`, as the only caller of
+        `AuthPort.setPassword`. IAM-01a: the two steps of item 3, and `signIn` with its
+        three conditions; it counts no wrong password, sets no lock and builds no
+        notice. **IAM-01b switches the lock on**, in the one change that also ships the
+        way out: the counting statement of rule 2, the clearing in `setPersonPassword`,
+        both audit actions, the lock email, and the `reset_email` requirement (accepted
+        by the orchestrator, 17 Dec 2026). So no build has a lock without a reset.
+        Between the two stories a build limits guesses per IP address only; both are in
+        P0, and nothing is shown over the internet before all the request checks exist
+        (D64). IAM-07 and WEB-04 call `setPersonPassword` from the start.
 
-     **Known limit** (rewritten 17 Dec 2026, D69; first added after the security review
-     of PR #326, finding 3). A stranger who knows an address can lock its account on
-     purpose, and can lock it again within about half a minute of each reset, because
-     the count and the three waiting places of an account are shared by everyone who
-     tries it. It shows no data, opens nothing and ends no open session: the holder
-     resets, signs in, and that session lasts. The same sharing holds for an IP
-     address: people behind one office address share its count and its three places,
-     so mistyped passwords there can slow every new sign-in from that office at that
-     workspace (added 17 Dec 2026, security review, round 2, finding 5); that never
-     locks anyone. The shared count is also what holds a guesser with many IP addresses
-     to ten guesses per account, so it is not simply made per IP address. **The
+     **Known limit** (rewritten 17 Dec 2026, D71; first added after the security review
+     of PR #326, finding 3). A stranger who knows an address can lock its account with
+     three requests, and can lock it again straight after each reset. It shows no data,
+     opens nothing and ends no open session: the holder resets, signs in, and that
+     session lasts. OWASP ASVS 5.0.0 requirement 6.1.1 asks that the defence against a
+     lock-out made on purpose be written down; this paragraph is that record, and the
+     defence is not built yet. For an IP address the older sharing still holds: people
+     behind one office address share its count and its three waiting places, so
+     mistyped passwords there can slow every new sign-in from that office at that
+     workspace (security review, round 2, finding 5); that never locks anyone. **The
      remedy is a follow-up story due before G4, "Strangers cannot hold up a real
      person":** a browser that has signed in to the account before is not locked out
      by others. It is not designed here.
@@ -416,12 +412,13 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   Forecast: items 1 to 3 prevent a cookie that outlives its session or loses `__Host-`,
   and a client told to come back at a time the backoff does not mean; all three are cheap
   to change, and a new cookie name signs everyone out once. Item 4 prevents unlimited
-  guessing at one account's password: ten guesses, then none until the mailbox holder
-  acts. Cost of changing it later: the number is cheap (one constant); the column is
-  cheap before G4 and a migration after; telling the person on the sign-in page instead
-  of by email (rule 3) is a screen change and a new decision. Cost now: one column, one
-  conditional `UPDATE` on the tenth failure, two audit actions, and IAM-01b grows by
-  about half a day while IAM-01a loses its notice. **Cost in operations:** a locked
+  guessing at one account's password: three guesses, then none until the mailbox holder
+  acts. Cost of changing it later: the number is cheap (one constant and the column's
+  check); the columns are cheap before G4 and a migration after; a "locked" answer in
+  place of the page's own count (rule 3) is a screen change and a new decision. Cost
+  now: two columns, one `UPDATE` for each wrong password, two audit actions, and
+  IAM-01b grows by about half a day while IAM-01a loses its notice and its waits per
+  account. **Cost in operations:** a locked
   person who cannot reach their mailbox has no way in; that is the same person a
   forgotten password already stops. No cost in money. Nothing here rests on one process
   or a local path: the counts are in Valkey and the lock is a row, so G4 is not
@@ -529,16 +526,20 @@ request" breaks on the first use case that opens its own. F5: no migration defin
      `packages/services/src/identity/principal.repository.ts`; no other code locks a `"user"`
      row for these purposes.
      - `lockPersonForSignIn(tx, { email } | { userId })`:
-       `SELECT id, is_verified, deactivated_at, sign_in_locked_at FROM "user" WHERE ... FOR KEY SHARE`
-       (the three columns added 17 Dec 2026, D69 and code review of PR #326, round 2,
-       nit 8: `signIn` decides from this row, K6 item 4). Every use case that creates a session
+       `SELECT id, role, is_verified, deactivated_at, sign_in_locked_at, failed_sign_in_count FROM "user" WHERE ... FOR NO KEY UPDATE`
+       (`signIn` decides from this row, K6 item 4. **The lock mode changed on
+       17 Dec 2026, D71, from `FOR KEY SHARE`:** the count of wrong passwords is on the
+       row, so each sign-in for a person must see the one before it, and the `UPDATE`
+       that counts must not have to raise a weaker lock, which could deadlock against a
+       credential change). Every use case that creates a session
        from a credential calls it **before the credential is read**: `signIn` before
        `checkPassword`; the two second-step use cases after the pending token is found and
        before the second factor is read. An unknown email locks nothing and goes on to the
        dummy hash.
      - `lockPersonForCredentialChange(tx, { email } | { userId })`:
-       `SELECT id, role, is_verified, deactivated_at FROM "user" WHERE ... FOR UPDATE`
-       (`is_verified` added 17 Dec 2026, code review finding 6 and security review
+       `SELECT id, role, is_verified, deactivated_at, sign_in_locked_at, failed_sign_in_count FROM "user" WHERE ... FOR UPDATE`
+       (the same columns as the sign-in lock, because a `signIn` that carries
+       `verification_token` decides from this row, K14.4; `is_verified` added 17 Dec 2026, code review finding 6 and security review
        finding 5 of PR #326: `verifyEmail` and `confirmPasswordReset` check it under the
        lock, from this row and from no earlier read). Every use case that
        changes a credential or ends all of a person's sessions calls it before its first
@@ -564,8 +565,10 @@ request" breaks on the first use case that opens its own. F5: no migration defin
        role) must come after the lock, and because of the lock order below.
 
      `FOR UPDATE` must be written out: a plain `UPDATE` of `role` or `deactivated_at` takes
-     the weaker `FOR NO KEY UPDATE`, which does not wait for `FOR KEY SHARE`. Sign-ins do not
-     wait for each other. A credential change waits for the sign-ins in flight and then
+     the weaker `FOR NO KEY UPDATE`, which does not wait for `FOR KEY SHARE`. Sign-ins for
+     one person wait for each other (corrected 17 Dec 2026, D71; the lease of K6 item 3
+     keeps that wait out of an answer's timing); sign-ins for different people never
+     do. A credential change waits for the sign-ins in flight and then
      deletes their sessions. A sign-in that waited reads the password and the second factor
      after the change committed: `withTenant` opens every transaction at `READ COMMITTED`,
      written into the `BEGIN` (ADR 0002 decision 4), so each statement sees what was
@@ -1277,8 +1280,8 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | Every `revokeSessions` call, and a sign-out, leaves exactly one `session.revoked` row with `reason` and `sessions_revoked`, committed with the delete; the row's actor is the admin, and its target the person, when an admin ended the sessions (deactivation, role change, two-factor reset, the admin's session end), and its IP address and user agent are the admin's request's; after "keep this device signed in" every old cookie is 401 and the new one opens a request; a session past its limit (fake clock) is 401, its row is gone and no audit row was written; none of it touches the same person's sessions or audit rows at B | IAM-01a (sign-out, expiry), IAM-02a (replace), IAM-07 (a spy over every caller; the admin as actor), IAM-02b (the admin as actor of a reset) | an ending has no row or two, a row names the person as the actor of an admin's action, a caller deletes sessions another way, an old cookie survives a replace, an expiry is audited, or B changes |
 | With a pool of one connection, a sign-in held in its backoff (injected sleep) does not block a second request | IAM-01a | the second request waits |
 | A new session ends the one the browser presented (K8 rule 2; added 17 Dec 2026). A browser that holds session S1 of person P signs in again as P: S1's cookie is then 401, the new cookie opens a request, and exactly one `session.revoked` row exists with reason `signed_out` and `sessions_revoked: 1`. Signing in as Q in the browser that holds P's S1: S1 is ended, the row's target is P and its actor is Q, and P's session on another device still opens a request. A wrong password sent with S1's cookie ends nothing and writes no `session.revoked` row. A's `signIn` sent with a cookie issued at workspace B ends nothing at B | IAM-01a (`signIn`, all four cases); IAM-02a (the second steps) and TEN-01 (`startSignUpSession`, with S1 a held session of the same owner) repeat the first case for their use case; IAM-07 (`acceptInvitation`) repeats the second case, and in the first case, where the invitee is P, its one `session.revoked` row has reason `invitation_accepted`, because `revokeSessions` has already ended S1 (corrected 17 Dec 2026, code review finding 4 of PR #326) | the older cookie still opens a request after a new sign-in, a refused sign-in ends a session, another device is signed out, or B's session ends |
-| The session cookie and the full backoff (added 17 Dec 2026, K6; fake clock and injected sleep, never a real wait). After a staff sign-in the response carries one `Set-Cookie` named `__Host-helpdesk-session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and `Max-Age=604800`, and no `Domain` and no `Expires`; a customer's has `Max-Age=7776000`; no `Set-Cookie` in the response has another session cookie name (none starts `better-auth` or `__Secure-`). A request that presents the cookie 11 hours later gets no `Set-Cookie` for it. `signOut` answers with one `Set-Cookie` of the same name and attributes, an empty value and `Max-Age=0`; the 401 for a session past its limit and the 401 for workspace B's cookie carry no `Set-Cookie` for this name and are byte-identical to the 401 for no cookie (added 17 Dec 2026, code review finding 6). With 5 failures counted for one email address from one IP address, three more sign-ins for it are waiting (places 6, 7 and 8: the injected sleep was asked for 1, 2 and 4 s and has not returned); a fourth answers 429 `rate_limited` with `Retry-After: 8` (IAM-01a's schedule: the ninth attempt waits 8 s), `checkPassword` is not called for it, and the count is still 8 afterwards. The same run for an email address with no account, from a second IP address, gives the same answer (corrected 17 Dec 2026, code review finding 4 and security review finding 2 of PR #326: it read "7 failures ... `Retry-After: 4`", which counting on arrival makes wrong, and "address" meant two things). Ten wrong passwords sent together for one account with no failures, each from a different IP address: five reach `checkPassword` with no delay, three wait 1, 2 and 4 s, two answer 429 with `Retry-After: 8`, and the count is 8. **The account's places hold whoever sets the delay** (added 17 Dec 2026, security review finding 2): one account has 5 failures; four sign-ins for it arrive together, each from its own IP address, and each of those IP addresses already has enough failures on other accounts for its per-IP-address delay to be above zero and the larger of the two. Three wait, the fourth answers 429 and `checkPassword` is not called for it, and the account's waiting places hold three entries. An attempt whose transaction is made to fail answers 500 and is still counted; a sign-in that commits a session, or a pending second step, leaves the count as it was before it; the right password of a deactivated person answers the generic failure and leaves the count one higher, as a wrong one does (added 17 Dec 2026, security review finding 4). Two workspaces: the cookie A issued is 401 at B, and failures at A leave a sign-in at B undelayed | IAM-01a | the name, an attribute or the lifetime differs, the cookie is sent again, `Retry-After` is not the delay or differs between a real and an unknown account, attempts sent together share a place, a sender delayed by its own IP address waits outside the account's three places, a failed or refused attempt is miscounted, or A's counts reach B |
-| The lock (K6 item 4; added 17 Dec 2026, D69; fake clock and injected sleep, never a real wait; each sender has its own IP address unless a case says otherwise). (a) **Set once.** Ten wrong passwords for Aisha at workspace A, one after another: after the ninth `sign_in_locked_at` is null; after the tenth it is set, and exactly one `sign_in.locked` audit row (actor `anonymous`, target Aisha, the tenth request's IP address) and one `auth.sign_in_failures_noticed` outbox row exist. A hundred more wrong passwords over two hours add `session.failed` rows and no second audit or outbox row. With `INSERT` on `outbox_event` revoked in the test's own database, the tenth wrong password answers 500 and leaves the column null and no `sign_in.locked` row. (b) **The right password while locked** answers the 401 of a wrong one, byte-identical in status, headers and body, with `checkPassword` called once and no `auth_session` or pending-step row. (c) **No hint.** Four subjects each get twelve wrong passwords, then the clock moves 16 minutes, then one wrong password and one more attempt (Aisha's right password; any password for the others): Aisha, an address with no account, a person with no password, and a deactivated person. Request by request, the four answers are byte-identical in status, headers and body, the `sleep` spy was asked for the same delay, and `checkPassword` was called once. Only Aisha's row has the column set and only she has an outbox row. (d) **Attempts sent together.** With nine failures counted for Aisha, three sign-ins arrive together carrying a wrong, the right and a wrong password (places 10, 11 and 12), and a fourth answers 429. The test lets place 11 finish first: it answers the 401 and no session exists. Then place 10: the lock is set, with one audit row and one outbox row. Then place 12: no second row. Apart from that: with nine failures counted, one right password (place 10) signs in and sets no lock; two right passwords sent together (places 10 and 11) give one session, one 401 and no lock. (e) **The way out.** For locked Aisha, `requestPasswordReset` writes one `auth.password_reset_requested` row. `confirmPasswordReset` with its link leaves the column null, one `sign_in.unlocked` row whose actor is Aisha, and no failure count for her address in Valkey, deleted after the transaction ended (a spy on the limiter). Her sign-in with the new password then succeeds with no delay asked of `sleep`. With `setPassword` made to throw, the lock stands and the link still works. (f) **The reset limit cannot be kept full.** Three reset requests for Aisha at minute 0 and one a minute until minute 59: the first three write one outbox row each, the rest answer 202 and write none, and the third link still confirms a reset at minute 59. In a second run without that reset, a request at 60 min 1 s writes one row. (g) **A second lock needs a reset.** After (e), ten more wrong passwords lock again, with a second audit row and a second outbox row. (h) **Scope.** The same address at workspace B signs in with B's password throughout, B's row is never locked and B's log gains no row. Thirty wrong passwords from one IP address, one for each of thirty accounts, lock none. A session Aisha opened before the lock still answers `getSession` after it. A source test finds `AuthPort.setPassword` called from one file only. `acceptInvitation` for an existing person and `changePassword` each clear a seeded lock and write `sign_in.unlocked`. The catalog shows the column, nullable, with no default and with a comment | IAM-01b (#322): (a) to (h), except as follows. INFRA-10: the catalog case. IAM-07 (#25): the `acceptInvitation` case. WEB-04: the `changePassword` case | a locked account answers differently from an unknown address at any attempt or after the window has passed, the right password opens a locked account, attempts sent together get an eleventh guess, a lock has no email or more than one, a reset leaves the lock or the count, requests that send nothing keep the reset limit full, a lock ends a session, the count per IP address locks an account, or B changes |
+| The session cookie and the full backoff (added 17 Dec 2026, K6; fake clock and injected sleep, never a real wait). After a staff sign-in the response carries one `Set-Cookie` named `__Host-helpdesk-session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and `Max-Age=604800`, and no `Domain` and no `Expires`; a customer's has `Max-Age=7776000`; no `Set-Cookie` in the response has another session cookie name (none starts `better-auth` or `__Secure-`). A request that presents the cookie 11 hours later gets no `Set-Cookie` for it. `signOut` answers with one `Set-Cookie` of the same name and attributes, an empty value and `Max-Age=0`; the 401 for a session past its limit and the 401 for workspace B's cookie carry no `Set-Cookie` for this name and are byte-identical to the 401 for no cookie (added 17 Dec 2026, code review finding 6). **The waits per IP address** (rewritten 17 Dec 2026, D71: no wait is per account any more). With 5 failures counted for one IP address, each for a different email address, three more sign-ins from it are waiting (places 6, 7 and 8: the injected sleep was asked for 1, 2 and 4 s and has not returned); a fourth answers 429 `rate_limited` with `Retry-After: 8` (IAM-01a's schedule: the ninth attempt waits 8 s), `checkPassword` is not called for it, and the count is still 8 afterwards. The run gives the same answers whether the addresses have accounts or not. Ten wrong passwords sent together from one IP address, for ten addresses: five reach `checkPassword` with no delay, three wait 1, 2 and 4 s, two answer 429 with `Retry-After: 8`, and the count is 8. Five wrong passwords for one address, each from a different IP address, are asked to wait nothing. **One sign-in at a time for one address:** while one sign-in for an address is inside its transaction (the test holds `checkPassword` open), a second for it from another IP address answers 429 with `Retry-After: 1`, `checkPassword` is not called for it and no `session.failed` row is written; the same pair for an address with no account gives the same two answers; once the first has answered, a third is handled; a lease left by a process that died is gone after 30 seconds (fake clock); a sign-in for another address is not held up. An attempt whose transaction is made to fail answers 500 and stays counted for its IP address; a sign-in that commits a session, or a pending second step, leaves that count as it was before it; the right password of a deactivated person answers the generic failure and leaves the count one higher, as a wrong one does. Two workspaces: the cookie A issued is 401 at B, failures at A leave a sign-in at B undelayed, and a lease at A does not hold up the same address at B | IAM-01a | the name, an attribute or the lifetime differs, the cookie is sent again, `Retry-After` is not the delay or differs between a real and an unknown account, attempts sent together share a place, a wait is asked for an account's own failures, two sign-ins for one address run at once or that refusal differs for an unknown address, a failed or refused attempt is miscounted, or A's counts or leases reach B |
+| The lock (K6 item 4; rewritten 17 Dec 2026, D71; fake clock, never a real wait; each sender has its own IP address unless a case says otherwise). (a) **Set once.** Three wrong passwords for Aisha at workspace A, one after another: after the second `failed_sign_in_count` is 2 and `sign_in_locked_at` is null; after the third the lock is set, and exactly one `sign_in.locked` audit row (actor `anonymous`, target Aisha, the third request's IP address) and one `auth.sign_in_failures_noticed` outbox row exist. A hundred more wrong passwords over two days add `session.failed` rows and no second audit or outbox row, and the count stays 3. With `INSERT` on `outbox_event` revoked in the test's own database, the third wrong password answers 500 and leaves the count at 2, the lock null and no `sign_in.locked` row. (b) **The right password while locked** answers the 401 of a wrong one, byte-identical in status, headers and body, with `checkPassword` called once and no `auth_session` or pending-step row. (c) **No hint, and no window.** Three subjects each get four wrong passwords, then the clock moves 30 days, then one wrong password and one more attempt (Aisha's right password; any password for the others): Aisha, an address with no account, and a deactivated person. Request by request, the three answers are byte-identical in status, headers and body, and `checkPassword` was called once. Only Aisha's row has the lock set and only she has an outbox row; no table holds a row for the address with no account. (d) **Attempts sent together, with the lease switched off** (the test's limiter always grants, so only Postgres puts them in order). Five wrong passwords for one unlocked account arrive together: all five answer the 401, the count ends at 3, and the lock is set once, with one audit row and one outbox row. While the test's own connection holds a `signIn` transaction for Aisha open, a second `signIn` for her is waiting on her row (read from `pg_locks`, not from a timeout). With two failures counted, a wrong password that commits first locks the account and the right password after it is refused; the right password that commits first signs in, sets the count to 0, and the wrong one after it leaves the count at 1 and no lock. (e) **In a row.** Two wrong passwords, the right one, then two more wrong: no lock. Two wrong, 30 days, then one wrong: locked. (f) **The way out.** For locked Aisha, `requestPasswordReset` writes one `auth.password_reset_requested` row. `confirmPasswordReset` with its link leaves the lock null and the count 0, and one `sign_in.unlocked` row whose actor is Aisha. Her sign-in with the new password then succeeds. With `setPassword` made to throw, the lock stands and the link still works. (g) **The reset limit cannot be kept full.** Three reset requests for Aisha at minute 0 and one a minute until minute 59: the first three write one outbox row each, the rest answer 202 and write none, and the third link still confirms a reset at minute 59. In a second run without that reset, a request at 60 min 1 s writes one row. (h) **A second lock needs a reset.** After (f), three more wrong passwords lock again, with a second audit row and a second outbox row. (i) **Valkey is not part of it.** With two failures counted, the test empties Valkey; one more wrong password locks. (j) **Scope.** The same address at workspace B signs in with B's password throughout, B's row is never counted or locked and B's log gains no row. Thirty wrong passwords from one IP address, one for each of thirty accounts, lock none. A session Aisha opened before the lock still answers `getSession` after it. A source test finds `AuthPort.setPassword` called from one file only. `acceptInvitation` for an existing person and `changePassword` each clear a seeded lock and count and write `sign_in.unlocked`. The catalog shows both columns, each with a comment: the count `NOT NULL DEFAULT 0` with its check, the lock nullable with no default. Playwright: after three failed tries the sign-in page shows the sentence of rule 3 with the reset link, for an address with an account and for one without, and after two tries it does not | IAM-01b (#322): (a) to (j), except as follows. INFRA-10: the catalog case. TEN-01 (#13): the source test. IAM-01a (#19): the Playwright case. IAM-07 (#25): the `acceptInvitation` case. WEB-04: the `changePassword` case | a locked account answers differently from an unknown address at any attempt, time unlocks an account or forgets a wrong password, the right password opens a locked account, attempts sent together get a fourth guess, a lock has no audit row or more than one email, a reset leaves the lock or the count, requests that send nothing keep the reset limit full, losing Valkey's data gives more guesses, a lock ends a session, the count per IP address locks an account, anything is stored for an address with no account, or B changes |
 | The two-factor cipher: two encryptions of one secret for one person give different bytes (a fresh IV each time); `secret_enc` copied from person P to person Q in the same workspace, from A's row to the same person's row at B, or kept while `key_version` is changed, fails to decrypt and the code is refused, never accepted and never read as "not enrolled"; after the rotation run every row decrypts under the new version and its IV has changed | IAM-02a (the cipher), IAM-02b (the rotation run) | an IV repeats, a moved ciphertext decrypts, or a failed decryption opens the gate |
 | RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
 | A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
@@ -1303,7 +1306,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | The catalog shows no `ip_address` column on `auth_session`; or, in the fallback shape of K13.5 only, the column is NULL after `createSession` and after a sign-in through the route, and an `UPDATE` that sets it fails with `23514`. The same holds for a session at workspace B (corrected 15 Dec 2026, K13.5) | INFRA-10 (the catalog, the port), IAM-01a (the route) | the column exists in any other shape, or an address is stored on a session row |
 | `purgeEndedSignInRows` with a fake clock, run inside `withTenant(A)`: an agent's session idle for 12 h 01 min is deleted and one idle for 11 h 59 min is kept; a session past the absolute limit is deleted although it was used a minute ago; a customer's session follows the customer limits; a used token and an expired token are deleted, an unused unexpired one is kept; an invitation accepted, revoked or expired 31 days ago is deleted, one ended 29 days ago is kept, an open one is kept. No `audit_event` and no `outbox_event` row is written. Workspace B's rows of the same ages are all still there, and running it for B then deletes B's only. `auth-cleanup` is in `SYSTEM_JOBS` | IAM-09 (#291), the clean-up story (K13) | a live row is deleted, an ended row survives a run, the job writes an audit row or an event, or a run for A changes B |
 | Pre-invite hijack, extended (added 15 Dec 2026, K10; the test seeds this state, because portal sign-up arrives with WEB-05, after IAM-07): a customer account for Aisha's address exists with a password Mallory knows, a session, a pending second-step token and an unused reset token; after Aisha accepts, Mallory's password, session and both tokens are refused and no recovery code of the old account works. An acceptance whose insert meets a row committed meanwhile (the test's own connection inserts the customer row after the claim) ends on the existing-row path with one `"user"` row. The same address at workspace B is untouched | IAM-07 | any credential made before acceptance still works, two rows exist for one address, or B changes |
-| Two connections, no timers (added 15 Dec 2026, K8.4): while connection 1 holds `lockPersonForCredentialChange` for P, `lockPersonForSignIn` for P on connection 2 is waiting (read from `pg_locks`, not from a timeout) and returns when connection 1 commits; for person Q, and for the same email at workspace B, it returns at once; two `lockPersonForSignIn` calls for P do not wait on each other | INFRA-10 | the two locks can be held together for one person, or one person's lock delays another person or workspace B |
+| Two connections, no timers (added 15 Dec 2026, K8.4): while connection 1 holds `lockPersonForCredentialChange` for P, `lockPersonForSignIn` for P on connection 2 is waiting (read from `pg_locks`, not from a timeout) and returns when connection 1 commits; for person Q, and for the same email at workspace B, it returns at once; a second `lockPersonForSignIn` for P waits for the first, read from `pg_locks` in the same way (changed 17 Dec 2026, D71: it read "do not wait on each other") | INFRA-10 | the two locks can be held together for one person, two sign-ins for one person hold the row together, or one person's lock delays another person or workspace B |
 | The test's own connection plays the other transaction (added 15 Dec 2026, K8.4). (a) It holds `FOR UPDATE` on P; a sign-in with P's correct password is waiting; the test changes P's password and commits; the sign-in answers the generic failure and no session row exists. (b) It holds `FOR KEY SHARE` on P and inserts a session row for P; `confirmPasswordReset` (and, in IAM-07, `acceptInvitation` and `deactivateUser`) is waiting; the test commits; the use case completes and that session row is gone | IAM-01a (a), IAM-01b (b), IAM-02a (the second step, as a), IAM-07 (b) | a session made from an old credential survives the change |
 | A spy over `AuthPort.setPassword` and `revokeSessions`, run through every use case that reaches either (added 15 Dec 2026, K8.4). At the moment of each call, before the function's own first statement, a second connection in workspace A's context runs `SELECT 1 FROM "user" WHERE id = $1 FOR KEY SHARE NOWAIT` for that person: it fails with `55P03` (the caller holds the lock), or returns no row because the calling transaction inserted the person (a new invitee, or a sign-up, which sets the first password since D74); it never returns a row. For the same email at workspace B the statement returns B's row at once. `signOut` reaches neither function. A last case calls `revokeSessions` in a transaction that took no lock: when it returns, the same statement fails with `55P03` | IAM-07 (the spy, over every use case that exists then); WEB-04 adds `changePassword` and PRV-02a adds erasure to its list | a use case sets a password or ends sessions without holding the lock, `revokeSessions` deletes without locking, or B's row is locked |
 | Invitations ended by a refusal or a removal (added 15 Dec 2026; K9, K10, K8.4; fake clock). (a) Bob is active staff and holds an open invitation: accepting it answers 409; after the commit the row has `revoked_at` set and `accepted_at` null, one `invitation.revoked` audit row exists with `reason` `acceptance_refused`, Bob's role, password and sessions are unchanged, and the same link again answers 422 "not valid". (b) With an open invitation to Bob's address, `deactivateUser(Bob)` sets its `revoked_at`; the link then answers 422 and Bob stays deactivated. The same after a role change: Bob keeps the role the admin gave. The audit row's `reason` is `person_deactivated` in the first case and `role_changed` in the second. (c) Order: while the test's connection holds that invitation row `FOR UPDATE`, `deactivateUser(Bob)` is waiting on it (read from `pg_locks`) and a third connection's `FOR UPDATE NOWAIT` on Bob's `"user"` row succeeds. (d) A failed claim: a used link, a link 7 days and 1 minute old and a revoked link answer "already been used", "expired" and "not valid"; the response holds no email, role or group, and no row changed. (e) An open invitation to the same address at workspace B is untouched throughout and still accepts. (f) Added 15 Dec 2026 (K9): the statements `deactivateUser(Bob)` and a role change send, read from the test database client's query log, include one on `invitation` that holds `ORDER BY id` and `FOR UPDATE`, and it runs before the `UPDATE` of `invitation` | IAM-07 | a refused or removed person's link still works, a refusal changes the person, the person row is locked before the invitation rows, a failed claim returns or writes anything else, B changes, an `invitation.revoked` row has no `reason` or the wrong one, or the invitation rows are locked without `ORDER BY id` |
