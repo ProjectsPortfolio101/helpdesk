@@ -100,9 +100,12 @@ sequenceDiagram
 
 Until step 8 commits: a sign-in for that address gets the generic failure of any wrong
 password; `resendVerificationEmail` and `requestPasswordReset` both answer 202 and send the
-verification link again, never a reset link; every other public operation of the workspace
-answers the unknown-host 404 (ADR 0005 K12). A signup whose link is never used is released by
-the clean-up job (IAM-09, #291; ADR 0005 K14.10).
+verification link again, never a reset link, and one address is sent at most three such
+emails in 24 hours whatever caused them (D65; ADR 0005 K14.12); every public operation not
+marked in ADR 0005 K12 item 2 answers the unknown-host 404. An unfinished workspace signup is
+released by the clean-up job (IAM-09, #291; ADR 0005 K14.10). On the signup form the email
+address is typed twice and the page compares the two (D66; ADR 0005 K14.1); the request of
+step 1 still carries one address (corrected 17 Dec 2026, code review of PR #326).
 
 The worker follows steps 8 to 14 of the first diagram with the tenant ID from the job payload, as role
 `helpdesk_worker`. The tenant-job wrapper refuses a job with no tenant ID before its handler runs

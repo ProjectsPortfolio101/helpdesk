@@ -115,7 +115,7 @@ each is marked where it stands.
 | Section 3, step 3 | "Inside the tenant transaction for that workspace ... (ADR 0005 item 4)" | One short `withTenant` for that workspace, calling the same function as the REST session hook. ADR 0005 item 4 is superseded by ADR 0005 K6 |
 | Section 3, step 4 | "The user must have a `membership` row (owner, admin or agent)" | `findActivePrincipal` (ADR 0005 K9) must return a person whose `"user".role` is `owner`, `admin` or `agent`, **and who is neither held for verification (`isHeldForVerification`, ADR 0005 K11) nor gated for two-factor (`two_factor_enabled` is false)**; otherwise `unauthorized` (corrected 13 Dec 2026, security review of PR #258, finding 1; ADR 0008 E4.3). A customer's session is refused, as before. A deactivated person has no principal |
 | Section 7, re-validation (a) | "the user is active and has a membership" | `findActivePrincipal` still returns a staff role, **and the person is still neither held nor gated**: the same check as step 4 (corrected 17 Dec 2026: "with the injected clock" was left from the 24-hour window, and the check takes no time). If it fails the socket is disconnected |
-| Section 7, the kick for "sign-out", "a revoked session" and "a deactivated agent (IAM-07)" | how the kick is raised was left to ADR 0010 section 8 | Unchanged, with one owner named for both paths (corrected 13 Dec 2026: sign-out had none): the realtime enabler before the first socket story (IAM-10, #292) adds the `access.revoked` enqueue to `revokeSessions` (`kind: 'user'`) and to `signOut` (`kind: 'session'`), each in the same transaction as its delete (ADR 0005 K8). Until then the 60-second bound is the guarantee |
+| Section 7, the kick for "sign-out", "a revoked session" and "a deactivated agent (IAM-07)" | how the kick is raised was left to ADR 0010 section 8 | Unchanged, with one owner named for both paths (corrected 13 Dec 2026: sign-out had none): the realtime enabler before the first socket story (IAM-10, #292) adds the `access.revoked` enqueue to `revokeSessions` (`kind: 'user'`), to `signOut` (`kind: 'session'`) and to the delete that ends the session a browser presented at a new sign-in (`kind: 'session'`; ADR 0005 K8 rule 2; added 17 Dec 2026, code review of PR #326), each in the same transaction as its delete (ADR 0005 K8). Until then the 60-second bound is the guarantee |
 | Follow-ups, handshake rate limits | "CHT-01 (`/visitor`), IAM-05 (`/staff`)" | CHT-01 (`/visitor`), **CHT-05a (`/staff`)**: it is realtime-lane code, and no socket exists when IAM-05 merges |
 
 | Check | Story | Fails when |
@@ -439,7 +439,8 @@ A right can end three ways; each has a bound.
   socket server is part of the outbox split in ADR 0010 (section 8). Until that path exists, the
   60-second bound is the guarantee. **Added by ARCH-06:** the realtime enabler before the
   first socket story (IAM-10, #292) adds the `access.revoked` enqueue to `revokeSessions` (every session of a
-  person: `kind: 'user'`) and to `signOut` (one session: `kind: 'session'`), ADR 0005 K8.
+  person: `kind: 'user'`), to `signOut` (one session: `kind: 'session'`) and to the delete that ends
+  the session a browser presented at a new sign-in (`kind: 'session'`; added 17 Dec 2026), ADR 0005 K8.
 - **Always `disconnect(true)`.** A disconnect by the server is not recoverable: Socket.IO stores
   no session for it, so a kicked socket cannot come back through section 8.
 - **Writes are checked by the use case as well.** A handler that changes data calls a use case
