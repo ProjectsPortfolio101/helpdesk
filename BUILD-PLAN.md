@@ -23,12 +23,12 @@ sub-agents (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`), and only the orchestrator
 | orchestrator | Opus 5.5 | high | Backlog, just-in-time story refinement, delegation, budgets, gates, merging | GitHub Issues and board, `docs/phase.json`, gate checklists | Story merged through the merge gate; phase gate prepared |
 | architect | Fable 5.2 | high | P0 architecture, ADRs, escalations after two failed attempts | `docs/adr`, `docs/architecture`; schema and OpenAPI in P0 only | ADR written; G0 checklist ready |
 | backend-dev | Sonnet 5.5 | medium | API, domain, schema and migrations, rules, email, workers | `apps/api`, `apps/worker`, `packages/{domain,db,rules,email,api-spec}` | `@ID` tests pass; `pnpm verify` green; draft PR |
-| realtime-dev | Opus 5.5 | high | Socket.IO rooms, ordering, idempotency, presence, routing, reconnection | `packages/realtime`, `apps/api/src/realtime`, socket clients | As above, plus reconnect, multi-instance and latency checks |
+| realtime-dev | Fable 5.2 | high | Socket.IO rooms, ordering, idempotency, presence, routing, reconnection | `packages/realtime`, `apps/api/src/realtime`, socket clients | As above, plus reconnect, multi-instance and latency checks |
 | frontend-dev | Sonnet 5.5 | medium | Agent app, admin, portal, help centre, widget UI | `apps/web`, `apps/widget`, `packages/{ui,i18n}` | As above, plus axe clean and bundle budgets |
 | ai-engineer | Sonnet 5.5 | medium | LLM gateway, redaction, drafts, summaries, triage, eval set | `packages/ai`, `evals`, AI routes and jobs | As above, plus `pnpm eval` meets AI-05 |
-| test-engineer | Sonnet 5.5 | medium | Failing tests first from Gherkin; then verifies each scenario | tests, `e2e`, fixtures, `docs/stories/<ID>.md` | Mode 1: failing tagged tests pushed. Mode 2: per-scenario verdict |
+| test-engineer | Sonnet 5.5 for tests (Mode 1); Opus 5.5 for the QA review (Mode 2) | medium | Failing tests first from Gherkin; then verifies each scenario | tests, `e2e`, fixtures, `docs/stories/<ID>.md` | Mode 1: failing tagged tests pushed. Mode 2: per-scenario verdict |
 | security-reviewer | Opus 5.5 | high | ASVS L2 and GDPR review of sensitive PRs (read-only) | PR comments only | Verdict posted; no open critical or high finding |
-| code-reviewer | Sonnet 5.5 | medium | Correctness against the story, lanes, test quality, design (read-only) | PR comments only | Verdict posted |
+| code-reviewer | Opus 5.5 | medium | Correctness against the story, lanes, test quality, design (read-only) | PR comments only | Verdict posted |
 | devops-engineer | Sonnet 5.5 | medium | Docker, CI, pre-commit, tunnel, observability, backups, later the cloud move | `infra`, compose, workflows, `scripts` | Works from a clean clone; documented |
 | docs-writer | Haiku 5.5 | low | Changelog, guides | `CHANGELOG.md`, `docs/guides` | Entries match merged PRs |
 
@@ -39,29 +39,33 @@ Prices are Anthropic API list prices per million input and output tokens (Decemb
 - **Opus 5.5 ($4 / $20) for the orchestrator.** It makes the most consequential repeated decisions
   (is this story ready, is this PR really done, when to stop), over a long session. Fable would be
   stronger but costs twice as much on every turn of the longest-running session.
-- **Fable 5.2 ($8 / $40) for the architect only.** Tenancy and RLS, the event log, the rule engine
-  and the real-time design are expensive to get wrong and hard to change later. Fable is used for a
-  handful of sessions, under a separate cap enforced by the budget hook (`fable_cap_usd` in
-  `.claude/budget.json`).
+- **Fable 5.2 ($8 / $40) for the architect and realtime-dev.** Tenancy and RLS, the event log, the rule
+  engine and the real-time design are expensive to get wrong and hard to change later, and so are the
+  concurrency bugs of live chat (ordering, duplicates, reconnect races). The architect uses Fable for a
+  handful of sessions and realtime-dev for the chat stories (Mohsin, 17 Dec 2026, D58), both under one
+  separate cap enforced by the budget hook (`fable_cap_usd` in `.claude/budget.json`).
   **Design work always runs on the architect's own model (Fable).** Budget is never a reason to run
   the architect on another model. If design work was done on another model (for example when Fable
   was unavailable), a Fable architect run reviews it before the PR goes to review. When the Fable
   cap is reached, the orchestrator stops and asks Mohsin; it does not switch models (Mohsin,
   9 Dec 2026).
-- **Opus 5.5 for realtime-dev and security-reviewer.** Concurrency bugs (ordering, duplicates,
-  reconnect races) and security misses are subtle and costly. Volume is low: about 12 chat stories,
-  and only security-labelled PRs.
-- **Sonnet 5.5 ($2 / $10) for the builders and the code reviewer.** Most stories are well-specified
+- **Opus 5.5 for every reviewer:** security-reviewer, code-reviewer, and test-engineer's QA review
+  (Mode 2). A miss in review is the costliest kind, because it reaches `main` looking approved
+  (Mohsin, 17 Dec 2026, D58). The orchestrator never starts an agent on a cheaper model than this
+  table gives it.
+- **Sonnet 5.5 ($2 / $10) for the builders and for test-engineer's test writing (Mode 1).** Most stories are well-specified
   CRUD, UI and domain logic with tests already written. That is Sonnet's sweet spot at half Opus's
   price. Medium effort keeps tool calls lean; the orchestrator re-runs a failed story at high effort
   before escalating.
 - **Haiku 5.5 ($0.10 / $0.50) for docs.** Changelog lines and status updates are mechanical.
 
-### Disagreement to flag
+### Settled: reviewers and the realtime agent
 
 Security wanted Opus on every reviewer and Fable on the realtime agent; the PM view (budget) pushed
-back. Compromise: Opus where a miss is costly (security, realtime), Sonnet elsewhere, Fable capped.
-Revisit at G1 of P2 using the per-agent spend dashboard and the fix-loop counts.
+back, and the first compromise kept the code reviewer and realtime-dev on cheaper models. Mohsin
+settled it on 17 Dec 2026 (D58): Opus on every reviewer, Fable on realtime-dev, test writing stays on
+Sonnet. Realtime-dev's Fable spend counts against `fable_cap_usd`, and the P2 budget was set before
+this change, so the orchestrator brings Mohsin the expected P2 and Fable spend before P2 starts.
 
 ## 2. Guardrails and how they are enforced
 
