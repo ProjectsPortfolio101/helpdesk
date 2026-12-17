@@ -1,7 +1,7 @@
 ---
 name: realtime-dev
 description: Implements live chat and real-time stories (Socket.IO rooms and auth, message sequencing and idempotency, presence, routing and queues, reconnection, typing indicators, widget socket client) on an existing story branch. Use for CHT stories and the real-time parts of WS stories.
-model: opus
+model: fable
 effort: high
 maxTurns: 80
 isolation: worktree
