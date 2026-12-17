@@ -161,9 +161,9 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   the use case opens its own `withTenant`. **A backoff delay never holds a database
   connection. One argon2id run inside a port call does** (corrected 13 Dec 2026: `checkPassword`
   and `setPassword` hash inside the caller's `tx`, so the earlier sentence "or a password hash"
-  was false as the port is designed). For one address it is bounded by `signin_ip` (20 per IP
-  per minute, IAM-01a, through INFRA-11) and the held-request cap (IAM-01a). A flood from many
-  addresses is not bounded by either; the first `@perf` story measures it and decides whether
+  was false as the port is designed). For one IP address it is bounded by `signin_ip` (20 per IP
+  address per minute, IAM-01a, through INFRA-11) and the held-request cap (IAM-01a). A flood
+  from many IP addresses is not bounded by either; the first `@perf` story measures it and decides whether
   concurrent hashes need a cap (corrected 15 Dec 2026). Cost: under a flood each in-flight
   hash holds one pool connection for the length of one hash; that length is not measured.
   Follow-up: the first `@perf` story measures it and sizes the pool.
@@ -201,11 +201,46 @@ request" breaks on the first use case that opens its own. F5: no migration defin
   3. **A full backoff answers 429 with the delay it would have imposed.** A sign-in that
      meets IAM-01a's held-request cap (three requests already waiting on a key) answers 429
      `rate_limited` with `Retry-After` set to the delay that request would have waited: the
-     larger of its account value and its address value, the number the backoff itself
-     uses, in whole seconds and never under 1. The delay comes from the failure counts
-     alone, and a failure for an unknown address is counted like any other, so the header
-     says nothing about whether an account exists. It is not INFRA-11's formula (the time
-     until the oldest counted request leaves the window), which here could say 15 minutes.
+     larger of its per-account delay and its per-IP-address delay, the number the backoff
+     itself uses, in whole seconds and never under 1. It is not INFRA-11's formula (the
+     time until the oldest counted request leaves the window), which here could say
+     15 minutes. ("Address" alone is not used in this item: an account is counted under its
+     email address, a sender under its IP address; corrected 17 Dec 2026, code review of
+     PR #326, finding 4.)
+
+     **An attempt is counted when it arrives, in one atomic step** (corrected 17 Dec 2026,
+     security review of PR #326, finding 2: counted after the password check, attempts sent
+     together all read the same low count and none was delayed). Before the delay and
+     before the password is read, one atomic step in Valkey reads the per-account count and
+     the per-IP-address count, works out the place this attempt would take in each (the
+     count plus one) and the delay for it (IAM-01a's schedule, the larger of the two), and
+     then does exactly one of two things:
+     - the delay is above zero and three requests are already waiting on that key: it adds
+       nothing and reports "full" with that delay. The request answers the 429 above. It
+       is not counted, because no password is checked for it;
+     - otherwise it adds the attempt to both counts, and to the waiting requests of the key
+       when the delay is above zero, and returns the delay. The request waits it, holding
+       no database connection, and only then is the password checked.
+
+     A correct password takes its own entry out of both counts; a wrong one leaves it, and
+     so does an attempt whose transaction then fails. A waiting place ends with its own
+     delay and has its own expiry, so a process that dies leaves no place taken for good.
+     So attempts sent together each get a different place, and an attempt cannot avoid
+     being counted by failing. An email address with no account is counted and delayed
+     like any other, so neither the delay nor the header says whether an account exists.
+     G4: the step touches several keys of one workspace at once; on a clustered Valkey
+     they must share a hash slot. I could not verify whether INFRA-11's
+     `buildRateLimitKey` writes a hash tag; IAM-01a checks it and says so in its PR.
+
+     **Known limit** (added 17 Dec 2026, security review of PR #326, finding 3). The
+     count and the three waiting places of one account are shared by everyone who tries
+     that account, so a stranger's failures can delay the holder's own new sign-in, or
+     have it answered 429. It ends no open session and shows no data. The shared cap is
+     also what holds a guesser with many IP addresses to a few guesses a minute per
+     account, so it is not simply made per IP address. Whether the limit is accepted is
+     Mohsin's (question 14). The remedy the security reviewer proposes, counting a
+     browser that has signed in to the account before apart from strangers, is a
+     follow-up story and is not designed here.
 
   Forecast: prevents a cookie that outlives its session or loses `__Host-`, and a client
   told to come back at a time the backoff does not mean. All three are cheap to change; a
@@ -780,7 +815,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | After `revokeSessions` the next request with the old cookie is 401; the same person's account at B stays signed in | INFRA-10 | a deleted session opens a request, or B's session ends |
 | Every `revokeSessions` call, and a sign-out, leaves exactly one `session.revoked` row with `reason` and `sessions_revoked`, committed with the delete; the row's actor is the admin, and its target the person, when an admin ended the sessions (deactivation, role change, two-factor reset, the admin's session end), and its IP address and user agent are the admin's request's; after "keep this device signed in" every old cookie is 401 and the new one opens a request; a session past its limit (fake clock) is 401, its row is gone and no audit row was written; none of it touches the same person's sessions or audit rows at B | IAM-01a (sign-out, expiry), IAM-02a (replace), IAM-07 (a spy over every caller; the admin as actor), IAM-02b (the admin as actor of a reset) | an ending has no row or two, a row names the person as the actor of an admin's action, a caller deletes sessions another way, an old cookie survives a replace, an expiry is audited, or B changes |
 | With a pool of one connection, a sign-in held in its backoff (injected sleep) does not block a second request | IAM-01a | the second request waits |
-| The session cookie and the full backoff (added 17 Dec 2026, K6; fake clock and injected sleep, never a real wait). After a staff sign-in the response carries one `Set-Cookie` named `__Host-helpdesk-session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and `Max-Age=604800`, and no `Domain` and no `Expires`; a customer's has `Max-Age=7776000`; no `Set-Cookie` in the response has another session cookie name (none starts `better-auth` or `__Secure-`). A request that presents the cookie 11 hours later gets no `Set-Cookie` for it. With 7 failures counted and three sign-ins held for one account and address, a fourth answers 429 `rate_limited` with `Retry-After: 4` (IAM-01a's schedule: the eighth attempt waits 4 s), the same for an address with an account and one without, and `checkPassword` is not called. Two workspaces: the cookie A issued is 401 at B, and failures at A leave a sign-in at B undelayed | IAM-01a | the name, an attribute or the lifetime differs, the cookie is sent again, `Retry-After` is not the delay or differs between a real and an unknown account, or A's counts reach B |
+| The session cookie and the full backoff (added 17 Dec 2026, K6; fake clock and injected sleep, never a real wait). After a staff sign-in the response carries one `Set-Cookie` named `__Host-helpdesk-session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and `Max-Age=604800`, and no `Domain` and no `Expires`; a customer's has `Max-Age=7776000`; no `Set-Cookie` in the response has another session cookie name (none starts `better-auth` or `__Secure-`). A request that presents the cookie 11 hours later gets no `Set-Cookie` for it. With 5 failures counted for one email address from one IP address, three more sign-ins for it are waiting (places 6, 7 and 8: the injected sleep was asked for 1, 2 and 4 s and has not returned); a fourth answers 429 `rate_limited` with `Retry-After: 8` (IAM-01a's schedule: the ninth attempt waits 8 s), `checkPassword` is not called for it, and the count is still 8 afterwards. The same run for an email address with no account, from a second IP address, gives the same answer (corrected 17 Dec 2026, code review finding 4 and security review finding 2 of PR #326: it read "7 failures ... `Retry-After: 4`", which counting on arrival makes wrong, and "address" meant two things). Ten wrong passwords sent together for one account with no failures, each from a different IP address: five reach `checkPassword` with no delay, three wait 1, 2 and 4 s, two answer 429 with `Retry-After: 8`, and the count is 8. An attempt whose transaction is made to fail answers 500 and is still counted; a correct password leaves the count as it was before it. Two workspaces: the cookie A issued is 401 at B, and failures at A leave a sign-in at B undelayed | IAM-01a | the name, an attribute or the lifetime differs, the cookie is sent again, `Retry-After` is not the delay or differs between a real and an unknown account, attempts sent together share a place, a failed or refused attempt is miscounted, or A's counts reach B |
 | The two-factor cipher: two encryptions of one secret for one person give different bytes (a fresh IV each time); `secret_enc` copied from person P to person Q in the same workspace, from A's row to the same person's row at B, or kept while `key_version` is changed, fails to decrypt and the code is refused, never accepted and never read as "not enrolled"; after the rotation run every row decrypts under the new version and its IV has changed | IAM-02a (the cipher), IAM-02b (the rotation run) | an IV repeats, a moved ciphertext decrypts, or a failed decryption opens the gate |
 | RFC 6238 appendix B vectors pass; one code in two parallel requests succeeds once; locked at 14 min 59 s and open at 15 min 00 s; the counter is committed although the request is refused; a recovery code works once under two parallel uses; A's code and A's recovery code presented at B for the same email are rejected and B's counter does not move | IAM-02a | a code is accepted twice, a refused attempt is not counted, or B's row changes |
 | A person marked deactivated while a session row still exists gets 401 on every session operation, generated from the contract; the same email at B is unaffected | IAM-05 | any operation answers other than 401, or B's session ends |
@@ -923,6 +958,20 @@ except where a line below says otherwise.
       owner from the moment they use the link.
     Recommended: accept. What would change it: people in demos taking longer than 7 days
     to open their mail (then 30), or signups blocked by the 3-a-day limit.
+14. New (17 Dec 2026, security review of PR #326), a real choice. Wrong passwords slow down
+    the next sign-in to that account, for everyone, the real owner included. So a stranger
+    who keeps typing wrong passwords for someone's email address can make that person wait
+    up to 30 seconds per try, or be told to try again shortly. The stranger sees nothing
+    and gets in nowhere, and anyone already signed in is not affected (K6, "Known limit").
+    - **Accept it for the demo and decide again before G4 (recommended).** No cost now. One
+      story later if you want it closed: a browser that has signed in to the account
+      before is not slowed down by strangers.
+    - Build that now, inside IAM-01a. No gap, but the first sign-in story grows by about
+      a day and gains a second cookie to review.
+    - Accept it for good. No cost; a nuisance could keep an agent out at the start of a
+      shift.
+    What would change the recommendation: real customer data arriving before that story is
+    built.
 
 ## Context
 
