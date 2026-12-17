@@ -50,6 +50,16 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
+          # INFRA-23 (decision D49): test files and fixtures are not scanned; product code and workflows are.
+          config: |
+            paths-ignore:
+              - "tests/**"
+              - "e2e/**"
+              - "**/*.test.*"
+              - "**/*.spec.*"
+              - "**/__tests__/**"
+              - "**/__fixtures__/**"
+              - "**/*.fixture.*"
 
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: steps.code.outputs.present == 'true'
