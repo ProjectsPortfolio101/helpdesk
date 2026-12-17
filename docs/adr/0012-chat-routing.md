@@ -492,7 +492,7 @@ orchestrator.
 | The chat panel lists my live chats from REST, never from room membership | CHT-09 |
 | The agent-gone re-queue and the visitor-gone end, called by the tick | CHT-10 |
 | A trigger or automation that sets the assignee of a ticket with a live chat is skipped and reported | RUL-03 |
-| Deactivating an agent with active chats: re-queued by the 2-minute rule, or at once if the story wants | IAM-07 |
+| **Superseded (ADR 0015 section 8).** Deactivating an agent with active chats: re-queued by the 2-minute rule, or at once if the story wants | CHT-10 (`agent_gone`); IAM-07 builds nothing (corrected 15 Dec 2026) |
 | Declines and missed offers per agent from `chat_offer`; chat wait stays `assigned_at - queued_at` (the first answer) | RPT-01 |
 | PRD PR: section 16 "Routing", the section 15 event list, CHT-07 "Transfer to a group"; CLAUDE.md says `packages/realtime` holds "routing" | orchestrator |
 
