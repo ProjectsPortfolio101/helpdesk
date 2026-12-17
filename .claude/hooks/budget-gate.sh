@@ -4,7 +4,7 @@
 #   under 80%    -> allow
 #   80% to 100%  -> ask Mohsin to approve the delegation
 #   100% or more -> deny
-# Architect (Fable) delegations also check the separate Fable cap.
+# Fable delegations (architect, realtime-dev: D58) also check the separate Fable cap.
 # Spend comes from Claude Code's OpenTelemetry metric, scraped by the Prometheus inside the
 # otel-lgtm service of the local stack (docker-compose.yml, INFRA-02a), on port 9090.
 # It is API-equivalent USD; on a subscription it is a proxy for usage limits, not a bill.
@@ -51,10 +51,10 @@ series=$(curl -fsS --max-time 5 --get "$PROM/api/v1/query" --data-urlencode "que
 [ "$series" = "0" ] && decide deny "No ${METRIC} in Prometheus, so spend cannot be measured. Telemetry must be on in ~/.claude/settings.json (README step 7) and the claude-code target UP at $PROM/targets (job claude-code, scraping port 9464 on this Mac). After 'pnpm stack:up', the first spend shows within a minute."
 pct=$(awk -v s="$spent" -v l="$limit" 'BEGIN{printf "%d", (s/l)*100}')
 
-if [ "$agent" = "architect" ]; then
+if [ "$agent" = "architect" ] || [ "$agent" = "realtime-dev" ]; then
   fable=$(q "sum(increase(${METRIC}{model=~\"claude-fable.*\"}[120d]))") || fable=0
   if awk -v s="$fable" -v l="$fable_limit" 'BEGIN{exit !(s>=l)}'; then
-    decide deny "Fable cap reached (\$${fable} of \$${fable_limit}). Ask Mohsin before using the architect again."
+    decide deny "Fable cap reached (\$${fable} of \$${fable_limit}). Ask Mohsin before using ${agent} again."
   fi
 fi
 
