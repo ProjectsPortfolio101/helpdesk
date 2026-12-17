@@ -93,7 +93,7 @@ sequenceDiagram
   A->>P: claim the token (single use, 5 minutes) and create a session
   A-->>S: 200 and the session cookie. The session is held and shows the holding page only.
   W->>P: issue the email_verification token (only its hash is stored)
-  W->>M: one confirmation email, link to /verify-email on the workspace host, token in the URL fragment
+  W->>M: a confirmation email, link to /verify-email on the workspace host, token in the URL fragment
   alt The link is opened in the browser that signed up
     M->>S: the page reads the fragment and asks getSession, and a held session answers
     S->>A: POST /auth/verify_email { token }, with the held session's cookie and CSRF header

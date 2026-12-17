@@ -16,14 +16,15 @@
   and password on one page, then a holding page until the address is verified. D77 says
   what the link does. K14 holds the whole rule, rewritten: the link alone opens nothing.
   K5, K6, K8, K11, K12 and their checks follow.
-- **Changed by D67 to D73 (Mohsin, 17 Dec 2026; ARCH-09):** the address is typed once,
-  with a suggestion for the part after the `@` only (D67, D68; they replace D66); a
-  sign-up sends one confirmation email, there is no "send the link again", and a person
-  who is stuck goes to support (D70, K14.6); the third wrong password in a row locks the
-  account until its holder sets a new password (D69 and D71; K6 item 4); the link lives
-  24 hours (D72); a password has at least 8 characters, with a capital letter, a number
-  and a symbol (D73, K14.2). Questions 16 and 18 are answered. Questions 19 to 21 are
-  new.
+- **Changed by D67 to D73 and D79 (Mohsin, 17 Dec 2026; ARCH-09):** the address is typed
+  once, with a suggestion for the part after the `@` only (D67, D68; they replace D66);
+  the holding page can send the email again and change the address, within three emails
+  per address in 24 hours and three changes per sign-up, and support is for what is left
+  (D79, which replaces D70; K14.6 and K14.12); the third wrong password in a row locks
+  the account until its holder sets a new password (D69 and D71; K6 item 4); the link
+  lives 24 hours (D72); a password has at least 8 characters, with a capital letter, a
+  number and a symbol (D73, K14.2). Questions 16, 18 and 20 are answered. Question 19 was
+  told to Mohsin. Questions 21 and 22 are open.
 - Longer than one page on purpose: the spike code is deleted, so this file carries its evidence.
 
 ## Amendment (ARCH-06, 11 Dec 2026): one person table, our own tokens and two-factor, unverified accounts
@@ -632,10 +633,10 @@ cookie (read in both ADRs, 17 Dec 2026; not run).
   invitation's role (K10). Order (K8.4): the use case reads the person's address with a plain
   `SELECT`, runs these two statements, and only then calls `lockPersonForCredentialChange`.
   `invitation.email` is stored in lower case, as `"user".email` is (migration `0003`:
-  `CHECK (email = lower(email))`); IAM-07's migration carries the same check. One MVP use
-  case changes `"user".email`: `reissueVerificationLink`, for an owner who has not verified,
-  in a workspace that holds nobody else and no invitation (K14.6; corrected 17 Dec 2026,
-  D68 and D70: it said "no MVP use case"). No use case changes the address of a verified
+  `CHECK (email = lower(email))`); IAM-07's migration carries the same check. Two MVP use
+  cases change `"user".email`: `changeSignUpEmail` and `reissueVerificationLink`, each for
+  an owner who has not verified, in a workspace that holds nobody else and no invitation
+  (K14.6; D68 and D79). No use case changes the address of a verified
   person; the story that adds one (IAM-11, D76; what it needs is in the follow-ups) joins
   the K8.4 list and reads the address again under the lock.
 - **K10. Invitations** (corrected 15 Dec 2026: the lock, the two deletes and a fixed order).
@@ -691,7 +692,8 @@ cookie (read in both ADRs, 17 Dec 2026; not run).
 - **K11. Unverified accounts are held** (D30, 14 Dec 2026; the normal path again since
   D74 and D77, 17 Dec 2026, which end D63's "an unverified person has no password and
   cannot sign in"). An unverified owner or customer gets a session in two ways: the
-  sign-up hand-over (K14.3) and a sign-in with the right password (K14.5). Both sessions
+  sign-up hand-over (K14.3) and a sign-in with the right password (K14.5); a change of
+  address on the holding page replaces it with another (K14.6). These sessions
   are held until the address is verified, and verification ends them and creates a new
   one (K14, the second invariant). **No use case makes a verified person unverified
   again:** `is_verified` is never cleared. That includes a change of email address
@@ -740,8 +742,8 @@ finding 5).** The hold on a workspace is default deny, like the two holds on a s
    `activated_at` from the host lookup, so the refusal costs no query.
 2. **The mark** is a field on the entry in `publicOperations` (ADR 0008 section 5), so it is
    under security review. Marked, exactly six (**the number decided by Mohsin, D60 and
-   D70, 17 Dec 2026; one name changed the same day with D74 and D77, for Mohsin to
-   accept, question 19**): `signIn`, `verifySignInTwoFactor`, `verifySignInRecoveryCode`,
+   D70, 17 Dec 2026; one name changed the same day with D74 and D77, told to Mohsin,
+   question 19**): `signIn`, `verifySignInTwoFactor`, `verifySignInRecoveryCode`,
    `startSignUpSession`, `requestPasswordReset`, `confirmPasswordReset`.
    `startSignUpSession` (K14.3) takes the place of `verifyEmail`, which is now a session
    operation (K14.4). Rule 1 lets every session operation through, so `verifyEmail`,
@@ -1033,7 +1035,8 @@ holds the full rule.
      5. **The holding page** ("Check your email", D74) shows the address (item 1), the
         two actions of item 6, the support contact and a sign-out. While it is visible it calls `getSession` when it
         gains focus and every 15 seconds. A 401 means the session was ended, by a
-        verification in another browser (item 4) or by support (item 6); the page then
+        verification or a change of address in another browser (items 4 and 6) or by
+        support (item 6); the page then
         says to sign in, and does not say which. A 200 with `email_verified: true` means
         the link was opened in another tab of this browser: the page goes on into the app.
 
@@ -1106,7 +1109,7 @@ holds the full rule.
        has tokens scrubbed); TEN-01 proves it with a marker token.
 
      **Known limits.** The page says "verified" before the server has recorded anything
-     (question 19 offers other words). And a person who opens their mail in a browser
+     (the heading is Mohsin's wording, D77, and stays). And a person who opens their mail in a browser
      that holds somebody else's held session for their address, on a shared computer,
      completes that person's sign-up; the page that follows names the account. A held
      owner's session ends after 12 idle hours (IAM-01a), and the link lives 24. After
@@ -1357,14 +1360,20 @@ holds the full rule.
   (two use cases, one operation, two screens) and expensive after, because every real
   account would have been made this way and the emails and help pages describe it. Cost
   now: TEN-01 grows by about three quarters of a dev-day (the hand-over, the holding page
-  and the token on `signIn`); INFRA-33 is a small story; the PRD and the
-  account screens change (follow-ups below). **Cost in operations:** every lost or expired
-  confirmation email, and every sign-up password forgotten before verifying, is a request
-  to support, answered by hand. No new table, dependency or service, and no cost in
-  money. G4: nothing here rests on one process or a local path. Passkeys (D75) are not
-  blocked by it (follow-ups). Revisit when sign-ups are lost between the form and the
-  link (measure once real sign-ups exist), or when support's requests become frequent
-  (then a resend, by a new decision).
+  and the token on `signIn`) and by about one more for D79 (two operations, the count of
+  emails, one column, one audit action and their checks); INFRA-33 is a small story; the
+  PRD and the account screens change (follow-ups below). D79 prevents a person being
+  stuck for want of a human when an email is lost, a link has expired or an address was
+  mistyped; it is cheap to change before G4 (two operations and one rule) and its
+  numbers are constants. **Cost in operations:** a sign-up password forgotten before
+  verifying, an account locked before verifying and used-up limits are requests to
+  support, answered by hand; a lost or expired email no longer is. No new table,
+  dependency or service, and no cost in money. G4: nothing here rests on one process or
+  a local path: the count of emails is in Valkey and the count of changes is a column.
+  Passkeys (D75) are not blocked by it (follow-ups). Revisit when sign-ups are lost
+  between the form and the link (measure once real sign-ups exist), when honest people
+  meet the silent limit of three emails (question 22), or when a waiting session is
+  used to move a sign-up to somebody else's mailbox (then ask for the password).
 
 **Stop rule (INFRA-10).** INFRA-10 writes three proofs before anything else: (P1) Better Auth
 signs in a `"user"` row through the mapping under RLS; (P2) a password set through the port signs
@@ -1457,11 +1466,11 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; the clean-up job of K13 is running (it purges ended sessions, tokens and invitations) | G4 gate file |
 | The clean-up job for ended sign-in rows (K13): `auth-cleanup`, `purgeEndedSignInRows`, the grants and the fitness row above | IAM-09 (#291), beside PRV-03 (P6), and before G4 without exception. It also releases unfinished signups (K14.10) |
 | Erasing a person also deletes, at once, the `invitation` rows sent to that person's address (**decided by Mohsin, D17, 13 Dec 2026**; corrected 15 Dec 2026; an invitee who never accepted has no `"user"` row, so erasure must look in `invitation` by address). Erasure takes the invitation rows first and then `lockPersonForCredentialChange`, the order of K8.4 (added 15 Dec 2026) | PRV-02a's refinement, with its PRD line in a `prd/*` PR (orchestrator) |
-| **D71 to D77 (17 Dec 2026): what follows outside this ADR.** They overtake, in the rows below, every mention of sign-up without a password, of a password chosen on the link's page, of ten failures, of 12 characters and of a fresh confirmation link from support. (1) The PRD, by a `prd/*` PR that Mohsin approves: TEN-01 and WEB-05 keep the password on the sign-up form; the password rule of D73 in TEN-01, WEB-04 and WEB-05, with the exception to SEC-01 (ASVS 5.0.0 requirement 6.2.5) named beside it; "Unverified owner is held at verification" and "Unverified accounts see nothing" lose "with a resend option"; new scenarios for the link in the same browser and in another; IAM-01 "Repeated failures are slowed down" and its Backoff row become the lock at three and the waits per IP address; section 15 gains `POST /auth/sign_up/session` and the token on sign-in. (2) Story lines. TEN-01 (#13): the password, `checkPasswordPolicy`, the hand-over, the holding page, `verifyEmail` as a session operation, `setPersonPassword`, `verification_token` on `signIn`, three hold marks. IAM-01a (#19): the held session, the lease, no waits per account. IAM-01b (#322): the count and the lock at three, and the reset that verifies. INFRA-10: `failed_sign_in_count`, the lock mode and the columns of both person locks, the `signup_handover` purpose. INFRA-33: one kind of link. WEB-05 (#52): question 21. IAM-02a (#20): five marks in ADR 0008 E4.2. (3) **A new story, proposed ID IAM-11, "Change my own email address" (D76).** It needs: a place for the new address until the link is used (`auth_token` has no column for it); a purpose `email_change` and its lifetime; the link used together with the person's own session or password, as in K14.4, so that a mail scanner changes nothing; the current password asked before the link is sent; `UNIQUE (tenant_id, email)` checked again when the link is used, with an answer that does not say the address is taken; a place on the K8.4 list, with the address read again under the lock (K9); a ruling on open invitations to either address (K9), on ending the person's other sessions, and on a notice to the old address; an audit action that holds no address (ADR 0007 keeps addresses out of the log, so the row records who, when and that it changed); the `user.updated` outbox row; a limit per address on the email; and whether an owner may use it or keeps the owner transfer runbook (PRD section 20). It never clears `is_verified` (K11). (4) **Passkeys for customers (D75; V1, D78; not designed here).** Nothing in this ADR blocks them. They will need: a table for the public keys, under RLS like the tables of K4; more methods on `AuthPort`, which is a change to this ADR (K6); a decision on the name a passkey is bound to, because one made for a workspace's host stops working if that subdomain changes; `lockPersonForSignIn` before the credential is read (K8.4); and a ruling on whether a locked account (K6 item 4) may still sign in with a passkey. (5) The screens (ARCH-04d): the password field and its rule on sign-up; the holding page; the link's page in both browsers; the sign-in page's sentence after three tries. (6) ADR 0006 J4 gives the failures notice to IAM-01a; it is IAM-01b's lock email (outside ARCH-09's lane) | The orchestrator: the `prd/*` PR, the story issues and IAM-11. The architect's proposed lines were returned on 17 Dec 2026 and are not in this repository |
-| **D67 to D70 (17 Dec 2026): what follows outside this ADR.** They overtake every mention of a resend, of three emails a day, of a second email field and of seven marks; where the row for D71 to D77 above says otherwise, that row stands. (1) The PRD, by a `prd/*` PR that Mohsin approves: the two "with a resend option" lines (TEN-01, WEB-05) go; one confirmation email per sign-up and support as the way back; the address typed once with the domain suggestion; the email verification tool on the V1 list (D68); IAM-01 "Repeated failures are slowed down" and its Backoff row gain the lock (D69, K6). (2) A new story, **INFRA-33**, "Help someone whose sign-up email went wrong, by runbook": the use case and command of K14.6 and the runbook, due before G3; no issue number yet. (3) A new story before G4, "Strangers cannot hold up a real person" (K6, "Known limit"); no issue number yet. (4) Story lines: TEN-01 (#13) builds no resend, no `verification_mail` and no second field, and gains the suggestion, the support contact and the dead-link state; IAM-01a (#19) builds no failures notice; IAM-01b (#322) builds the lock, its email and the way out, and sends nothing for an unverified person; INFRA-10 adds `"user".sign_in_locked_at`; WEB-05 (#52) the two `signUp` rules; INFRA-11 (#328) the give-back of `signup_email` and how a `report` rule counts a request over its limit (K6). (5) The screens (ARCH-04d): one email field and the suggestion; "Check your email" with the address and the support contact and no resend; the dead-link state; the sign-in page's line for everyone and no "locked" state (K6); the lock email. (6) `repo-structure.md` says a command "starts one job"; INFRA-33's command calls its use case directly, because the corrected address may not enter a job payload (K14.6): one sentence there, outside ARCH-09's lane | The orchestrator: the `prd/*` PR, the story issues and the two new stories. The architect's proposed lines were returned on 17 Dec 2026 and are not in this repository |
-| ADR 0008 follows K14 and K8 rule 2: **done 17 Dec 2026** (rewritten the same day for D74 and D77; three rows that stood here for D63, on the PRD, the screens and the story lines, are removed because the row for D71 to D77 above replaces them). E4.1 marks three operations and E4.2 five, `verifyEmail` in both. E5 lists `POST /auth/sign_up/session` as a public operation, protection `rate_limit`, and `POST /auth/verify_email` as a session operation. E8.2's list of responses that set the session cookie, and E8.4's list of new sessions, name `startSignUpSession` and `verifyEmail`. Section 5 ("a public operation never reads the session cookie") names the one exception of K8 rule 2, and IAM-05's check of that line follows | ADR 0008, with this change. IAM-05 (#23) reads the exception in its refinement |
+| **D71 to D77 (17 Dec 2026): what follows outside this ADR.** They overtake, in the rows below, every mention of sign-up without a password, of a password chosen on the link's page, of ten failures, of 12 characters and of a fresh confirmation link from support. (1) The PRD, by a `prd/*` PR that Mohsin approves: TEN-01 and WEB-05 keep the password on the sign-up form; the password rule of D73 in TEN-01, WEB-04 and WEB-05, with the exception to SEC-01 (ASVS 5.0.0 requirement 6.2.5) named beside it; "Unverified owner is held at verification" and "Unverified accounts see nothing" keep "with a resend option" (D79) and gain the change of address; new scenarios for the link in the same browser and in another; IAM-01 "Repeated failures are slowed down" and its Backoff row become the lock at three and the waits per IP address; section 15 gains `POST /auth/sign_up/session` and the token on sign-in. (2) Story lines. TEN-01 (#13): the password, `checkPasswordPolicy`, the hand-over, the holding page, `verifyEmail` as a session operation, `setPersonPassword`, `verification_token` on `signIn`, five hold marks, the two actions of the holding page with `verification_mail` and `holding_page_ip` (D79), and seeds whose staff have `is_verified` true (K11). IAM-01a (#19): the held session, the lease, no waits per account. IAM-01b (#322): the count and the lock at three, and the reset that verifies. INFRA-10: `failed_sign_in_count`, the lock mode and the columns of both person locks, the `signup_handover` purpose, `signup_email_changes` (D79). INFRA-33: one kind of link, for a forgotten password, a lock or used-up limits; proof before an address is changed (K14.6). WEB-05 (#52): question 21, and whether a customer gets the two actions. IAM-02a (#20): seven marks in ADR 0008 E4.2. (3) **A new story, proposed ID IAM-11, "Change my own email address" (D76).** It needs: a place for the new address until the link is used (`auth_token` has no column for it); a purpose `email_change` and its lifetime; the link used together with the person's own session or password, as in K14.4, so that a mail scanner changes nothing; the current password asked before the link is sent; `UNIQUE (tenant_id, email)` checked again when the link is used, with an answer that does not say the address is taken; a place on the K8.4 list, with the address read again under the lock (K9); a ruling on open invitations to either address (K9), on ending the person's other sessions, and on a notice to the old address; an audit action that holds no address (ADR 0007 keeps addresses out of the log, so the row records who, when and that it changed); the `user.updated` outbox row; a limit per address on the email; and whether an owner may use it or keeps the owner transfer runbook (PRD section 20). It never clears `is_verified` (K11). (4) **Passkeys for customers (D75; V1, D78; not designed here).** Nothing in this ADR blocks them. They will need: a table for the public keys, under RLS like the tables of K4; more methods on `AuthPort`, which is a change to this ADR (K6); a decision on the name a passkey is bound to, because one made for a workspace's host stops working if that subdomain changes; `lockPersonForSignIn` before the credential is read (K8.4); and a ruling on whether a locked account (K6 item 4) may still sign in with a passkey. (5) The screens (ARCH-04d): the password field and its rule on sign-up; the holding page; the link's page in both browsers; the sign-in page's sentence after three tries. (6) ADR 0006, outside ARCH-09's lane, at its next edit: J4 gives the failures notice to IAM-01a, and it is IAM-01b's lock email; J1's payload of `auth.email_verification_requested` gains `address_version` (K14.6, D79) | The orchestrator: the `prd/*` PR, the story issues and IAM-11. The architect's proposed lines were returned on 17 Dec 2026 and are not in this repository |
+| **D67 to D69 and D79 (17 Dec 2026): what follows outside this ADR.** They overtake every mention of a second email field, of seven marks, of "no resend" and of one email per sign-up (D70, which D79 replaced); where the row for D71 to D77 above says otherwise, that row stands. (1) The PRD, by a `prd/*` PR that Mohsin approves: the two "with a resend option" lines (TEN-01, WEB-05) are right again and stay; the change of address on the holding page, three emails per address in 24 hours and three changes per sign-up, with support for what is left; the address typed once with the domain suggestion; the email verification tool on the V1 list (D68); IAM-01 "Repeated failures are slowed down" and its Backoff row gain the lock (D69, K6). (2) A new story, **INFRA-33**, "Help someone whose sign-up email went wrong, by runbook": the use case and command of K14.6 and the runbook, due before G3; no issue number yet. (3) A new story before G4, "Strangers cannot hold up a real person" (K6, "Known limit"); no issue number yet. (4) Story lines: TEN-01 (#13) builds no second field, and gains the suggestion, the support contact, the two actions of the holding page and the dead-link state that leads to them; IAM-01a (#19) builds no failures notice; IAM-01b (#322) builds the lock, its email and the way out, and sends nothing for an unverified person; INFRA-10 adds `"user".sign_in_locked_at`; WEB-05 (#52) the two `signUp` rules; INFRA-11 (#328) the give-back of `signup_email` and `verification_mail`, how a `report` rule counts a request over its limit, and a way to empty one key's count (K6 rule 6). (5) The screens (ARCH-04d): one email field and the suggestion; "Check your email" with the address, the two actions and the support contact (the words are the product designer's); the dead-link state; the sign-in page's line for everyone and no "locked" state (K6); the lock email. (6) `repo-structure.md` says a command "starts one job"; INFRA-33's command calls its use case directly, because the corrected address may not enter a job payload (K14.6): one sentence there, outside ARCH-09's lane | The orchestrator: the `prd/*` PR, the story issues and the two new stories. The architect's proposed lines were returned on 17 Dec 2026 and are not in this repository |
+| ADR 0008 follows K14 and K8 rule 2: **done 17 Dec 2026** (rewritten the same day for D74 and D77; three rows that stood here for D63, on the PRD, the screens and the story lines, are removed because the row for D71 to D77 above replaces them). E4.1 marks five operations and E4.2 seven; `verifyEmail`, `resendVerificationEmail` and `changeSignUpEmail` are in both (D79). E5 lists `POST /auth/sign_up/session` as a public operation, protection `rate_limit`, and `POST /auth/verify_email`, `POST /auth/verify_email/resend` and `POST /auth/sign_up/email` as session operations, with their `access` entry. E8.2's list of responses that set the session cookie, and E8.4's list of new sessions, name `startSignUpSession` and `verifyEmail`. Section 5 ("a public operation never reads the session cookie") names the one exception of K8 rule 2, and IAM-05's check of that line follows | ADR 0008, with this change. IAM-05 (#23) reads the exception in its refinement |
 | Story lines that outlive D63 (rewritten 17 Dec 2026; the lines D74 and D77 overtook are removed). `signup_email` counts created workspaces only, and the `workspace.created` actor is `anonymous` (TEN-01, #13). `checkPassword` and `setPassword` for a person with no credential row, and the person lock returns `is_verified` (INFRA-10). The pre-invite test (IAM-07, #25). The fate of a never-verified portal row, the Restricted-mode answer, the floor and the workspace name in the email (WEB-05, #52). The release of an unfinished workspace re-checks `activated_at` (IAM-09, #291). The limiter counts a key with no workspace and gives a place back (INFRA-11, #328) | the orchestrator patches the story issues |
-| Story lines from the security review of 15 Dec 2026 (added 15 Dec 2026). (1) `withTenant` opens at `READ COMMITTED`, with its check (ADR 0002 decision 4). (2) A 409 on acceptance ends the invitation and commits; `deactivateUser` and a role change revoke open invitations to the person's address; `invitation.email` has the lower-case check; the failed-claim read; the two check rows above (K9, K10); the revoke locks its rows in `id` order, and each `invitation.revoked` row carries one of the four `reason` codes of ADR 0007 (added 15 Dec 2026). (3) `changePassword` and erasure call `lockPersonForCredentialChange` and join the spy's list (K8.4); each adds its own `reason` code for `session.revoked` to ADR 0007's list in its refinement, because none of the nine codes fits. (4) `revokeSessions` takes the lock itself (K8, K8.4). (5) `advanced.ipAddress.disableIpTracking: true` and the catalog check (K13.5). (6) The one `apps/api` builder of the audit `request` and the source test for `request: null`; the builder takes the client address from INFRA-11's resolution, so INFRA-12 depends on INFRA-11 (ADR 0007 section 3; the last clause added 15 Dec 2026) | (1) TEN-02. (2) IAM-07. (3) WEB-04, PRV-02a. (4) INFRA-10 (the call), IAM-01a (with the audit write). (5) INFRA-10. (6) INFRA-12. The orchestrator patches the story files |
+| Story lines from the security review of 15 Dec 2026 (added 15 Dec 2026). (1) `withTenant` opens at `READ COMMITTED`, with its check (ADR 0002 decision 4). (2) A 409 on acceptance ends the invitation and commits; `deactivateUser` and a role change revoke open invitations to the person's address; `invitation.email` has the lower-case check; the failed-claim read; the two check rows above (K9, K10); the revoke locks its rows in `id` order, and each `invitation.revoked` row carries one of the four `reason` codes of ADR 0007 (added 15 Dec 2026). (3) `changePassword` and erasure call `lockPersonForCredentialChange` and join the spy's list (K8.4); each adds its own `reason` code for `session.revoked` to ADR 0007's list in its refinement, because none of the listed codes fits. (4) `revokeSessions` takes the lock itself (K8, K8.4). (5) `advanced.ipAddress.disableIpTracking: true` and the catalog check (K13.5). (6) The one `apps/api` builder of the audit `request` and the source test for `request: null`; the builder takes the client address from INFRA-11's resolution, so INFRA-12 depends on INFRA-11 (ADR 0007 section 3; the last clause added 15 Dec 2026) | (1) TEN-02. (2) IAM-07. (3) WEB-04, PRV-02a. (4) INFRA-10 (the call), IAM-01a (with the audit write). (5) INFRA-10. (6) INFRA-12. The orchestrator patches the story files |
 
 **Questions Mohsin checks at G0: what 11 Dec 2026 changed.** The answers of 9 Dec 2026 stand
 except where a line below says otherwise.
@@ -1532,12 +1541,14 @@ except where a line below says otherwise.
     six again.** The question was how many operations answer before the owner has
     verified. D70 removed "send the link again", so the count of D60 stands. What each of
     the six does before the owner verifies is in K12 item 2; one of them changed with
-    D74 and D77 (question 19). An owner whose link ran out goes to support (K14.6).
+    D74 and D77 (question 19). D79 brought "send the link again" back as an operation of
+    the waiting session, which is not one of the six: an owner whose link ran out gets a
+    new one from the holding page (K14.6).
     What would reopen it: testing shows that some of the six are never reached; then
     fewer, by a decision and a story change.
 13. **Answered by Mohsin, D65, 17 Dec 2026: accepted, except the number of emails. Changed
-    by D67, D68 and D70 the same day: one confirmation email per sign-up and no "send the
-    link again", so the three-a-day rule is gone; the address is typed once.** New
+    by D67, D68 and D79 the same day: the address is typed once, and at most three
+    confirmation emails go to one address in 24 hours (question 22).** New
     (17 Dec 2026, from D63), accept together, each with a sensible default (K14):
     - **Superseded by D74 and D77:** "after choosing the password on the link's page, the
       person is signed in straight away". The password is typed at sign-up, and the link
@@ -1546,13 +1557,11 @@ except where a line below says otherwise.
       deleted and the name is free again (built by IAM-09, before G4).
     - One email address can be named in **3 workspace sign-ups a day**; the fourth is
       refused until the next day.
-    - **Superseded by D70:** "at most 3 confirm-your-email emails in 24 hours in total"
-      (D65). A sign-up now sends one email and nothing sends a second; a workspace
-      sign-up can still be started three times a day for one address (the bullet above),
-      so that is the most such mail one address gets from workspace sign-up. A stranger
-      who knows an address can use up those three sign-ups; its holder is then refused a
-      new workspace until the next day, for as long as the stranger keeps doing it
-      (K14.12).
+    - At most 3 confirm-your-email emails go to one address in 24 hours in total, the
+      first one included (D65; D70 removed it and D79 brought it back). A stranger who
+      knows an address can use up its three sign-ups or its three emails; its holder is
+      then refused a new workspace, or sent no email, until a place is free, for as long
+      as the stranger keeps doing it (K14.12, question 22).
     - The email with the link never shows the name or the workspace name somebody typed.
     - When someone creates a portal account for an address the team already knows as a
       customer, the name they typed is not used; the customer keeps the name on record.
@@ -1568,10 +1577,9 @@ except where a line below says otherwise.
     stranger can do this to a known address on purpose; they see nothing and get in
     nowhere, and anyone already signed in is not affected. The remedy is a story due
     before G4, "Strangers cannot hold up a real person" (K6, "Known limit").
-15. **Overtaken by D70, 17 Dec 2026.** The question was what happens when an address has
-    already had its three confirmation emails that day. A sign-up now sends one email and
-    there is no count of emails to run out. The fourth workspace sign-up for one address
-    in a day is still refused out loud (question 13).
+15. **Back with D79, as question 22** (D70 had removed it). The question was what happens
+    when an address has already had its three confirmation emails that day. The fourth
+    workspace sign-up for one address in a day is still refused out loud (question 13).
 16. **Answered by Mohsin, D71, 17 Dec 2026: three.** The third wrong password in a row
     locks the account. There is no time window, and a successful sign-in or a new
     password starts the count again (the orchestrator's reading, told to him the same
@@ -1590,7 +1598,8 @@ except where a line below says otherwise.
       accounts only, a stranger could use it to find out which email addresses have
       accounts with a business.
     - Someone who is locked before confirming their email address gets no lock email:
-      the one email an unconfirmed address gets is the confirmation email (D70).
+      the only emails an unconfirmed address gets are confirmation emails, at most three
+      in 24 hours (D79).
     - That email is sent once per lock and holds a link to the reset page, not a reset
       link of its own. A stranger who keeps going causes one email, not a stream.
     - Someone who is locked but still signed in on another device can also unlock by
@@ -1603,8 +1612,9 @@ except where a line below says otherwise.
     which addresses have accounts).
 18. **Answered by Mohsin, D72, 17 Dec 2026: 24 hours.** People confirm straight away
     because they want to start. The architect had recommended 7 days. A link that runs
-    out is a request to support (K14.6, K14.8).
-19. **New (17 Dec 2026, from D74 and D77), accept together; none changes a screen.**
+    out is replaced from the holding page (D79; K14.8).
+19. **Told to Mohsin on 17 Dec 2026 (from D74 and D77); not recorded as his decision.
+    None changes a screen.**
     - After the sign-up form, the browser is passed to the new workspace's address with a
       one-time code that lives five minutes. That is what lets it show the holding page
       as you, and later go straight in from the link. Without it the browser that signed
@@ -1614,29 +1624,24 @@ except where a line below says otherwise.
     - Verifying signs out every other waiting browser. A laptop left on the holding page
       goes to the sign-in page once the link was used on the phone (K14.3).
     - On another device the link's page says "Email address verified" before our records
-      say so; the account opens when the sign-in that follows succeeds. Words that fit
-      better: "Sign in to finish confirming your email address." Your words are used
-      until you choose (K14.4).
-    - The link support sends lets the person set a new password, also when they only lost
-      the email. So someone helped by support chooses a password a second time. It is
-      what makes one answer safe whether the person lost the email, forgot the password,
-      was locked or mistyped the address (K14.6).
+      say so; the account opens when the sign-in that follows succeeds. The heading is
+      your wording (D77) and stays (K14.4).
+    - The link support sends lets the person set a new password. So someone helped by
+      support chooses a password a second time. It is what makes one answer safe whether
+      the person forgot the password, was locked or cannot reach the mailbox they typed
+      (K14.6).
     - A password needs no lower-case letter, and a space or an emoji counts as its symbol
       (K14.2).
-    Recommended: accept. What would change it: many people asking support only because
-    the email was lost (then a second kind of link that keeps the password).
-20. **New (17 Dec 2026, from D71 and D74), a real choice: what can someone do who forgets
-    the sign-up password, or is locked, before confirming the address?** "Forgot
-    password" sends such a person nothing, because nobody has proven the address and D70
-    allows it one email.
-    - **Support only (recommended, and what K14.7 says).** They write to support, who
-      sends a link to set a new password. In the browser that signed up, the confirmation
-      link still works even when the account is locked. Cost: support's time, for a case
-      that should be rare, since the password was typed minutes before. Risk: none new.
-    - "Forgot password" also works before confirming. Self-service. Risk: anyone can have
-      up to three more emails an hour sent to an address nobody has proven, which is what
-      D70 removed.
-    What would change the recommendation: many such requests to support.
+    Recommended: accept. What would change it: the hand-over failing often in testing
+    (then the person signs in once more after the form).
+20. **Answered by Mohsin, D79, 17 Dec 2026: support only** (the orchestrator's reading of
+    "contacting support is an option", told to him the same day). The question was what
+    someone can do who forgets the sign-up password, or is locked, before confirming the
+    address. "Forgot password" sends such a person nothing, because nobody has proven the
+    address and an unconfirmed address is sent confirmation emails only. They write to
+    support, who sends a link to set a new password (K14.6, K14.7). In the browser that
+    signed up, the confirmation link still works even when the account is locked. What
+    would reopen it: many such requests to support.
 21. **New (17 Dec 2026), a real choice that waits for WEB-05 (phase P4): how does a
     customer's browser go "straight in" from the link without showing a stranger who
     already has an account?** A new workspace has no earlier accounts, so the question
@@ -1657,6 +1662,32 @@ except where a line below says otherwise.
     Whichever is chosen, nothing stored about a person is shown before they verify.
     What would change the recommendation: a decision that it does not matter who can
     learn that an address is a business's customer.
+22. **New (17 Dec 2026, from D79), accept together; each is the cautious default.**
+    - **When an address has already had its three emails in 24 hours,** signing up,
+      "send again" and "change address" still go through and answer as usual, and no
+      email is sent. The holding page always says the same thing: at most three emails
+      go to one address in 24 hours, and how to reach support. It cannot say "this
+      address has had its three", because sign-ups by other people that named the
+      address count too, and saying so would show their use. The other way: refuse out
+      loud, which tells whoever asks that the address was used elsewhere, and lets a
+      stranger stop the holder from signing up at all. (This is question 15 again.)
+    - The limit of 3 workspace sign-ups a day for one address (question 13) stays beside
+      it and still refuses out loud. Without it, one address could be named in any
+      number of unfinished workspaces.
+    - Changing the address signs out every other browser that was waiting for that
+      sign-up, and every earlier link stops working at once.
+    - Changing the address does not ask for the password again. Risk: someone at an
+      unattended computer that shows the holding page can move the sign-up to a mailbox
+      of their own; what they get is a workspace that is still empty. The other way: a
+      password field on that form.
+    - One connection can use the two buttons ten times an hour in all (a proposed
+      number).
+    - The audit log records that the address was changed and by which waiting session,
+      never the addresses.
+    Recommended: accept. What would change it: honest people left without an email and
+    without a reason (then tell a person when their own sign-up has used its three,
+    which shows only their own use), or sign-ups taken over from unattended computers
+    (then the password field).
 
 ## Context
 
