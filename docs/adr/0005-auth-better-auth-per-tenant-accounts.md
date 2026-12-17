@@ -863,21 +863,19 @@ holds the full rule.
           gmail.com?". Accepting it replaces the part after the `@` and nothing else. The
           page never suggests anything for the name before the `@`.
        3. The suggestion never blocks: the form sends whatever is in the field. The list
-          ships with the page (`apps/web`; TEN-01 fixes its entries), and the page sends
-          no request that carries the address before the form is submitted. No outside
-          service is called: the email verification tool of D67 comes in V1 (D68).
+          ships with the page (`apps/web`; TEN-01 fixes its entries), and no request
+          carries the address before the form is submitted. No outside service is
+          called: the email verification tool of D67 comes in V1 (D68).
        4. The "Check your email" page shows the address the link was sent to, from the
-          page's memory and never from its URL, and says to contact support if the
-          address is wrong or the email does not arrive (item 6). It has no control that
-          changes the address or sends the email again.
+          page's memory and never from its URL, and the support contact (item 8). It has
+          no control that changes the address or sends the email again.
 
        **Known limit** (rewritten 17 Dec 2026, security review of PR #326, round 2,
-       finding 4). None of this catches an address that exists and belongs to someone
-       else. Whoever holds that mailbox can use the link while the unfinished sign-up
-       exists (item 10). They would then own the workspace for good, its name included,
-       and see the typed name and, in the audit log, the IP address of the sign-up. It
-       holds no customer data. The person who mistyped gets the workspace back only
-       through support, and only before the link is used (item 6).
+       finding 4). An address that exists and belongs to someone else is not caught.
+       Whoever holds that mailbox can use the link, and would then own the workspace for
+       good, its name included, and see the typed name and, in the audit log, the IP
+       address of the sign-up. It holds no customer data. Support can put it right only
+       before the link is used (item 6).
      - `signUp` answers 202 with no body whatever it finds, and what it finds decides what
        it writes. The table is for access mode Open. **In every access mode the answer of
        `signUp` may depend on the mode and on the workspace's allow and block lists, never
@@ -899,25 +897,18 @@ holds the full rule.
        | A deactivated person | Nothing | None (K9) |
 
        **One portal sign-up, one email, and a bound per address** (added 17 Dec 2026,
-       D70; the default WEB-05 builds, in phase P4; its two numbers are proposed, and
-       WEB-05's refinement puts them to Mohsin). `signUp` has two more `subject` rules
-       of ADR 0008 E2, both in `report` mode and both keyed as `signup_email` is
-       (item 12): 1 per workspace and address in the life of a link (24 hours, K5), and
-       3 per address in 24 hours across all workspaces. Every `signUp` request that
-       passes validation is counted, whatever it finds. A request over either limit
-       writes nothing, queues nothing, and answers the same 202 after the same floor. So:
-       - a second sign-up for one address at one workspace sends no second email while
-         the first link is alive, whoever sent either request;
-       - once that link has expired, signing up again sends a fresh one, so a customer
-         needs nobody's help to get another;
-       - no address is sent more than three portal sign-up emails a day, however many
-         workspaces a stranger names. The "you already have an account" email is one of
-         the three.
-
-       **Known limit:** a stranger can use up an address's three, and the person then
-       gets no email from a further portal that day. The limit per workspace and IP
-       address stays (item 12). Who helps a business's own customer whose email never
-       arrives is WEB-05's to settle: INFRA-33's runbook is for workspace owners only.
+       D70; the default WEB-05 builds in P4; its two numbers are proposed, and WEB-05's
+       refinement puts them to Mohsin). `signUp` has two more `subject` rules of ADR 0008
+       E2, in `report` mode, keyed as `signup_email` is (item 12): 1 per workspace and
+       address in the life of a link (24 hours, K5), and 3 per address in 24 hours across
+       all workspaces. Every `signUp` request that passes validation is counted, whatever
+       it finds. A request over either limit writes nothing, queues nothing, and answers
+       the same 202 after the same floor. So a second sign-up sends no second email
+       while the first link lives; once it has expired, signing up again sends a fresh
+       one, with nobody's help; and no address gets more than three portal sign-up
+       emails a day, the "you already have an account" email included. **Known limit:**
+       a stranger can use up an address's three. Who helps a business's own customer
+       whose email never arrives is WEB-05's to settle; INFRA-33 is for owners only.
 
   2. **The signup browser holds nothing.** Neither answer sets a cookie, and neither returns
      a token, a person's ID or anything else that could later be exchanged for a session.
@@ -979,15 +970,14 @@ holds the full rule.
      finding 1 of PR #326): that email would be mail to an unproven address.
   6. **There is no "send the link again". A person who is stuck goes to support** (decided
      by Mohsin, D70 and D68, 17 Dec 2026; it removes the public resend that D63 and D65
-     had added). `resendVerificationEmail` does not enter the contract: it was one of the
-     operations ADR 0008 E5 had waiting, `packages/api-spec` has no entry for it (read at
-     `ea97da3`), and TEN-01 adds none. No operation, public or signed-in, sends a second
-     confirmation email.
+     had added). `resendVerificationEmail` does not enter the contract: ADR 0008 E5 had it
+     waiting, `packages/api-spec` has no entry for it (read at `ea97da3`), and TEN-01
+     adds none. No operation sends a second confirmation email.
 
      **What support does** (the orchestrator's reading of D70, told to Mohsin the same
      day; INFRA-33 builds it and its runbook, before G3). Support sends a fresh link, to
-     the same address or to a corrected one. Support never marks an address as
-     confirmed: the person still uses a link and chooses the password, so D63 holds.
+     the same address or to a corrected one, and **never marks an address as
+     confirmed**: the person still uses a link and chooses the password (D63).
      - One use case, `reissueVerificationLink(tx, { correctedEmail? })` in
        `packages/services/src/identity/`, started only by a command under
        `apps/worker/src/commands/`. It runs as `helpdesk_worker` inside one `withTenant`
@@ -1004,26 +994,21 @@ holds the full rule.
        outbox row; and the `verification_link.reissued` audit row (ADR 0007: actor
        `system`, `request: null`, details `address_changed`).
      - It sets no password, creates no session and leaves `is_verified` and
-       `tenant.activated_at` as they were. `helpdesk_worker` has no `EXECUTE` on
-       `activate_tenant()` (ADR 0002), so the command cannot activate a workspace even
-       by mistake.
-     - The corrected address is personal data: it is an argument of the command, never a
-       job payload and never in the command's output or a log line.
-     - It does not count under `signup_email` (it creates no workspace) and does not move
-       the 7 days of item 10.
+       `tenant.activated_at` as they were; `helpdesk_worker` cannot call
+       `activate_tenant()` at all (ADR 0002). It does not count under `signup_email` and
+       does not move the 7 days of item 10.
+     - The corrected address is an argument of the command, never a job payload, an
+       output line or a log line.
 
-     What support asks before acting is INFRA-33's, under security review: whoever asks
-     cannot prove they hold the mistyped mailbox. A business's own customers are outside
-     it (item 1, `signUp`).
+     What support asks before acting is INFRA-33's, under security review.
   7. **A reset request before verifying sends nothing** (corrected 17 Dec 2026, D70: it
      sent the verification link again). `requestPasswordReset` applies its own limits and
      floor as for any address (IAM-01b) and answers the same 202. For a person whose
-     `is_verified` is false it writes no outbox row of any type, and no `password_reset`
-     token is ever issued for such a person. `confirmPasswordReset` holds the same line
-     from the other end: after its lock, a person whose `is_verified` is false is refused
-     with the 422 of item 4.2 and nothing is written. So there is one way to a first
-     password, the confirmation link, sent once by the sign-up and again only by support;
-     a reset can neither verify an address nor skip verifying it.
+     `is_verified` is false it writes no outbox row of any type, so no `password_reset`
+     token is ever issued for them. `confirmPasswordReset` holds the same line from the
+     other end: after its lock, such a person is refused with the 422 of item 4.2 and
+     nothing is written. So there is one way to a first password: the confirmation
+     link, sent once by the sign-up and again only by support.
   8. **An expired link.** The link lives 24 hours (K5; whether it should live longer now
      is question 18). A submit after that gets the 422 of item 4.2, and the page then
      says that the link is no longer valid and how to contact support, and links to the
@@ -1082,41 +1067,37 @@ holds the full rule.
 
       | Rule | Now | Why |
       | --- | --- | --- |
-      | `signup_email`: 3 per owner email address per 24 hours across all workspaces, mode `refuse`: the 4th `createWorkspace` answers 429 `rate_limited` with `Retry-After` and creates nothing | **Kept** (Mohsin, D65 and D70). So workspace sign-up sends one address at most three emails a day. It is a `subject` rule of ADR 0008 E2 with one addition: **only a sign-up that created a workspace counts.** The handler takes the place after the schema and the bot check and before the use case opens its transaction, and gives that same place back when no workspace was created (a 422 for a taken subdomain, or a failed transaction). No Valkey call is made while a transaction is open | It limits the subdomains held under one address, and it is the one limit here that refuses out loud. Its count depends only on earlier sign-ups that named the address, so the 429 says nothing else about the address. **Known limit:** a stranger can use an address's three up, and its holder is then refused a new workspace for as long as the stranger keeps doing it |
-      | TEN-01's sign-up limit per IP address | **Kept**, unchanged. It counts every attempt | It limits how many different addresses one sender can have mail sent to, which a count per address cannot |
-      | The two rules per address on `signUp`, and its limit per workspace and IP address | WEB-05 (item 1) | The same two purposes, for the portal |
+      | `signup_email`: 3 per owner email address per 24 hours across all workspaces, mode `refuse`: the 4th `createWorkspace` answers 429 `rate_limited` with `Retry-After` and creates nothing | **Kept** (Mohsin, D65 and D70). So workspace sign-up sends one address at most three emails a day. It is a `subject` rule of ADR 0008 E2 with one addition: **only a sign-up that created a workspace counts.** The handler takes the place after the schema and the bot check and before the use case opens its transaction, and gives that same place back when no workspace was created (a 422 for a taken subdomain, or a failed transaction). No Valkey call is made while a transaction is open | It limits the subdomains held under one address, and is the one limit here that refuses out loud; the 429 depends only on earlier sign-ups that named the address. **Known limit:** a stranger can use an address's three up, and its holder is then refused a new workspace for as long as that goes on |
+      | TEN-01's sign-up limit per IP address | **Kept**, unchanged. It counts every attempt | It limits how many addresses one sender can have mail sent to |
+      | The two rules per address on `signUp`, and its limit per workspace and IP address | WEB-05 (item 1) | The same, for the portal |
       | `verification_mail`, `verify_resend`, and `verify_resend_ip` for a resend | **Removed** (D70) | The operation they limited does not exist |
       | `reset_email` and `reset_ip` (IAM-01b) | **Kept.** A reset request for an unverified person is counted like any other and sends nothing (item 7). K6 ("The lock", rule 6) adds one requirement to `reset_email` | They limit reset links, which go only to verified addresses |
 
       **The counting key** of `signup_email` and of the two `signUp` rules (corrected
-      17 Dec 2026, security review of PR #326, round 2, finding 3: some spellings of one
-      mailbox had a count each). It is the SHA-256 of the address in lower case with
-      everything from the first `+` to the `@` removed; for `gmail.com` and
-      `googlemail.com` the dots before the `@` are removed as well, and both domains count
-      as `gmail.com`. This is for counting only: the email goes to the address as typed.
-      The key holds no workspace ID. **Known limit:** a domain that delivers every
-      address to one mailbox is not caught; the limits per IP address hold that.
+      17 Dec 2026, security review of PR #326, round 2, finding 3) is the SHA-256 of the
+      address in lower case with everything from the first `+` to the `@` removed; for
+      `gmail.com` and `googlemail.com` the dots before the `@` are removed as well, and
+      both count as `gmail.com`. It is for counting only: the email goes to the address
+      as typed, and the key holds no workspace ID. **Known limit:** a domain that
+      delivers every address to one mailbox is not caught; the limits per IP address
+      hold that.
 
       **Not limited here** (added 17 Dec 2026, security review, round 2, finding 6): reset
-      links and the lock email to a verified address (IAM-01b), invitations (IAM-07), and
-      automatic replies to a web form or an email (WEB-01, EML-01). Each of those stories
-      states its own limit per address before G4. Forecast: prevents one mailbox being
-      filled through sign-up, and our mail service being marked as a sender of unwanted
-      mail. Cheap to change (one number, one key). Cost: one Valkey step per sign-up, and
-      a person whose one email is lost needs support. Revisit when requests to support
-      for a fresh link become frequent (then a resend, with a limit, by a new decision).
+      links and the lock email (IAM-01b), invitations (IAM-07), and automatic replies to
+      a web form or an email (WEB-01, EML-01). Each of those stories states its own
+      limit per address before G4. Forecast: prevents one mailbox being filled through
+      sign-up. Cheap to change. Cost: a person whose one email is lost needs support.
+      Revisit when such requests become frequent (then a resend, by a new decision).
 
   **Forecast.** Prevents a click by the address holder making a stranger's password work, an
   account that a mail scanner verified, and a second route to a first password through the
   reset. Cost of changing later: cheap before G4 (two request schemas, one use case, two
   screens); expensive after, because every real account would have been made this way and
-  the emails and help pages describe it. Cost now: TEN-01 loses the password half of
-  signup and builds no resend (D70), so it shrinks; WEB-05 the same; INFRA-33 is a new
-  small story (the support command and its runbook); the PRD and the account screens
+  the emails and help pages describe it. Cost now: TEN-01 and WEB-05 shrink (no password
+  at signup, no resend); INFRA-33 is a new small story; the PRD and the account screens
   change (follow-ups below). **Cost in operations:** every lost or expired confirmation
-  email is a request to support, answered by hand; that is Mohsin's time, and the signal
-  to revisit D70 (item 12). No new table, dependency or service, and no cost in money. G4: nothing here rests on one process or a local path; the
-  limits are counted in Valkey and the tokens are rows. Revisit when signups are lost
+  email is a request to support, answered by hand. No new table, dependency or service,
+  and no cost in money. G4: nothing here rests on one process or a local path. Revisit when signups are lost
   between the form and the link (measure once real signups exist), or when a story lets a
   signed-in person change their email address, which makes the hold of K11 reachable.
 
