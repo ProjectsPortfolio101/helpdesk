@@ -398,14 +398,36 @@ finding 5).** The hold on a workspace is default deny, like the two holds on a s
    0008 E2 row 1): it does not say that the workspace exists. The plugin already holds
    `activated_at` from the host lookup, so the refusal costs no query.
 2. **The mark** is a field on the entry in `publicOperations` (ADR 0008 section 5), so it is
-   under security review. Marked, exactly eight: `signIn`, `verifySignInTwoFactor`,
-   `verifySignInRecoveryCode`, `verifyEmail`, `requestPasswordReset`, `confirmPasswordReset`,
-   `inspectInvitation`, `acceptInvitation`. They are what the owner and an invited colleague
-   need to get in and verify (corrected 15 Dec 2026, D30: there is no 24-hour window); none
+   under security review. Marked, exactly six: `signIn`, `verifySignInTwoFactor`,
+   `verifySignInRecoveryCode`, `verifyEmail`, `requestPasswordReset`, `confirmPasswordReset`.
+   They are what the owner needs to get in
+   and verify (corrected 15 Dec 2026, D30: there is no 24-hour window); none
    shows a customer anything. The spec lint compares the set of marked operations with this
    list, name by name, and fails on any difference: a mark added, removed or moved to another
    operation. Changing the list is a change to this ADR (corrected 15 Dec 2026, security
    review: the lint counted the marks, and a count lets a swap through).
+   **Why six, not eight or four** (decided by Mohsin, D60, 17 Dec 2026; D16 said eight).
+   Before activation the workspace holds one person, the unverified owner, who is held (K11)
+   and so can neither enrol a second factor nor invite anyone (D30). `inspectInvitation` and
+   `acceptInvitation`, marked until D30, could only refuse, and are no longer marked; if the
+   hold ever failed, an invitation made too early could not be accepted before the owner
+   verifies. `verifySignInTwoFactor` and `verifySignInRecoveryCode` can also only refuse
+   today (the architect's finding of 15 Dec 2026, which stands): no pending second step
+   exists for a person who cannot enrol. They stay marked by Mohsin's decision, as a cushion
+   against a lock-out: if an owner who has a second factor ever met a workspace whose
+   `activated_at` is null, an unmarked second step would answer the unknown-host 404 and that
+   owner could not sign in. His words: "If the additional 2 screens don't ever get used, then
+   that's fine, and we can always switch them off if we don't need them, or if testing proves
+   that the 2 extra steps aren't needed." The two marks let nobody past a hold: a second step
+   that succeeded would create the session `signIn` creates, and K11 holds that session.
+   Removing the two later is a decision and a story change: this list, and the lines of
+   TEN-01 and IAM-02a that name it. `verifySignInRecoveryCode` enters the contract with
+   IAM-02a: until then the lint has no entry to compare for that name, which is not a
+   difference; from then on the entry must carry the mark. **Whatever the count:** if
+   `inspectInvitation` and `acceptInvitation` are ever marked, IAM-07's invite creation
+   refuses in a workspace whose `activated_at` is null, with its own check and its own test,
+   because the mark would then let an invitation created too early be accepted into an
+   unverified workspace.
 3. **Outside the plugin's reach.** Operations with `base: 'apex'` or `base: 'root'` are not
    on a workspace host, so there is nothing to refuse: `createWorkspace` and the health checks.
    One of them finds a workspace another way: `receiveInboundEmail` (apex) takes it from the
@@ -522,7 +544,7 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | `isHeldForVerification`: an unverified owner is held however long ago they signed up (no time is passed in); a verified owner is not; an unverified customer is held; an agent or admin is never held, whatever `isVerified` says (corrected 15 Dec 2026, D30) | TEN-01 | the rule takes a time, or any of the four answers changes |
 | A held owner gets 403 on every session operation not marked `allowed_while_unverified`, generated from the contract; an unverified owner at A changes nothing for B | TEN-01 | an unmarked operation answers |
 | The host lookup reports a workspace not active until its owner verifies | TEN-01 | a public surface is served before verification |
-| For workspace A with `activated_at` null, a test generated from the contract over every operation on the named public list with `base: 'api'` (test handlers on the real contract operations, as in ADR 0002's testing note): each unmarked one answers 404, byte-identical to an unknown host; the eight marked ones answer; a session operation answers its owner. After `activate_tenant()` every one answers. Workspace B, active, answers throughout. The spec lint compares the set marked `allowed_before_activation` with the list of K12 item 2, name by name: the test adds a mark, removes one and moves one to an unmarked operation, and each of the three fails (corrected 15 Dec 2026, security review) | TEN-01 | an unmarked public operation answers for an inactive workspace, the 404 differs from an unknown host, B is affected by A, or the lint passes a marked set that differs from the list |
+| For workspace A with `activated_at` null, a test generated from the contract over every operation on the named public list with `base: 'api'` (test handlers on the real contract operations, as in ADR 0002's testing note): each unmarked one answers 404, byte-identical to an unknown host; the six marked ones answer; `inspectInvitation` and `acceptInvitation` answer the unknown-host 404 (six marks, D60, 17 Dec 2026; corrected 15 Dec 2026, D30); a session operation answers its owner. After `activate_tenant()` every one answers. Workspace B, active, answers throughout. The spec lint compares the set marked `allowed_before_activation` with the list of K12 item 2, name by name: the test adds a mark, removes one and moves one to an unmarked operation, and each of the three fails (corrected 15 Dec 2026, security review) | TEN-01 | an unmarked public operation answers for an inactive workspace, the 404 differs from an unknown host, B is affected by A, or the lint passes a marked set that differs from the list |
 | Mail for an address of a workspace with `activated_at` null is handled exactly as mail for an unknown address: no ticket, no row in that workspace; the same mail after activation creates the ticket; mail for active workspace B is unaffected | the first inbound email story (EML-01) | mail reaches a workspace before its owner verified |
 | An unverified owner gets 403 `email_verification_required` on `startTwoFactorEnrolment`, on `confirmTwoFactor` and on an admin operation (the hold answers before the gate). After `verifyEmail`, with no confirmed second factor, the admin operation is 403 `two_factor_enrolment_required` and the five marked ones answer 2xx; after confirming a code the admin operation answers. No clock is involved (corrected 15 Dec 2026, D30) | IAM-02a (TEN-01 owns the hold) | an unverified owner enrols or reaches the admin area, or a verified owner reaches it with one factor |
 | Only `apps/api/src/auth/**` imports `better-auth` | INFRA-03 | any other file imports it |
@@ -573,6 +595,19 @@ except where a line below says otherwise.
    for a workspace that does not exist, and mail sent to it is treated as mail to an unknown
    address. Signing in, resetting a password and verifying the email still work (K12); nobody
    can be invited before the owner verifies (D30; corrected 15 Dec 2026). Recommended: accept.
+   **A real choice inside it, decided by Mohsin: six (D60, 17 Dec 2026). How many operations
+   stay open before the owner verifies (K12 item 2; added 15 Dec 2026).** Six (chosen): sign
+   in, verify the email, request and confirm a password reset, plus the two second-step
+   sign-in operations, which cannot succeed in that state; nothing is weakened, and they are
+   a cushion against a lock-out. Four (the architect's recommendation): without those two.
+   Eight (D16 as written): plus the two invitation operations; one layer of defence goes, and
+   IAM-07 must then refuse to create an invitation in an unverified workspace, with its own
+   test. Four and six cost the same three story lines; eight costs that one extra check.
+   Mohsin: "If the additional 2 screens don't ever get used, then that's fine, and we can
+   always switch them off if we don't need them, or if testing proves that the 2 extra steps
+   aren't needed." What would reopen it: testing shows the two second steps are never reached
+   before activation (then four, by a decision and a story change), or letting an unverified
+   owner invite (then eight, which reopens D18).
 8. New (13 Dec 2026): old sign-in records are deleted once a day. An expired session and a
    used or expired link go at once. **An invitation that was accepted, cancelled or has
    expired is kept for 30 days and then deleted (decided, D15, 13 Dec 2026; corrected
