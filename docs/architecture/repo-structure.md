@@ -3,7 +3,7 @@
 - Status: **Approved** by Mohsin on 9 December 2026 (all five decisions as recommended). Scaffolding happens in INFRA-03, not in this PR.
 - **Changed by ARCH-05 (#212, 10 December 2026), awaiting Mohsin's approval:** chat is a shared inbox of conversations and tickets, not a "chats" area. Every change is listed under "Changes since approval" at the end.
 - **Changed by ARCH-06 (11 December 2026), awaiting Mohsin's approval:** the step 2 decisions on sign-in, system emails and jobs (ADR 0005 to 0009 as amended). Every change is listed under "Changes since approval (ARCH-06)" at the end.
-- **Changed by ARCH-08 (15 December 2026), awaiting Mohsin's approval:** the architect's answers of 15 December 2026 on the step 2 infrastructure stories. Every change is listed under "Changes since approval (ARCH-08)" at the end.
+- **Changed by ARCH-08 (15 December 2026), awaiting Mohsin's approval:** the architect's answers of 15 December 2026 on the step 2 infrastructure stories. Every change is listed under "Changes since approval (ARCH-08)" at the end. Rows 6 and 7 there were added on 17 December 2026 (two files in `packages/db/src/`, asked by TEN-02).
 - Date: 9 December 2026 · Author: architect, with every agent role
 - Living copy: [Claude Doc](https://claude.ai/artifact/UVADnrxyA3TDpFCPYtvDj4)
 
@@ -130,6 +130,8 @@ helpdesk/
 │   │       ├── schema/                     <area>.ts typed mirror of the SQL, columns only: tenancy, identity, auth, tickets, conversations, rules, sla, kb, integrations, email, privacy, audit, ai, outbox
 │   │       ├── client.ts                   Pool and Drizzle instance as the app role (never BYPASSRLS)
 │   │       ├── tenant.ts                   withTenant(): transaction-local app.tenant_id
+│   │       ├── tenant-registry.ts          resolveTenantBySubdomain(), listTenants(): the only reads of the global tenant table outside withTenant (TEN-02; TEN-01 swaps their SQL for the definer functions of ADR 0002)
+│   │       ├── error-serializer.ts         The err serialiser both loggers use: keeps a database error's detail, where and parameters out of the log (ADR 0008 N3, TEN-02); imports no logger
 │   │       └── rls.integration.test.ts     Fitness test: every tenant table has RLS enabled, forced and a policy
 │   ├── realtime/                           Chat protocol and server logic
 │   │   └── src/
@@ -226,7 +228,7 @@ Each role below sets the rules for its own part of the tree. The architect revie
 - A request passes through four layers: **route** (`<area>.routes.ts`: one `registerContract` call that maps each `operationId` to its handler; path, schemas and capability come from `api-spec`, never retyped, ADR 0008), **handler** (`<area>.handlers.ts`: maps the request to a use-case call and the result to a response, with no SQL and no rules), **use case** (`packages/services`: opens `withTenant`, calls `domain` and `rules`, writes `ticket_event` and outbox) and **repository** (`<aggregate>.repository.ts`: Drizzle queries only, never `select *`).
 - **Why `packages/services`.** Worker jobs need the same use cases as the API. Automations update tickets, inbound email creates them, and erasure redacts them. Apps cannot import each other, so the shared layer needs its own package (decision D1).
 - **Errors.** Use cases throw `ProblemError` with a code from `PROBLEM_TYPES`, both defined in `api-spec/src/problems` (ADR 0008). The `errors` plugin is the only place that turns them into RFC 9457 responses, and it logs unknown errors once with the request, tenant and user IDs.
-- **Logging.** Fastify's built-in pino logger with OpenTelemetry trace IDs. Redaction paths are set in `observability/logger.ts`, and message bodies, emails and tokens are never logged.
+- **Logging.** Fastify's built-in pino logger with OpenTelemetry trace IDs. Redaction paths are set in `observability/logger.ts`, and message bodies, emails and tokens are never logged. Both loggers take their `err` serialiser from `@helpdesk/db/error-serializer` (TEN-02; added 17 December 2026): apps cannot import each other, and `apps/api` may not import `drizzle-orm` (the dependency table), whose query error the serialiser must recognise. It is a pure function and `packages/db` gains no logging dependency.
 - **Migrations** are numbered SQL files in `packages/db/migrations`, written expand-then-contract and never edited after merge. From `0015` each one is copied from `docs/architecture/templates/migration.md` (ADR 0002, "Migrations under forced RLS") and checked by `pnpm --filter @helpdesk/db lint:migrations`. **Seeds** are split into `demo/` (TEN-04) and `test/`.
 - **Jobs:** one file per job in `apps/worker/src/jobs/<area>/`. Each job parses its payload with the queue's schema, runs one use case, and is idempotent by job ID. A job is a tenant job, which the wrapper refuses to run without a tenant ID, or a system job on the frozen list `SYSTEM_JOBS`, which reaches data only through `forEachTenant` (ADR 0006 J5, J6).
 
@@ -520,7 +522,8 @@ names `routes/identities` and `routes/sessions`.
 
 The architect's answers of 15 December 2026 on the step 2 infrastructure stories change the
 lines below and nothing else. One folder is added, `infra/edge/` (row 4); none is moved, and the
-dependency table is unchanged.
+dependency table is unchanged. Rows 6 and 7 were added on 17 December 2026: two files in
+`packages/db/src/`, each with its own line in that package's `exports`.
 
 | # | Where | Was | Now | Why |
 | --- | --- | --- | --- | --- |
@@ -529,6 +532,8 @@ dependency table is unchanged.
 | 3 | Departures table, row 11; story changes table, INFRA-02b | INFRA-02b decides presigned uploads and names `routes/uploads/` | INFRA-02c | INFRA-02b was split on 14 December 2026 (ADR 0004 as amended) |
 | 4 | Tree, `infra/` | no `edge/` | adds `edge/`: the config of the compose service `edge`, the only service that publishes the product's port; it splits a host's paths between the api and the web app, locally and on the demo | ADR 0008 E9: neither app relays a browser's request to the other. INFRA-02b builds it. What it runs (Caddy, recommended, or a script of our own) waits for Mohsin |
 | 5 | Tree, `infra/tunnel/` | "cloudflared config" | "cloudflared config: one rule that hands the product's host names to the edge, then the 404 catch-all; no split by path" | ADR 0008 E9.4: on the demo the tunnel hands every request to the one edge, so the split exists once (corrected 15 Dec 2026; this row first had the tunnel splitting paths itself) |
+| 6 | Tree, `packages/db/src/` | no `tenant-registry.ts` | adds `tenant-registry.ts`, exported as `@helpdesk/db/tenant-registry`: `resolveTenantBySubdomain(subdomain)` for the api's `tenant-context` plugin and `listTenants()` for the worker's `forEachTenant`. The only code that reads the global `tenant` table outside `withTenant`, each call in its own short transaction | The host lookup runs before any tenant exists, so it cannot be a `packages/services` repository (tenant transaction only), and `apps/api` may not import `drizzle-orm`. TEN-02 writes it as a direct read; TEN-01 replaces the SQL in the two bodies with `resolve_tenant_by_subdomain` and `list_tenants()` (ADR 0002), and the file, the export and the callers stay. `listTenants` is imported only under `apps/worker/` (ADR 0002: `list_tenants()` is the worker's) |
+| 7 | Tree, `packages/db/src/`; the Logging line | redaction "set in `observability/logger.ts`" of each app | adds `error-serializer.ts`, exported as `@helpdesk/db/error-serializer`: one pure function that each app's `observability/logger.ts` passes to pino as the `err` serialiser | ADR 0008 N3 asks for one serialiser in both loggers. Proposed by TEN-02 as `log-serializer.ts`; named for the one pino serialiser it is (`err`, not `req` or `res`). No new dependency: it imports `pg` and `drizzle-orm`, which `packages/db` already has, and never pino |
 
 Proposed for CODEOWNERS (Mohsin's file, not changed here): `/infra/edge/`, beside `/infra/tunnel/`
 in the list of section 8, because both decide which process receives a request.
