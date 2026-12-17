@@ -932,13 +932,23 @@ except where a line below says otherwise.
    person or changes their role. The admin sends a new invitation if one is wanted. It costs
    one more click in a rare case and closes a way back in for someone who was removed (K9,
    K10). Recommended: accept. What would change it: admins often re-inviting by mistake.
-10. New (17 Dec 2026), accept together: someone who closes the browser and comes back is
-    still signed in, until they have been away for the idle time you set (12 hours for
-    staff, 30 days for a customer) or the session reaches its longest life (7 or 90 days).
-    This is what those times in the PRD mean, so nothing new is decided (K6). Recommended:
-    accept. The other choice, signing out whenever the browser closes, would make a
-    customer sign in on every visit, whatever the 30 days say, and staff after every
-    restart of the browser.
+10. New (17 Dec 2026), a choice with a risk (corrected 17 Dec 2026, code review finding 5
+    and security review finding 4 of PR #326: it was offered as "accept together", named no
+    risk, and credited the PRD with the 7 and 90 days). Someone who closes the browser
+    without signing out is still signed in when it opens again, until they have been away
+    12 hours (staff) or 30 days (customers), and never for more than 7 days (staff) or
+    90 days (customers) in all. **The risk:** on a shared computer the next person can open
+    that account, and for staff that means customers' tickets. Signing out ends it at once.
+    Where the numbers come from: the 12 hours and 30 days are the PRD's (IAM-01, Rules).
+    The PRD names no other way a session ends, so it implies this behaviour without saying
+    it. The 7 and 90 days are step 2 default 7 and are not in the PRD (K6).
+    - **Accept for the demo, and decide again before G4 (recommended).** No cost now.
+    - Staff are signed out when the browser closes; customers are not. Staff then sign in,
+      with their second factor, after every restart of the browser.
+    - Everyone is signed out when the browser closes. A customer then signs in on every
+      visit, whatever the 30 days say.
+    What would change the recommendation: agents who share computers. A "keep me signed in"
+    box would be a fourth way; IAM-01a puts it out of scope today.
 11. New (17 Dec 2026, from D63), a real choice, and it changes your decision D30. You
     decided that a new owner who signs in before verifying sees only the verify screen.
     Since D63 that owner has no password, so they cannot sign in at all, and the screen can
