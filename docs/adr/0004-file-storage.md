@@ -9,6 +9,8 @@
   `storageKey`; INFRA-02b creates the bucket and adds the `S3_PUBLIC_ENDPOINT` placeholder.
   Recorded by ARCH-08: rules 1 and 8, the public-endpoint consequence, the "Revisit when" line
   and the five pointers that named INFRA-02b for INFRA-02c's work were corrected 15 Dec 2026.
+  Rule 9 (an upload link writes once) and its check were added 17 Dec 2026, after the
+  security review of ARCH-08.
 
 ## Context
 
@@ -65,12 +67,41 @@ Rules INFRA-02c and later stories follow literally:
    and the 20 MB limit does not need one. No SeaweedFS filer paths or file IDs. Endpoint, region,
    bucket and credentials come from the environment. (Corrected 15 Dec 2026: this rule said
    "Presigned URLs (SigV4) and multipart upload".)
+9. **An upload link writes once** (added 17 Dec 2026, security review of ARCH-08). Failure to
+   prevent: the stored bytes change after the scan, while the row still says `clean`. An
+   upload link expires after 5 minutes, like a download link (rule 6). Its signature covers
+   the header `If-None-Match: *` (besides `Content-Length` and `Content-Type`, ADR 0008 L4),
+   so the client must send that header, and the store then refuses a `PUT` to a key that
+   already holds an object. The scan job reads the object once and scans those bytes. It
+   sets `clean` only on a row that is `pending`, and a row that has left `pending` is never
+   scanned again: a key the scan job emptied (rule 5) can be written once more while its
+   link lives, and that object is never served and goes with the retention job.
+   - **Not verified:** that SeaweedFS 4.57, the image compose pins, honours `If-None-Match: *`
+     on a presigned `PUT`, and that the check and the write are one step in the store. No
+     upload code exists yet, so nothing was run. INFRA-02c proves both against the pinned
+     store (the rule 9 check under "How it is tested").
+   - **If the proof fails,** INFRA-02c stops and reports it, and the upload operation does
+     not ship. The fallback is then an amendment to this ADR, not a choice made in the story,
+     because it adds a second key kind (rule 2): the scan job writes the bytes it scanned to
+     a key that no link was ever signed for, and downloads are signed for that key only.
+     Cost: each file is written twice, and delete (rule 7) removes two objects.
+   - **Not the fallback:** starting the scan only after the link has expired. A `PUT` that
+     began before the expiry may still be arriving after it, and every file would wait
+     5 minutes.
+   - **G4:** the cloud store must pass the same check before files move; it is a row on the
+     G4 checklist. A store that fails it needs the fallback first.
+
+   Options: the store refuses the second write (chosen: one signed header, no delay, no
+   second copy; it rests on a store feature, hence the proof); a second key written by the
+   scan job (the fallback: works on any S3 store, at the cost above); scan after expiry
+   (rejected above). Cheap to change before files exist; expensive after, like the rest of
+   this ADR. Revisit when a store we must use fails the check.
 
 ## Consequences
 
 - Erasing or exporting one tenant's files is one prefix operation.
 - A presigned link works for anyone who holds it until it expires. Accepted for 5 minutes; links
-  are never logged or stored.
+  are never logged or stored. An upload link also stops after its one write (rule 9).
 - A file uploaded but never attached to a comment is an orphan until a retention job removes it.
 - G4: the browser must reach the storage host named in the link. INFRA-02c reads a public endpoint
   setting (`S3_PUBLIC_ENDPOINT`) separate from the internal one; INFRA-02b adds its placeholder
@@ -88,6 +119,19 @@ Rules INFRA-02c and later stories follow literally:
   the key; an integration test that tenant B asking for tenant A's attachment ID
   gets 404; and that a link stops working after its expiry. A lint rule (devops-engineer) that
   only `storage-key.ts` may contain the literal `tenants/`.
+- **To be added by INFRA-02c, and by TKT-04 for the scan job clause (added 17 Dec 2026,
+  rule 9):** a stack test against the pinned
+  store, with a real upload link. The first `PUT` with the link succeeds. A second `PUT` with
+  the same link and other bytes of the same length and type is refused, and a read of the
+  object returns the first bytes. Two `PUT`s started together with the same link: exactly
+  one succeeds. A `PUT` with the link but without `If-None-Match`, or with another value for
+  it, is refused before anything is stored. Two tenants: a link signed for tenant A's key
+  writes nothing under tenant B's prefix when the path is changed to B's key. TKT-04, with
+  the scan job: a row whose object the scan job deleted stays as it is when a new object
+  appears under its key, with no second scan and never `clean`. Fails when the bytes under a key can change after its first
+  write, when the header is not part of the signature, when a link reaches another tenant's
+  key, or when a row can become `clean` after it left `pending`. If the store fails the first three
+  clauses, see "If the proof fails" in rule 9.
 - **To be added by INFRA-02b (added 15 Dec 2026, rule 1):** a source test that no file under
   `apps/` or `packages/`, tests excepted, names an S3 operation that acts on a bucket and not on
   an object. It fails on any match of
