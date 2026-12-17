@@ -121,16 +121,18 @@ each is marked where it stands.
 | Check | Story | Fails when |
 | --- | --- | --- |
 | `/staff` handshake: a deactivated agent with a live session row is refused `unauthorized`; a customer's session is refused; the same email at workspace B, active there, connects and joins only B's rooms | the first story that attaches Socket.IO | a deactivated person or a customer connects, or B is affected by A |
-| `/staff` handshake, held and gated: a staff person with a live session and `two_factor_enabled` false is refused `unauthorized`; an unverified owner is refused at 24 h 01 min after signup and connects at 23 h 59 min once enrolled (fake clock); an enrolled, verified agent connects (the positive control); the same email at workspace B, enrolled there, connects and joins only B's rooms | the first story that attaches Socket.IO | a held or gated person holds a `/staff` socket, or B is affected by A |
-| Re-validation, held and gated: an owner connected at 23 h 59 min is disconnected by the first re-validation after 24 h (fake clock, no real wait); a connected agent whose `two_factor_enabled` is set to false directly by the test helper, so that no session ends and no kick is sent, is disconnected within 60 seconds (fake clock) | the first story that attaches Socket.IO | a socket outlives the hold or the gate by more than 60 seconds |
+| `/staff` handshake, held and gated: a staff person with a live session and `two_factor_enabled` false is refused `unauthorized`; an unverified owner with a live session is refused `unauthorized`, however long ago they signed up, and connects after `verifyEmail` and a confirmed second factor (corrected 15 Dec 2026, D30); an enrolled, verified agent connects (the positive control); the same email at workspace B, enrolled there, connects and joins only B's rooms | the first story that attaches Socket.IO | a held or gated person holds a `/staff` socket, or B is affected by A |
+| Re-validation, held and gated: a connected owner whose `is_verified` is set to false directly by the test helper, so that no session ends and no kick is sent, is disconnected within 60 seconds (fake clock) (corrected 15 Dec 2026, D30); a connected agent whose `two_factor_enabled` is set to false directly by the test helper, so that no session ends and no kick is sent, is disconnected within 60 seconds (fake clock) | the first story that attaches Socket.IO | a socket outlives the hold or the gate by more than 60 seconds |
 
 The handshake and re-validation use the two rules REST uses (`isHeldForVerification` in
 `packages/domain/src/auth/`, and the two-factor gate of ADR 0008 E4.2) on the principal
 `findActivePrincipal` already returns; no new query. A person can become gated while connected
 only by an admin's reset or by accepting an invitation on an existing account, and both end
 every session (ADR 0005 K8, K10), so the kick applies; re-validation is the bound if the kick
-is missed. An owner becomes held when the 24 hours pass; re-validation is the only signal, so
-the bound is 60 seconds.
+is missed. No operation makes a verified person held again: `is_verified` is never cleared in
+the MVP, so the hold is decided at the handshake (corrected 15 Dec 2026, D30). Re-validation
+still applies the rule, and is the only signal, within 60 seconds, if a later story clears
+`is_verified`.
 
 Forecast: prevents the socket server keeping its own idea of who is staff, and a stolen staff
 password opening the live stream before a second factor exists. Cheap to change.
