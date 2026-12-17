@@ -320,7 +320,10 @@ request" breaks on the first use case that opens its own. F5: no migration defin
         row to lock, no password to guess, or no way in to protect). The person learns
         of the lock from the email (rule 7), and the sign-in page shows one line under
         every failed sign-in, for every address, from the first failure: "Tried several
-        times? Reset your password", with the link (ARCH-04d words it).
+        times? Reset your password", with the link (ARCH-04d words it). One difference
+        is left and is accepted: the attempt that sets the lock does one update and two inserts
+        more than the same attempt for an unknown address, a few milliseconds, once per
+        lock, after a wait of 16 seconds or more; sign-in has no response-time floor.
         Options: (a) the generic answer always (chosen); (b) a "locked" answer for real
         accounts only, which tells a stranger which addresses have accounts, for as long
         as the lock lasts; (c) a "locked" answer for every address after ten failures,
