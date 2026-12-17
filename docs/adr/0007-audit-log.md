@@ -73,6 +73,18 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
 
 - Already listed and used unchanged by step 2: `session.created`, `session.failed`,
   `two_factor.enabled`, `two_factor.reset`, `recovery_codes.regenerated`.
+- **What D63 changes here** (added 17 Dec 2026; ADR 0005 K14.11). `email.verified` is
+  written by the transaction that also sets the person's first password and creates their
+  session, so it stands for both; no `password.*` row is added. That transaction writes
+  `session.created` too, with `method` `email_verification` and the person as actor. The
+  key is not limited to a list in code: the comment above `auditActions` names the values
+  (`password`, `google`, `apple`; read in `event-payloads.ts`, 17 Dec 2026), and TEN-01
+  adds `email_verification` to that comment in the contract change that adds
+  `email.verified`. `workspace.created` keeps its area and keys; its actor is `anonymous`
+  (section 1, the `actor_type` row). A portal signup, a resend of the link and a reset request
+  write no audit row. A sign-in by a person who has not verified yet is a `session.failed`
+  row like any other, with no reason code of its own, so the log cannot be used to tell
+  such a person from a wrong password.
 - The area of `user.deactivated` and the three `invitation.*` actions is `team` (confirmed
   15 Dec 2026; corrected 15 Dec 2026: no longer inferred): who is on the staff, and with what
   role. `session.revoked` stays `sign_in` whatever its reason.
@@ -163,7 +175,7 @@ Migration `0014_audit.sql`.
 | `id` | `uuid NOT NULL DEFAULT uuidv7()` | ADR 0003. |
 | `area` | `text NOT NULL CHECK (area IN ('sign_in', 'team', 'rules', 'settings', 'data'))` | The screen's first filter. Fixed when the row is written. |
 | `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `user.role_changed` (**amended, ARCH-06:** renamed from `membership.role_changed` by IAM-07), `trigger.updated`, `export.requested`, `user.erased`. |
-| `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in and nobody proven (a failed sign-in). `user` also covers a person who is not signed in but presents a single-use token sent to their own email address: they are the actor of what the token does, with their user ID (D29, 14 Dec 2026, for `password.reset` and the `session.revoked` row written with it; the same rule gives `email.verified` and `invitation.accepted`, where the actor is the person verified or the person the acceptance created or updated). Corrected 15 Dec 2026. |
+| `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in and nobody proven (a failed sign-in). `user` also covers a person who is not signed in but presents a single-use token sent to their own email address: they are the actor of what the token does, with their user ID (D29, 14 Dec 2026, for `password.reset` and the `session.revoked` row written with it; the same rule gives `email.verified`, the `session.created` row written with it, and `invitation.accepted`, where the actor is the person verified or the person the acceptance created or updated). Corrected 15 Dec 2026. **`workspace.created` is `anonymous`** (added 17 Dec 2026, D63): at signup nobody has presented a token or a password, so nobody is proven; the row keeps the request's IP address and user agent, and the owner is first named as an actor by `email.verified` (ADR 0005 K14.11). |
 | `actor_id` | `uuid`, `CHECK ((actor_type = 'user') = (actor_id IS NOT NULL))` | Who did it. No foreign key, on purpose: nothing that happens to a user row may touch the log. |
 | `target_type` | `text CHECK (target_type ~ '^[a-z][a-z_]*$')` | The object: `user`, `trigger`, `sla_policy`, `tenant_settings`, `session`. |
 | `target_id` | `uuid`, `CHECK (target_id IS NULL OR target_type IS NOT NULL)` | Its ID. No foreign key: the log outlives a deleted rule. |

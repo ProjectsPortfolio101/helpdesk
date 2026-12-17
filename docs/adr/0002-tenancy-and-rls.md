@@ -244,7 +244,12 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
    (TEN-01). A source test in TEN-01 keeps it the only caller (added 15 Dec 2026; the row
    below). A definer function that reads `"user"` would need the first exemption in the
    definer lint, and it would not stop a compromised API login, which can set `is_verified`
-   itself.
+   itself. Since D63 (17 Dec 2026) the one caller runs inside `verifyEmail`, in the
+   transaction that sets the owner's first password and `is_verified` (ADR 0005 K14.4).
+5. No function deletes a `tenant` row (added 17 Dec 2026, D63). A signup that is never
+   finished keeps its row, and so its subdomain, until IAM-09 (#291) releases it; that
+   story proposes the sixth function in an amendment to this ADR, and until it merges the
+   count stays five (ADR 0005 K14.10).
 
 Options: definer functions with named grants (chosen; a caller gets one answer per call and
 cannot list subdomains); keep the direct `SELECT` (a query bug in the API could read the full

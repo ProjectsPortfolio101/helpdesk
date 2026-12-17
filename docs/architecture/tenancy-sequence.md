@@ -61,9 +61,50 @@ What happens when a step is skipped:
 - **A signed-in person who is held or gated** (step 6: email not verified, or staff
   with no confirmed second factor): 403 on a session operation; on an optional-session
   operation the request goes on as signed out; the `/staff` socket refuses them (ADR 0008 E4).
+  Since D63 (17 Dec 2026) the "email not verified" half is a backstop: an unverified owner
+  or customer has no password, so no operation gives them a session (ADR 0005 K11, K14).
 - **A role that could skip RLS**: `connectDatabase()` refuses to start the process.
 
-The worker follows steps 8 to 14 with the tenant ID from the job payload, as role
+## From signup to the first session (D63, 17 Dec 2026; ADR 0005 K14)
+
+A person chooses their password only after their email address is verified. Signup writes a
+person and no password; the link's page sends nothing until the form is submitted; one
+transaction then claims the link, sets the password, verifies the person, activates the
+workspace and signs them in. The customer portal account (`signUp`, WEB-05) follows the same
+steps on the workspace host, without the activation.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as Browser that signs up
+  participant A as apps/api
+  participant P as Postgres 18
+  participant W as apps/worker (email job)
+  participant M as Mailbox of the address
+  participant L as Browser that opens the link
+
+  S->>A: POST /workspaces on the apex host (name, email, workspace name, subdomain, timezone, no password)
+  A->>P: one withTenant: register_tenant, tenant_settings, the owner's user row (is_verified false), starter pack, audit workspace.created (actor anonymous), outbox rows
+  Note right of P: No auth_account, auth_session or auth_token row. activated_at is null.
+  A-->>S: 201 WorkspaceResponse. No cookie and no token: this browser holds nothing.
+  W->>P: issue the email_verification token (only its hash is stored)
+  W->>M: verification email, link to /verify-email on the workspace host, token in the URL fragment
+  M->>L: the holder opens the link
+  Note over L: The page reads the fragment and shows the password form.<br/>It sends no request that carries the token (a scanner or a preview changes nothing).
+  L->>A: POST /auth/verify_email { token, new_password }
+  Note over A: Before any transaction: schema (400), password rules and breached list (422).<br/>A refused password leaves the link usable.
+  A->>P: one withTenant: claim the token, lock the person, set the password, is_verified = true,<br/>activate_tenant() for an owner, audit email.verified and session.created, create the session
+  Note right of P: All of it commits together, or none of it.
+  A-->>L: 200 SessionResponse and the session cookie: signed in. An owner then enrols a second factor.
+```
+
+Until step 8 commits: a sign-in for that address gets the generic failure of any wrong
+password; `resendVerificationEmail` and `requestPasswordReset` both answer 202 and send the
+verification link again, never a reset link; every other public operation of the workspace
+answers the unknown-host 404 (ADR 0005 K12). A signup whose link is never used is released by
+the clean-up job (IAM-09, #291; ADR 0005 K14.10).
+
+The worker follows steps 8 to 14 of the first diagram with the tenant ID from the job payload, as role
 `helpdesk_worker`. The tenant-job wrapper refuses a job with no tenant ID before its handler runs
 (ADR 0006 J5). A job for all tenants is a system job: `forEachTenant` reads the `tenant` list and
 runs one `withTenant` each (ADR 0006 J6).
