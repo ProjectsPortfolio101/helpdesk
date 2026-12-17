@@ -719,6 +719,10 @@ holds the full rule.
      is incorrect", byte for byte the answer for a wrong password and for an unknown email
      address, counted and delayed by the same backoff (K6), and audited with the same
      `session.failed` row. No answer says that an account is waiting to be verified.
+     **No `auth.sign_in_failures_noticed` outbox row is written for a person who has no
+     password** (added 17 Dec 2026, code review finding 5 and security review finding 1 of
+     PR #326): that notice would be mail to an unproven address, outside the three of
+     item 12.
   6. **Resend needs no session.** `resendVerificationEmail` (`POST /auth/verify_email/resend`)
      becomes a public operation with body `{ email }`, on the named public list with
      protection `rate_limit` and the mark `allowed_before_activation` (K12 item 2). It
@@ -733,17 +737,20 @@ holds the full rule.
      account in waiting, and neither operation may become a way to open a portal account
      that `signUp` would refuse. The new link ends the older one
      (K5.3). It is built as `requestPasswordReset` is (IAM-01b): two rules in `report` mode,
-     `verify_resend` (3 per workspace and email address per hour) and `verify_resend_ip`
-     (20 per workspace and IP address per hour), so a request over a limit still answers
-     202 and sends nothing; and the same response-time floor, 500 ms from the start of the
+     `verification_mail` (item 12: 3 per email address per 24 hours, across all
+     workspaces) and `verify_resend_ip` (20 per workspace and IP address per hour), so a
+     request over a limit still answers 202 and sends nothing (corrected 17 Dec 2026, D65:
+     `verify_resend`, 3 per workspace and email address per hour, is removed, item 12);
+     and the same response-time floor, 500 ms from the start of the
      request through the injected `sleep`, with no transaction open while it waits. **What
      it reveals: nothing.** Whether an address has an account, or is waiting, is known only
      to whoever reads that mailbox.
   7. **A reset request before verifying sends the verification link, never a reset link.**
      `requestPasswordReset` applies its own limits and floor as for any address (IAM-01b).
      Then, for a person whose `is_verified` is false and who is not deactivated, it enqueues
-     `auth.email_verification_requested` where the resend of item 6 would (one shared
-     function decides, so the two cannot differ), and never `auth.password_reset_requested`. No
+     `auth.email_verification_requested` where the resend of item 6 would and under the
+     same limit (one shared function decides and calls `queueVerificationEmail`, item 12,
+     so the two cannot differ), and never `auth.password_reset_requested`. No
      `password_reset` token is ever issued for such a person. `confirmPasswordReset` holds
      the same line from the other end: after its lock, a person whose `is_verified` is false
      is refused with the expired-link 422 and nothing is written. So there is one way to a
@@ -789,17 +796,72 @@ holds the full rule.
       | A sign-in before verifying | `session.failed` | `anonymous`, as for every failed sign-in |
       | A resend, and a reset request | None | |
       | The link is used | `email.verified`, then `session.created` | The person, as `user` with their ID: they presented a single-use token sent to their own address (D29's rule). The first password is part of `email.verified`; there is no separate row |
-  12. **One mailbox cannot be flooded through signups.** Signup sends mail to an address
-      nobody has proven, so the number of such mails is limited by the address as well as
-      by the sender's IP address. `createWorkspace` gains the rule `signup_email`: 3 per
-      owner email address per 24 hours, counted across all workspaces under the SHA-256 of
-      the lower-cased address (the apex host has no workspace), mode `refuse`: the 4th
-      answers 429 `rate_limited` with `Retry-After` and creates nothing. `signUp` counts
-      against the two resend rules of item 6, so one workspace sends one address at most 3
-      verification mails an hour whether they come from signups or resends, plus at most 3
-      through reset requests (IAM-01b's `reset_email`). The numbers are defaults for Mohsin
-      (question 13). The 429 tells its caller only that the address was named in three
-      signups that day.
+  12. **One address is sent at most three sign-up emails in 24 hours, in total** (decided
+      by Mohsin, D65, 17 Dec 2026; rewritten 17 Dec 2026, security review finding 1 and
+      code review findings 1 and 8 of PR #326: the limits first written here were counted
+      per workspace, so they added up across workspaces, and they did not say which
+      requests count). Sign-up sends mail to an address nobody has proven, so that mail
+      is limited by the address itself, whichever workspace it is for and whoever asked.
+
+      **The rule `verification_mail`:** 3 per email address per 24 hours, one count across
+      all workspaces, on INFRA-11's limiter (#328), mode `report` for every caller. A
+      place is taken for each email queued to an address because of a sign-up:
+      - the verification link, whatever caused it: `createWorkspace`, `signUp`, the resend
+        (item 6) or a reset request for an unverified person (item 7);
+      - the "you already have an account" email of `signUp` (item 1), so that no sign-up
+        email is outside the three. WEB-05's refinement may give it a rule of its own.
+
+      One function, `queueVerificationEmail(tx, person)` in
+      `packages/services/src/identity/`, is the only code that writes an
+      `auth.email_verification_requested` outbox row; all four callers use it. In one
+      atomic step in Valkey it reads the count and, if it is under three, adds one. It
+      writes the row only if it got the place. With no place it writes nothing, and its
+      caller answers exactly as it would have: `createWorkspace` its 201, the others
+      their 202. If the caller's transaction then does not commit, the place is given
+      back, so a failed request uses none. If Valkey cannot be reached, nothing is queued:
+      this limit fails closed, because its purpose is to hold mail back. The key is the
+      SHA-256 of the address in lower case with any `+tag` before the `@` removed. The tag
+      is removed for counting only: the email goes to the address as typed. The key holds
+      no workspace ID (the count is across workspaces, and the apex host has none).
+
+      **No answer shows the count.** No status, header or body depends on whether a place
+      was free, and the resend, the reset request and `signUp` keep their response-time
+      floor. A count that some answer showed could be used to ask what a workspace knows
+      about an address; that is why `createWorkspace` does not refuse here (question 15).
+
+      **What it means for a person** (D65):
+      - The first email counts. A person who signs up is sent the link once and can have
+        it sent twice more in 24 hours, by "send the link again" or "forgot password".
+      - A stranger who names the address can use up the three. The person is then sent no
+        new link for up to 24 hours. A link already sent still works for its own 24 hours
+        (K5), unless a newer link for the same account replaced it (K5.3).
+      - **A workspace sign-up that finds no place is still created.** It holds its
+        subdomain, no email is queued, and the answer is the same 201. Nobody can use the
+        workspace until a place is free, at most 24 hours later, when "send the link
+        again" works; the workspace waits 7 days (item 10). The "Check your email" page
+        cannot know which case it is in, so after every sign-up it says that at most three
+        of these emails are sent to one address in 24 hours, that a link already received
+        still works, and that the link can be asked for again the next day (TEN-01
+        builds it; ARCH-04d words it). **This is the architect's reading of D65, written
+        the way that tells a stranger nothing. Mohsin confirms it or chooses otherwise in
+        question 15.**
+
+      **What becomes of the other limits** (D65):
+
+      | Rule | Now | Why |
+      | --- | --- | --- |
+      | `signup_email`: 3 per owner email address per 24 hours across all workspaces, mode `refuse`: the 4th `createWorkspace` answers 429 `rate_limited` with `Retry-After` and creates nothing | **Kept** (accepted by Mohsin, D65), with the key of `verification_mail`. **Only a sign-up that created a workspace counts:** the place is taken after the schema and the bot check, and a 422 (a taken subdomain) or a failed transaction gives it back | It limits a different thing, the subdomains held under one address, and it is the one limit here that refuses out loud. Its count depends only on earlier sign-ups that named the address, so the 429 says nothing else about the address |
+      | `verify_resend`: 3 per workspace and email address per hour | **Removed** | Three a day in total is smaller and wider; this one could never be reached |
+      | `verify_resend_ip`: 20 per workspace and IP address per hour, mode `report` | **Kept**, for the resend and for `signUp` | It limits how many different addresses one sender can have mail sent to, which a count per address cannot |
+      | TEN-01's sign-up limit per IP address | **Kept**, unchanged | The same reason. It counts every attempt |
+      | `reset_email` (IAM-01b) | **Kept**, unchanged | It limits reset links, which go only to verified addresses and are not counted here. A reset request for an unverified person passes it like any other request and then needs a place in `verification_mail` |
+
+      Not counted: reset links and every other email to a verified address. The "failed
+      sign-ins" notice is never sent to a person who has no password (item 5). Forecast:
+      prevents one mailbox being filled through us, and our mail service being marked as
+      a sender of unwanted mail. Cheap to change (one number, one key). Cost: one Valkey
+      step for each queued email, and a stranger can keep a person waiting a day for a
+      link. Revisit when real people run out of emails (question 13).
 
   **Forecast.** Prevents a click by the address holder making a stranger's password work, an
   account that a mail scanner verified, and a second route to a first password through the
@@ -863,11 +925,11 @@ Auth upgrade breaks the port twice, or INFRA-10 fails a proof.
 | Signup leaves no credential (K14.1, K14.2; added 17 Dec 2026). After `createWorkspace`, and after `signUp` for an unknown address, the workspace has one `"user"` row with `is_verified` false and no `auth_account`, `auth_session` or `auth_token` row written by the request; the response has no `Set-Cookie` and its body holds no token. A request that still sends `owner_password` or `password` is 400. `signUp` for an existing customer record leaves that row's name and every other column unchanged, and `signUp` for a verified person and for a deactivated person writes nothing; all four `signUp` answers are byte-identical. The same address signing up at workspace B makes a second, separate row | TEN-01 (`createWorkspace`), WEB-05 (`signUp`) | a credential, session or token is written at signup, the response carries anything that could become a session, a stranger's signup changes an existing record, the four answers differ, or A's row is reused at B |
 | `verifyEmail` (K14.4; added 17 Dec 2026; fake clock). (a) A token with a password of 11 characters is 400 and with a breached password 422 `breached_password`; after each the same token with a good password succeeds. (b) Success: one transaction leaves the password set (the person then signs in with it), `is_verified` true, for an owner `activated_at` set, one `email.verified` and one `session.created` audit row whose actor is the person, and the response sets the session cookie of K6. (c) With `activateTenant` made to throw, nothing is committed: no password, `is_verified` false, no session, and the token still works afterwards. (d) The same token again, a token 24 h 01 min old and a made-up token answer the one 422 message and write nothing; two parallel submits of one token give one success. (e) A token for a deactivated person and a token for a person already verified (seeded) answer the same 422 and change nothing. (f) A token issued at workspace A and posted to B is refused at B, leaves A's token unclaimed and A inactive, and sets no password anywhere | TEN-01 (owner), WEB-05 (customer: (b) attaches to the existing record, and one `"user"` row exists for the address) | a refused password burns the link, the password commits without verification or the other way round, a used, expired or foreign token is accepted, or B is changed by A's link |
 | Opening the link changes nothing (K14.3; added 17 Dec 2026). Playwright opens `/verify-email#token=<a live token>` and waits for the form: the browser sent no request whose URL or body holds the token, and no request with an unsafe method; the `auth_token` row is unclaimed and `is_verified` is false. Then the form is submitted and the person is verified | TEN-01 (e2e) | the page uses the token on load, or a fetch of the page changes any row |
-| No sign-in and no hint before verifying (K14.5; added 17 Dec 2026). For an owner who signed up and has not used the link, `signIn` with any password answers the 401 of a wrong password, byte-identical in status, headers and body to the answer for an unknown email address, with one `session.failed` row and no session row; the same for a customer at an active workspace | IAM-01a (the generic answer for a person with no credential), TEN-01 (the owner case end to end) | an unverified person gets a session, or the answer differs from an unknown address |
+| No sign-in and no hint before verifying (K14.5; added 17 Dec 2026). For an owner who signed up and has not used the link, `signIn` with any password answers the 401 of a wrong password, byte-identical in status, headers and body to the answer for an unknown email address, with one `session.failed` row and no session row; the same for a customer at an active workspace. Ten wrong passwords for a seeded person with no credential row write no `auth.sign_in_failures_noticed` outbox row, and ten for a person with a password write one (added 17 Dec 2026) | IAM-01a (the generic answer and the notice for a person with no credential, seeded), TEN-01 (the owner case end to end) | an unverified person gets a session, the answer differs from an unknown address, or a notice is queued to an address nobody has proven |
 | The public resend (K14.6; added 17 Dec 2026; fake clock, injected `sleep`). `resendVerificationEmail` answers 202 with identical status, headers and body for an unknown address, a waiting person, a verified person and a deactivated person, and only the waiting person gets an outbox row; the new link works and the older one answers the 422. The 4th request in an hour for one email address, and the 21st from one IP address, still answer 202 and write no outbox row. The floor is asserted on the `sleep` spy. It answers for workspace A while `activated_at` is null. A request at B for an address that waits only at A sends nothing and leaves A's token as it was. A customer record with no account (an `end_user`, `is_verified` false) gets the same 202 and no outbox row, from the resend and from `requestPasswordReset` alike; WEB-05 replaces that case with its own: the link is sent in access mode Open and nothing is sent in Closed | TEN-01 (WEB-05 for the customer case) | an answer tells one kind of address from another, a limit refuses out loud or lets a fourth mail through, or B's request touches A |
 | A reset before verifying (K14.7; added 17 Dec 2026). For a waiting owner, `requestPasswordReset` answers the 202 of any address, writes one `auth.email_verification_requested` outbox row and no `auth.password_reset_requested` row, and no `auth_token` row of purpose `password_reset` exists for that person after the email job ran. With a `password_reset` token seeded for a person whose `is_verified` is false, `confirmPasswordReset` answers the expired-link 422, and the person still has no password, `is_verified` false, `activated_at` null and no session. The same request at workspace B for that address writes nothing at A | IAM-01b (both operations), TEN-01 (the journey: reset requested, then the verification link used) | a reset link is sent to an unverified address, a reset sets a first password, or it verifies or activates anything |
 | The verification email holds no typed text (K14.9; added 17 Dec 2026). After a signup whose owner name and workspace name are two marker strings, the message captured in Mailpit contains neither, in subject, text part or HTML part, and names the workspace by its host; the same for `signUp` with a marker name | TEN-01 (owner), WEB-05 (customer) | text chosen by whoever signed up reaches the mailbox |
-| Mail to one address is bounded (K14.12; added 17 Dec 2026; fake clock). Four `createWorkspace` requests naming one owner address, each from a different IP address and with a different subdomain: three answer 201 and the fourth 429 `rate_limited` with `Retry-After`, with no `tenant` or `"user"` row for it; at 24 h 1 min a fifth succeeds; a signup naming another address is not counted with them. At one workspace, three `signUp` requests and then one resend for one address inside an hour write three outbox rows, not four, and all four answer 202; the same address at workspace B has its own count | TEN-01 (`signup_email`), WEB-05 (`signUp` on the resend rules) | a fourth mail is queued, the limit follows the IP address only, or A's count limits B |
+| Mail to one address is bounded (K14.12; rewritten 17 Dec 2026, D65; fake clock). (a) `signup_email`: four `createWorkspace` requests naming one owner address, each from a different IP address and with a different subdomain: three answer 201 and the fourth 429 `rate_limited` with `Retry-After`, with no `tenant` or `"user"` row for it; at 24 h 1 min a fifth succeeds; a sign-up naming another address is not counted with them. Three sign-ups refused with `subdomain_unavailable`, and one whose transaction is made to fail, leave both counts at 0. (b) The three: after one sign-up, two resends each write one `auth.email_verification_requested` outbox row and a third writes none; all three answer 202. (c) Across workspaces: one address signs up at A and at B and resends once at A; a resend at B then answers 202 and writes no outbox row, and so does `requestPasswordReset` at B. (d) No place at sign-up: after a sign-up at A and two resends, a second `createWorkspace` naming the address answers 201, its workspace and owner row exist, and no `auth.email_verification_requested` row is written for it; the 201 and the "Check your email" page that follows differ from those of the first sign-up only in the workspace's own values, and the page shows the sentence about three emails both times; 24 h 1 min after the first sign-up a resend for the second workspace writes one row, and its link activates that workspace. (e) `priya+x@example.com` shares the count of `priya@example.com`, and the outbox row names the address as typed. (f) A source test finds `auth.email_verification_requested` enqueued in one file only. (g) With Valkey made unreachable, a resend answers 202 and writes no outbox row | TEN-01 (#13): (a), (b), (c) for the resend, (d) to (g). IAM-01b (#322): the reset request in (c), and a reset request as the third of (b). WEB-05 (#52): `signUp` and its "you already have an account" email each take a place, and `signUp` with no place answers the same 202 and queues nothing | a fourth sign-up email is queued to one address in 24 hours by any route or across workspaces, a sign-up that created nothing is counted, an answer differs when no place was free, a workspace is refused for want of a place, a `+tag` spelling has a count of its own, or mail is queued while the count cannot be read |
 | An unfinished signup is released (K14.10; fake clock). Workspace A, `activated_at` null: at 6 days 23 h the clean-up leaves it, at 7 days 1 min every row of A and its `tenant` row are gone and `createWorkspace` with A's subdomain succeeds. Workspace B, activated, of the same age, and workspace C, unverified for 6 days, are untouched | IAM-09 (#291), after its ADR 0002 amendment | an activated workspace is deleted, an abandoned one keeps its subdomain, or a run for A changes B |
 | The host lookup reports a workspace not active until its owner verifies | TEN-01 | a public surface is served before verification |
 | For workspace A with `activated_at` null, a test generated from the contract over every operation on the named public list with `base: 'api'` (test handlers on the real contract operations, as in ADR 0002's testing note): each unmarked one answers 404, byte-identical to an unknown host; every marked one that exists answers its own response, never that 404 (six in TEN-01; `verifySignInRecoveryCode` joins in IAM-02a); `acceptInvitation` answers the unknown-host 404, and so does `inspectInvitation` once IAM-07 adds it (seven marks: six by D60 and `resendVerificationEmail` by D63, 17 Dec 2026; corrected 15 Dec 2026, D30; corrected 17 Dec 2026, code review finding 3: it read "the six marked ones answer", which TEN-01 could not pass); a session operation answers a seeded session of the owner (D63: no sign-in exists before activation). After `activate_tenant()` every one answers. Workspace B, active, answers throughout. The spec lint compares the set marked `allowed_before_activation` with the list of K12 item 2, name by name: the test adds a mark, removes one and moves one to an unmarked operation, and each of the three fails (corrected 15 Dec 2026, security review). The named exception (added 17 Dec 2026): with the entry of `verifyEmail` taken out of the list under test the lint fails; with an entry for `verifySignInRecoveryCode` added while the exception still stands the lint fails; with the exception removed and that entry marked it passes | TEN-01 (the lint and its exception), IAM-02a (removes the exception) | an unmarked public operation answers for an inactive workspace, the 404 differs from an unknown host, B is affected by A, the lint passes a marked set that differs from the list, or a listed name other than the one exception may be missing |
@@ -992,21 +1054,32 @@ except where a line below says otherwise.
     Without "send the link again", an owner whose link ran out could never get another.
     What would change the recommendation: testing shows the three that only refuse are
     never reached; then four.
-13. New (17 Dec 2026, from D63), accept together, each with a sensible default (K14):
+13. **Answered by Mohsin, D65, 17 Dec 2026: accepted, except the number of emails, which
+    he set at three a day in total.** New (17 Dec 2026, from D63), accept together, each
+    with a sensible default (K14):
     - After choosing the password on the link's page, the person is signed in straight
       away, as after accepting an invitation.
     - A signup that is never finished keeps its workspace name for **7 days**, then it is
       deleted and the name is free again (built by IAM-09, before G4).
-    - One email address can be named in **3 workspace signups a day**, and can be sent the
-      link **3 times an hour** per workspace, so nobody can fill a stranger's mailbox
-      through us.
+    - One email address can be named in **3 workspace sign-ups a day**; the fourth is
+      refused until the next day.
+    - **Your number (D65; the security review proposed 10):** one email address is sent at
+      most **3 "confirm your email address" emails in 24 hours in total**, whatever caused
+      them (a workspace sign-up, a portal sign-up, "send the link again" or "forgot
+      password") and across all workspaces. The first email counts, so a person can ask
+      for the link twice more that day. A stranger who knows the address can use up the
+      three; the person then waits up to a day, and a link they already have still works
+      for its 24 hours. This limits the mail a stranger can cause; it does not stop it
+      (corrected 17 Dec 2026: this said "3 times an hour per workspace, so nobody can
+      fill a stranger's mailbox", which the rule did not deliver).
     - The email with the link never shows the name or the workspace name somebody typed.
     - When someone creates a portal account for an address the team already knows as a
       customer, the name they typed is not used; the customer keeps the name on record.
     - The audit log says a workspace was created by "someone not yet proven", and names the
       owner from the moment they use the link.
     Recommended: accept. What would change it: people in demos taking longer than 7 days
-    to open their mail (then 30), or signups blocked by the 3-a-day limit.
+    to open their mail (then 30), sign-ups blocked by the 3-a-day limit, or real people
+    running out of their three emails.
 14. New (17 Dec 2026, security review of PR #326), a real choice. Wrong passwords slow down
     the next sign-in to that account, for everyone, the real owner included. So a stranger
     who keeps typing wrong passwords for someone's email address can make that person wait
@@ -1021,6 +1094,24 @@ except where a line below says otherwise.
       shift.
     What would change the recommendation: real customer data arriving before that story is
     built.
+15. New (17 Dec 2026, from D65), accept together unless you choose otherwise. Someone
+    starts a workspace sign-up with an email address that has already been sent its three
+    emails that day. What happens (K14.12)?
+    - **The workspace is created, its name is held, and no email goes out (recommended,
+      and what K14.12 says today).** The "Check your email" page tells everyone, every
+      time, that we send at most three of these emails a day and that the link can be
+      asked for again tomorrow. The person finishes the next day; the name waits 7 days.
+      Risk: for up to a day a name is held that nobody can use, and the person learns why
+      only from that general sentence. Nothing tells a stranger anything about the
+      address.
+    - Refuse the sign-up with "try again tomorrow". Nothing is held and the person is told
+      at once. Risk: the refusal would depend on emails that only some addresses are
+      sent, so it could be used to ask what a workspace knows about an address, and "what
+      it reveals: nothing" (K14.6) would no longer hold.
+    The fourth workspace sign-up for one address in a day is refused out loud either way
+    (question 13); that refusal depends on sign-ups only. What would change the
+    recommendation: people often starting a second workspace on the day they used up
+    their emails.
 
 ## Context
 
