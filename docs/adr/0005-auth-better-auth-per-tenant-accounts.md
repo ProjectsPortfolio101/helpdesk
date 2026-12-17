@@ -24,7 +24,14 @@
   the account until its holder sets a new password (D69 and D71; K6 item 4); the link
   lives 24 hours (D72); a password has at least 8 characters, with a capital letter, a
   number and a symbol (D73, K14.2). Questions 16, 18 and 20 are answered. Question 19 was
-  told to Mohsin. Questions 21 and 22 are open.
+  told to Mohsin. Question 21 is open.
+- **Changed by D82 and D84 (Mohsin, 17 Dec 2026; ARCH-09):** at the limit of three emails
+  the holding page says so, and its two actions answer 422 and change nothing (K14.6,
+  K14.12); the page is told what it needs by `SessionResponse.verification` (K14.3);
+  changing the address there asks for no password, a named exception to ASVS 5.0.0
+  requirement 7.5.1 (K14.6); the sign-in form after the link, and on a signed-out
+  holding page, has the address filled in (K14.13). Question 22 is answered, except two
+  points that stay proposed.
 - Longer than one page on purpose: the spike code is deleted, so this file carries its evidence.
 
 ## Amendment (ARCH-06, 11 Dec 2026): one person table, our own tokens and two-factor, unverified accounts
