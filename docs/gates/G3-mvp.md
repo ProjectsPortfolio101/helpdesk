@@ -16,3 +16,4 @@ an ADR or a review says "at G3". Mohsin signs by committing `G3-mvp-SIGNED.md` (
 | Row | Source | Evidence to link |
 | --- | --- | --- |
 | Every operation in the API contract has a route, or is named here with the reason it has none | ADR 0008 (ARCH-08) | The check's list: empty, or each remaining operation with its reason |
+| The runbook for a wrong email address at sign-up exists and has been rehearsed once with made-up data | D68 (17 Dec 2026), INFRA-33 | The runbook and the rehearsal note |
