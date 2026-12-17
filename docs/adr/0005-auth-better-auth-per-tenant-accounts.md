@@ -877,13 +877,19 @@ holds the full rule.
       - the verification link, whatever caused it: `createWorkspace`, `signUp`, the resend
         (item 6) or a reset request for an unverified person (item 7);
       - the "you already have an account" email of `signUp` (item 1), so that no sign-up
-        email is outside the three. WEB-05's refinement may give it a rule of its own.
+        email is outside the three. `signUp` takes that place with the same Valkey step
+        before it queues the email's own event, which WEB-05 adds (ADR 0006 J1 has no
+        type for it today). WEB-05's refinement may give this email a rule of its own.
 
-      One function, `queueVerificationEmail(tx, person)` in
+      One function, `queueVerificationEmail(tx, person, budget)` in
       `packages/services/src/identity/`, is the only code that writes an
-      `auth.email_verification_requested` outbox row; all four callers use it. In one
-      atomic step in Valkey it reads the count and, if it is under three, adds one. It
-      writes the row only if it got the place. With no place it writes nothing, and its
+      `auth.email_verification_requested` outbox row; all four callers use it. `budget`
+      is a port defined beside it, `{ take(email): Promise<boolean>; giveBack(email):
+      Promise<void> }`, and implemented in `apps/api` on INFRA-11's limiter, because
+      `packages/services` holds no Valkey client (`repo-structure.md`: the limiter is
+      `apps/api/src/plugins/rate-limit`). `take` is one atomic step in Valkey: it reads
+      the count and, if it is under three, adds one. The function writes the row only if
+      it got the place. With no place it writes nothing, and its
       caller answers exactly as it would have: `createWorkspace` its 201, the others
       their 202. If the caller's transaction then does not commit, the place is given
       back, so a failed request uses none. If Valkey cannot be reached, nothing is queued:
