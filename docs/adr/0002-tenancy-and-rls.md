@@ -254,7 +254,8 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
    count stays five (ADR 0005 K14.10).
 6. A command that support runs by hand gets no role of its own (added 17 Dec 2026, D68 and
    D70; ADR 0005 K14.6). INFRA-33's command, which sends a link to set a new password for an
-   unfinished sign-up (corrected 17 Dec 2026, D74: it sent a fresh confirmation link), runs in `apps/worker` as `helpdesk_worker`, finds the workspace with
+   unfinished sign-up that its holding page cannot help (a forgotten password, a lock or
+   used-up limits; D79: the page itself sends the email again and changes the address), runs in `apps/worker` as `helpdesk_worker`, finds the workspace with
    `resolve_tenant_by_subdomain` and does all its work inside one `withTenant`, so RLS
    keeps it to that workspace as it keeps any job. No role with `BYPASSRLS` is added and
    the runbook holds no hand-typed SQL. `helpdesk_worker` has no `EXECUTE` on

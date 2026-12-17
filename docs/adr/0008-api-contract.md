@@ -13,12 +13,11 @@
   review and the security review. One question in it waits for Mohsin (what runs as the
   edge). Corrected 17 Dec 2026: E2 row 6 says when 428 answers (at validation, the same for
   every ID) and when 412 does (only after the record was found).
-- **Corrected 17 Dec 2026 (ARCH-09):** E4.1, E4.2, E5, E8.2, E8.4 and section 5 follow D63
-  (the password is chosen after the email is verified) and ADR 0005 K8 rule 2; E4.1, E4.2,
-  E5 and the count of public-list entries then follow D70 (there is no resend operation).
-  Corrected again the same day for D74 and D77: the password is typed at sign-up after
-  all, `verifyEmail` is a session operation, and `startSignUpSession` is the public one
-  (ADR 0005 K14.3 and K14.4).
+- **Corrected 17 Dec 2026 (ARCH-09):** E4.1, E4.2, E5, E8.2, E8.4 and section 5 follow
+  ADR 0005 K8 rule 2 and K14 as it stands after D74, D77 and D79: the password is typed at
+  sign-up, `verifyEmail` is a session operation, `startSignUpSession` is the public one, and
+  the two actions of the holding page (`resendVerificationEmail` and `changeSignUpEmail`)
+  are session operations (ADR 0005 K14.3, K14.4 and K14.6).
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
@@ -321,8 +320,8 @@ that describes a schema to a caller who has no right to the operation.
      clock. So 60 seconds is the longest a suspended, renamed or newly activated workspace is
      served on its old answer. The handler of an operation that creates a workspace, or
      changes its subdomain or its activation, deletes that host's entry once its use case has
-     returned (TEN-01: sign-up and `verifyEmail`; IAM-01a: a `signIn` that verified an
-     owner; IAM-01b: a `confirmPasswordReset` that did; ADR 0005 K14, corrected
+     returned (TEN-01: sign-up, `verifyEmail` and a `signIn` that verified an owner;
+     IAM-01b: a `confirmPasswordReset` that did; ADR 0005 K14, corrected
      17 Dec 2026), so the signup journey never waits for
      the cache.
   2. **One lookup at a time.** Lookups the cache cannot answer run one after another, so host
@@ -376,23 +375,26 @@ that describes a schema to a caller who has no right to the operation.
   1. **Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
      marked `allowed_while_unverified`; every unmarked one answers 403
      `email_verification_required` to a held session (ADR 0005 K11 and K12). Marked,
-     exactly three: `getSession`, `signOut` and `verifyEmail`. (Corrected 17 Dec 2026,
-     ARCH-09, D77: `verifyEmail` is a session operation, and it needs the held session
-     as its second proof, ADR 0005 K14.4. The resend, once the third, was removed by
-     D70.)
+     exactly five: `getSession`, `signOut`, `verifyEmail`, `resendVerificationEmail` and
+     `changeSignUpEmail`. (Corrected 17 Dec 2026, ARCH-09. D77: `verifyEmail` is a session
+     operation, and it needs the held session as its second proof, ADR 0005 K14.4. D79:
+     the two actions of the holding page, which only a held session may call, ADR 0005
+     K14.6.) A spec-lint rule keeps the mark to those five, so a sixth is a change to
+     this ADR.
   2. **Two-factor enrolment (IAM-02a).** A session operation may be marked
      `allowed_without_two_factor`; every unmarked one answers 403
      `two_factor_enrolment_required` (a problem type IAM-02a adds) when the signed-in person is
      staff and has no confirmed second factor (`SessionUser.two_factor_enabled` is false).
      **The gate acts on the person's role, not on the operation's audience:** staff means
      `"user".role` is not `end_user`, so a staff person is gated on an operation of any
-     audience, and a customer is never gated. Marked, exactly five: `getSession`, `signOut`,
-     `startTwoFactorEnrolment`, `confirmTwoFactor` and `verifyEmail` (corrected
-     17 Dec 2026, ARCH-09, D77: an owner who has not verified is staff with no second
-     factor, so without this mark the gate would refuse the one operation that verifies;
-     ADR 0005 K14.4). A new
-     operation is gated unless marked; a spec-lint rule keeps the mark to those five, so a
-     sixth is a change to this ADR. No flag, header or setting turns the gate off. The gate reads the
+     audience, and a customer is never gated. Marked, exactly seven: `getSession`, `signOut`,
+     `startTwoFactorEnrolment`, `confirmTwoFactor`, `verifyEmail`,
+     `resendVerificationEmail` and `changeSignUpEmail` (corrected 17 Dec 2026, ARCH-09,
+     D77 and D79: an owner who has not verified is staff with no second factor, so
+     without this mark the gate would refuse the operation that verifies and the two
+     actions of the holding page; ADR 0005 K14.4 and K14.6). A new
+     operation is gated unless marked; a spec-lint rule keeps the mark to those seven, so an
+     eighth is a change to this ADR. No flag, header or setting turns the gate off. The gate reads the
      principal the session hook loaded and opens no transaction.
   3. **Both holds apply wherever a principal is loaded, not only on session operations**
      (corrected 13 Dec 2026, security review of PR #258, finding 1). A person is *held* when
@@ -409,10 +411,12 @@ that describes a schema to a caller who has no right to the operation.
      The two marks exist only on session operations; neither opens the other two surfaces. A
      fourth surface that loads a principal is a change to this ADR.
 - **E5. New operations wait for their PRD section 15 row** (Mohsin's step 2 PRD pull request,
-  decision D2); each is then added by the story that serves it. Twelve are new (corrected
-  17 Dec 2026, ARCH-09: D70 removed `POST /auth/verify_email/resend`, and D74 added
-  `POST /auth/sign_up/session`; ADR 0005 K14.3 and K14.6):
-  `POST /auth/verify_email`, `POST /auth/sign_up/session`, `POST /auth/sign_in/recovery_code`,
+  decision D2); each is then added by the story that serves it. Fourteen are new (corrected
+  17 Dec 2026, ARCH-09: D74 added `POST /auth/sign_up/session`, and D79 brought back
+  `POST /auth/verify_email/resend` and added `POST /auth/sign_up/email`, both as session
+  operations; ADR 0005 K14.3 and K14.6):
+  `POST /auth/verify_email`, `POST /auth/verify_email/resend`, `POST /auth/sign_up/email`,
+  `POST /auth/sign_up/session`, `POST /auth/sign_in/recovery_code`,
   `POST /users/me/two_factor`, `POST /users/me/two_factor/confirm`,
   `POST /users/me/recovery_codes`, `POST /users/{id}/two_factor/reset` (D10, 13 Dec 2026: the
   admin's password travels in the body, and a body on DELETE can be dropped on the way; it was
@@ -425,6 +429,19 @@ that describes a schema to a caller who has no right to the operation.
   `POST /auth/verify_email` takes `{ token }`, needs a held session and answers with a new
   session cookie; `SignInRequest` gains the optional `verification_token`; ADR 0005
   K14.4).
+  **The three operations of a held session** (added 17 Dec 2026, ARCH-09, D79):
+  `verifyEmail`, `resendVerificationEmail` (`POST /auth/verify_email/resend`, no body,
+  202 with no body) and `changeSignUpEmail` (`POST /auth/sign_up/email`, body `{ email }`,
+  200 `SessionResponse` and a new session cookie). Each has
+  `access: { kind: 'session', capability: 'user.update_self', audience: 'all' }`, the
+  shape `getSession` and `signOut` have (read in `packages/api-spec/src/schemas/`,
+  17 Dec 2026), carries both marks of E4, needs the CSRF header, and keeps
+  `servedBy: 'better-auth'` (E1), so no answer that sets a session cookie is kept for
+  a replay. None is on the public list, and with them twelve operations say
+  `audience: 'all'` (section 5 counts the nine of today's file). What each answers when a limit is reached is
+  ADR 0005 K14.6 and K14.12; the three rate-limit rules they use (`verification_mail`,
+  `signup_email` and `holding_page_ip`) are defined there and built by TEN-01 on
+  INFRA-11.
 - **E6. No `auth.*` event is a webhook event.** `WEBHOOK_EXCLUDED_EVENT_TYPES` holds every type
   that starts with `auth.`, and the spec lint fails one that is missing (ADR 0006 J1 and J2).
 - **E7. A request body naming another workspace's ID is a 400** (D2, 11 Dec 2026): `tenant_id`
@@ -469,7 +486,8 @@ that describes a schema to a caller who has no right to the operation.
      - every response that sets the session cookie: the last step of sign-in, the replace of
        ADR 0005 K8.2, an accepted invitation, the sign-up hand-over and a verified email
        address (`startSignUpSession` and `verifyEmail`, ADR 0005 K14.3 and K14.4; corrected
-       17 Dec 2026, D74 and D77, ARCH-09), and any later operation that creates a session.
+       17 Dec 2026, D74 and D77, ARCH-09), a changed sign-up address (`changeSignUpEmail`,
+       ADR 0005 K14.6; D79), and any later operation that creates a session.
        The 201 of `createWorkspace` sets neither cookie: it answers on the apex host. It
        sets the five-minute sign-up cookie of ADR 0005 K14.3, which is half of a
        hand-over token and not a session; only `startSignUpSession` reads it.
@@ -730,7 +748,7 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | The origin rule (E2; added 17 Dec 2026; two workspaces A and B on the test base domain). To a test handler on the contract operation `signIn`, on A's host (IAM-01a builds the real one): `Origin` of A's own origin passes on to the next hook; B's origin is 403 `origin_not_allowed`, and so are the apex origin, A's origin with another scheme or port, a look-alike host that ends in A's host, `null`, and the header sent twice; B's origin is still refused when the request also carries an `X-Forwarded-Host` naming B's host. With no `Origin`: `Sec-Fetch-Site: same-origin` passes, `same-site`, `cross-site` and `none` are each 403, and a request with neither header passes. To a test operation with `base: 'apex'`: the apex origin passes and A's origin is 403. No refusal body holds the header's value. With `NODE_ENV=production` and `APP_SCHEME=http` start-up fails | INFRA-11 | another workspace's page, or any origin but the allowed one, reaches a public auth handler |
 | A `subject` rule's place (E2; added 17 Dec 2026; a test operation with a `subject` rule already used up, a spy on the use case): with a valid body and an unknown record ID the answer is 429 `rate_limited`, not 404, and the use case never ran; with a malformed body it is 400, not 429 | INFRA-11 | the 429 waits for the record lookup, or comes before validation |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
-| A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer (corrected 17 Dec 2026, D77: `verifyEmail` is the fifth); a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a fifth operation carries the mark, a customer is gated, or the gate takes a connection |
+| A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the seven marked operations answer (corrected 17 Dec 2026, D77 and D79: `verifyEmail` and the two actions of the holding page joined the four); a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, an eighth operation carries the mark, a customer is gated, or the gate takes a connection |
 | On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. None of the three answers carries a `Set-Cookie`: the CSRF cookie is set and cleared only where E8.2 says, and the session hook does not refresh or re-issue the session cookie of a held or gated person on such an operation (clause added 15 Dec 2026). A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause), IAM-01a (the session cookie clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |

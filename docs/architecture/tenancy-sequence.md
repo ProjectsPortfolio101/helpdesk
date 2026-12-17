@@ -107,6 +107,14 @@ sequenceDiagram
     A-->>O: 200 and the session cookie, or the generic 401
     Note over S: The held session was ended. The holding page learns it from getSession (401)<br/>and shows the sign-in page.
   end
+  opt On the holding page, before the link is used (D79)
+    S->>A: POST /auth/verify_email/resend, with the held session's cookie and CSRF header
+    A->>P: one withTenant: lock the person, read the session again, delete the unused links,<br/>queue one email if the address has a place left
+    A-->>S: 202, the same whether or not an email was queued
+    S->>A: POST /auth/sign_up/email { email }, with the held session's cookie and CSRF header
+    A->>P: one withTenant: lock the person, change the address (at most 3 times), delete the links,<br/>end every session, create one new held session, audit signup_email.changed,<br/>queue one email if the new address has a place left
+    A-->>S: 200 and a new session cookie. The session is still held.
+  end
 ```
 
 Until step 11 or step 15 commits, the workspace is not active: every public operation not
@@ -115,13 +123,18 @@ password and no token gives another held session; `requestPasswordReset` answers
 sends nothing. An unfinished workspace sign-up is released by the clean-up job (IAM-09,
 #291; ADR 0005 K14.10).
 
-Step 8 happens once: a sign-up sends one confirmation email and no operation sends another
-(D70). The address is typed once, and the page may suggest a correction for the part after
-the `@` (ADR 0005 K14.1). The link lives 24 hours (D72). A person whose email does not
-arrive, whose link has expired, who mistyped the address or who forgot the sign-up password
-contacts support, who sends a link to set a new password by a command run in the worker
-(INFRA-33; ADR 0005 K14.6). That command ends the old password and every held session, and
-support never marks an address as confirmed.
+Steps 7 and 8 happen for each email that is queued: the first at sign-up, then one for each
+"send again" (steps 17 to 19) and each change of address (steps 20 to 22) whose address has
+a place left. One address is sent at most three such emails in 24 hours, across all
+workspaces, and one sign-up changes its address at most three times (D79; ADR 0005 K14.6
+and K14.12). Both actions need the held session, so only a browser whose user typed the
+sign-up password can ask. Each new link ends the earlier ones. The address is typed once at
+sign-up, and the page may suggest a correction for the part after the `@` (ADR 0005 K14.1).
+The link lives 24 hours (D72); when it has expired, the holding page sends a new one. A
+person who forgot the sign-up password, is locked or has used up the limits contacts
+support, who sends a link to set a new password by a command run in the worker (INFRA-33;
+ADR 0005 K14.6). That command ends the old password and every held session, and support
+never marks an address as confirmed.
 
 Sign-in has its own rule (ADR 0005 K6): the third wrong password in a row locks the
 account until its holder sets a new password (D69, D71), and a try waits only for the

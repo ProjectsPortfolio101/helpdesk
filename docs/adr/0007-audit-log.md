@@ -67,6 +67,7 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
 | `sign_in.locked` | `sign_in` | none | new (added 17 Dec 2026, D69; ADR 0005 K6 item 4) | IAM-01b |
 | `sign_in.unlocked` | `sign_in` | none | new (added 17 Dec 2026, D69) | IAM-01b |
 | `verification_link.reissued` | `sign_in` | details `address_changed` | new (added 17 Dec 2026, D70; ADR 0005 K14.6) | INFRA-33 |
+| `signup_email.changed` | `sign_in` | details `change_number` | new (added 17 Dec 2026, D79; ADR 0005 K14.6) | TEN-01 |
 | `workspace.created` | `settings` | after `subdomain`, `timezone` | new | TEN-01 |
 | `user.role_changed` | `team` | before `role`; after `role`; details `sessions_revoked` | renamed from `membership.role_changed`, keys unchanged | IAM-07 |
 | `user.deactivated` | `team` | details `sessions_revoked` | new | IAM-07 |
@@ -79,18 +80,19 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
 - **What the sign-up rule changes here** (rewritten 17 Dec 2026, D74 and D77; ADR 0005
   K14.11). `email.verified` is written by `markEmailVerified`, in the transaction that
   verifies. It no longer stands for a first password: that is set at sign-up and has no
-  row of its own, `workspace.created` covers it. `session.created` gains two `method`
-  values: `sign_up` (the hand-over, which gives a held session) and `email_verification`
-  (`verifyEmail`); a sign-in that carries the link's token is `password`. The key is not
+  row of its own, `workspace.created` covers it. `session.created` gains three `method`
+  values: `sign_up` (the hand-over, which gives a held session), `email_verification`
+  (`verifyEmail`) and `email_change` (`changeSignUpEmail`, which replaces the browser's
+  held session; D79); a sign-in that carries the link's token is `password`. The key is not
   limited to a list in code: the comment above `auditActions` names the values
   (`password`, `google`, `apple`; read in `event-payloads.ts`, 17 Dec 2026), and TEN-01
-  adds both to that comment in the contract change that adds `email.verified`.
+  adds all three to that comment in the contract change that adds `email.verified`.
   `workspace.created` keeps its area and keys; its actor is `anonymous` (section 1, the
-  `actor_type` row). A portal sign-up, a reset request and a refused link (ADR 0005
-  K14.11) write no audit row; there is no resend to record (D70). A sign-in by a person
+  `actor_type` row). A portal sign-up, a reset request, a resend of the verification email
+  and a refused link (ADR 0005 K14.11) write no audit row. A sign-in by a person
   who has not verified yet is a `session.created` or a `session.failed` row like any
   other, with no reason code of its own.
-- **What D69 and D70 add** (added 17 Dec 2026; ADR 0005 K6 item 4 and K14.6).
+- **What D69, D70 and D79 add** (added 17 Dec 2026; ADR 0005 K6 item 4 and K14.6).
   - `sign_in.locked` is written by the transaction that sets `"user".sign_in_locked_at`,
     with `recordAuditEvent(tx, ...)` (section 3, a refusal that commits). Its actor is
     `anonymous`: the third wrong password proves nobody (corrected 17 Dec 2026, D71: the
@@ -114,6 +116,14 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
     address, old or new. Not taken: a fourth `actor_type` for support, which is a
     change to the column's CHECK and to PRD section 14, and belongs to the staff
     console's ADR (section 6).
+  - `signup_email.changed` (added 17 Dec 2026, D79) is written by `changeSignUpEmail`,
+    in the transaction that changes the address of a sign-up that is not yet verified
+    (ADR 0005 K14.6), with `recordAuditEvent(tx, ...)`. Its actor is `user`: the person
+    of the held session that asked, with that request's IP address and user agent. That
+    person has proven the sign-up password in that browser and no mailbox, and the
+    action's name records it: no row of this action is written for a verified person.
+    `change_number` is 1, 2 or 3; the row holds no address, old or new. The
+    `session.revoked` row beside it has the reason `signup_email_changed`.
 - The area of `user.deactivated` and the three `invitation.*` actions is `team` (confirmed
   15 Dec 2026; corrected 15 Dec 2026: no longer inferred): who is on the staff, and with what
   role. `session.revoked` stays `sign_in` whatever its reason.
@@ -124,12 +134,14 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
   four fixed codes, never text: `revoked_by_admin` (an admin's cancel), `acceptance_refused`
   (ADR 0005 K10, steps 4 and 5), `person_deactivated` and `role_changed` (ADR 0005 K9). A
   fifth is added by the story that adds its caller, in the comment above `auditActions`.
-- `reason` on `session.revoked` is one of eleven fixed codes, never text: `signed_out`,
+- `reason` on `session.revoked` is one of twelve fixed codes, never text: `signed_out`,
   `password_reset`, `two_factor_enabled`, `recovery_codes_regenerated`, `two_factor_reset`,
   `role_changed`, `deactivated`, `admin`, `invitation_accepted` (ADR 0005 K8), and, added
-  17 Dec 2026, `email_verified` (TEN-01 and IAM-01a: verification ends every held
-  session, ADR 0005 K14.4) and `verification_reissued` (INFRA-33, ADR 0005 K14.6). A
-  twelfth is added by the story that adds its caller, in the comment above `auditActions`.
+  17 Dec 2026, `email_verified` (TEN-01: verification ends every held session, ADR 0005
+  K14.4), `verification_reissued` (INFRA-33, ADR 0005 K14.6) and `signup_email_changed`
+  (TEN-01: a change of address on the holding page ends every session of the person,
+  ADR 0005 K14.6; D79). A thirteenth is added by the story that adds its caller, in the
+  comment above `auditActions`.
 - The row's actor, IP address and user agent come from the `audit` argument of
   `revokeSessions` (ADR 0005 K8); its target is the person whose sessions ended.
 - No row holds an email address, a name, a token or a link (section 1). An invitation is
