@@ -99,13 +99,22 @@ sequenceDiagram
 ```
 
 Until step 8 commits: a sign-in for that address gets the generic failure of any wrong
-password; `resendVerificationEmail` and `requestPasswordReset` both answer 202 and send the
-verification link again, never a reset link, and one address is sent at most three such
-emails in 24 hours whatever caused them (D65; ADR 0005 K14.12); every public operation not
+password; `requestPasswordReset` answers 202 and sends nothing; every public operation not
 marked in ADR 0005 K12 item 2 answers the unknown-host 404. An unfinished workspace signup is
-released by the clean-up job (IAM-09, #291; ADR 0005 K14.10). On the signup form the email
-address is typed twice and the page compares the two (D66; ADR 0005 K14.1); the request of
-step 1 still carries one address (corrected 17 Dec 2026, code review of PR #326).
+released by the clean-up job (IAM-09, #291; ADR 0005 K14.10).
+
+Step 6 happens once (corrected 17 Dec 2026, D67 to D70; this paragraph described a public
+resend, three emails a day and an address typed twice). A sign-up sends one confirmation
+email and no operation sends another. The address is typed once, and the page may suggest
+a correction for the part after the `@` (ADR 0005 K14.1). A person whose email does not
+arrive, whose link has expired or who mistyped the address contacts support, who sends a
+fresh link by a command run in the worker (INFRA-33; ADR 0005 K14.6). That link goes
+through steps 5 to 9 like the first: support never marks an address as confirmed.
+
+After step 9, sign-in has its own rule (ADR 0005 K6): from the sixth failed attempt in
+15 minutes each try waits longer, and the tenth locks the account until its holder sets a
+new password (D69; the number is proposed). A locked account answers like any wrong
+password.
 
 The worker follows steps 8 to 14 of the first diagram with the tenant ID from the job payload, as role
 `helpdesk_worker`. The tenant-job wrapper refuses a job with no tenant ID before its handler runs

@@ -250,6 +250,18 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
    finished keeps its row, and so its subdomain, until IAM-09 (#291) releases it; that
    story proposes the sixth function in an amendment to this ADR, and until it merges the
    count stays five (ADR 0005 K14.10).
+6. A command that support runs by hand gets no role of its own (added 17 Dec 2026, D68 and
+   D70; ADR 0005 K14.6). INFRA-33's command, which sends a fresh confirmation link for an
+   unfinished signup, runs in `apps/worker` as `helpdesk_worker`, finds the workspace with
+   `resolve_tenant_by_subdomain` and does all its work inside one `withTenant`, so RLS
+   keeps it to that workspace as it keeps any job. No role with `BYPASSRLS` is added and
+   the runbook holds no hand-typed SQL. `helpdesk_worker` has no `EXECUTE` on
+   `activate_tenant()` or `register_tenant` (the table above; TEN-01's check row below
+   proves it), so the command can neither activate nor create a workspace. Options: the
+   worker role (chosen: no new login to guard, and the audit rule that only worker code
+   writes a row with no request already fits, ADR 0007 section 3); the API role from a
+   script (it can activate a workspace, which support must never do); a support role (a
+   third login and its grants, for one command).
 
 Options: definer functions with named grants (chosen; a caller gets one answer per call and
 cannot list subdomains); keep the direct `SELECT` (a query bug in the API could read the full
