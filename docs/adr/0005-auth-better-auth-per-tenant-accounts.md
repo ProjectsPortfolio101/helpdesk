@@ -1204,7 +1204,7 @@ section 5, tested by IAM-05; there is no `membership` to be missing).
 | --- | --- |
 | PRD section 14: `user` still lists `password_hash` and `totp_secret_enc`; `session` lists `ip_hash` and `revoked_at` (K8 deletes the row); `deactivated_at`, `tenant.activated_at` and the tables of K4 are not listed | Mohsin's step 2 PRD pull request (decision D2). Not settled here |
 | How `tenant.activated_at` is written: the API role has no UPDATE on `tenant` (migration `0002`) | TEN-01, under ADR 0002: `activate_tenant()` (the tenant functions, above) |
-| The socket kick for every way a session ends (corrected 13 Dec 2026, code review of PR #258, finding 4: sign-out had no owner). `revokeSessions` enqueues `access.revoked` with `kind: 'user'` and the person's ID; `signOut` enqueues it with `kind: 'session'` and the session's ID; each in the same transaction as its delete (ADR 0010 section 8). The delete that ends the session a browser presented at a new sign-in (K8 rule 2) enqueues it with `kind: 'session'` as well (added 17 Dec 2026). Until then the 60-second re-validation is the bound (ADR 0009 section 7) | IAM-10 (#292), the realtime enabler before the first socket story (ADR 0009), adds both enqueues, in one change to `packages/services/src/identity/` |
+| The socket kick for every way a session ends (corrected 13 Dec 2026, code review of PR #258, finding 4: sign-out had no owner). `revokeSessions` enqueues `access.revoked` with `kind: 'user'` and the person's ID; `signOut` enqueues it with `kind: 'session'` and the session's ID; each in the same transaction as its delete (ADR 0010 section 8). The delete that ends the session a browser presented at a new sign-in (K8 rule 2) enqueues it with `kind: 'session'` as well (added 17 Dec 2026). Until then the 60-second re-validation is the bound (ADR 0009 section 7) | IAM-10 (#292), the realtime enabler before the first socket story (ADR 0009), adds all three enqueues, in one change to `packages/services/src/identity/` |
 | Public routes check `tenant.activated_at` (**superseded 13 Dec 2026:** the `tenant-context` plugin refuses by default, "Nothing public before activation") | TEN-01 builds the refusal, the mark and the generated test; the first inbound email story (EML-01) builds the one check outside the plugin; the KB, web form and widget stories add nothing |
 | Measure how long one argon2id hash holds a pool connection under a sign-in flood, and size the pool from it (K6) | the first `@perf` story |
 | G4 checklist: the cookie-signing key, the two-factor key list and `RECOVERY_CODE_KEY` come from a secrets manager; the clean-up job of K13 is running (it purges ended sessions, tokens and invitations) | G4 gate file |
@@ -1235,7 +1235,7 @@ except where a line below says otherwise.
    opening the workspace's help centre, web form or chat widget sees the same "not found" as
    for a workspace that does not exist, and mail sent to it is treated as mail to an unknown
    address. The sign-in, password reset and verification operations still answer (K12;
-   since D63 only verifying and "send the link again" achieve anything there, question 12); nobody
+   since D63 and D70 only using the link achieves anything there, question 12); nobody
    can be invited before the owner verifies (D30; corrected 15 Dec 2026). Recommended: accept.
    **A real choice inside it, decided by Mohsin: six (D60, 17 Dec 2026). How many operations
    stay open before the owner verifies (K12 item 2; added 15 Dec 2026).** Six (chosen): sign
@@ -1249,7 +1249,7 @@ except where a line below says otherwise.
    always switch them off if we don't need them, or if testing proves that the 2 extra steps
    aren't needed." What would reopen it: testing shows the two second steps are never reached
    before activation (then four, by a decision and a story change), or letting an unverified
-   owner invite (then eight, which reopens D18). **D63 adds a seventh; question 12.**
+   owner invite (then eight, which reopens D18). **D63 added a seventh and D70 removed it again: six (question 12).**
 8. New (13 Dec 2026): old sign-in records are deleted once a day. An expired session and a
    used or expired link go at once. **An invitation that was accepted, cancelled or has
    expired is kept for 30 days and then deleted (decided, D15, 13 Dec 2026; corrected
@@ -1290,80 +1290,96 @@ except where a line below says otherwise.
       the first feature that needs it brings it back.
     What would change the recommendation: a decision that an email address can never be
     changed.
-12. **Answered by Mohsin, D65, 17 Dec 2026: seven.** New (17 Dec 2026, from D63), a real
-    choice, and it changes your decision D60. You chose
-    six operations that answer before the owner has verified. "Send the link again" worked
-    for a signed-in owner; now nobody is signed in before verifying, so it must answer on
-    its own, and that makes seven (K12 item 2).
-    - **Seven (recommended):** your six plus "send the link again". Of the seven, three do
-      real work before verifying (use the link, send it again, and "forgot password", which
-      sends the same link); sign-in answers only "Email or password is incorrect"; and three
-      can only refuse (confirming a reset and the two second-step sign-ins), kept as the
-      cushion you chose in D60.
-    - Four: use the link, send it again, forgot password and sign in. Leaner; it drops the
-      cushion of D60.
-    Without "send the link again", an owner whose link ran out could never get another.
-    What would change the recommendation: testing shows the three that only refuse are
-    never reached; then four.
-13. **Answered by Mohsin, D65, 17 Dec 2026: accepted, except the number of emails, which
-    he set at three a day in total.** New (17 Dec 2026, from D63), accept together, each
-    with a sensible default (K14):
+12. **Answered by Mohsin, D65, 17 Dec 2026: seven. Changed by Mohsin, D70, the same day:
+    six again.** The question was how many operations answer before the owner has
+    verified, once "send the link again" had to answer without a sign-in. D70 removed
+    "send the link again", so the six of D60 stand (K12 item 2). Of the six, only using
+    the link does real work before verifying; sign-in answers "Email or password is
+    incorrect", "forgot password" answers as for any address and sends nothing, and three
+    can only refuse (the cushion of D60). An owner whose link ran out gets another from
+    support (K14.6). What would reopen it: testing shows the five that do no work are
+    never reached; then fewer, by a decision and a story change.
+13. **Answered by Mohsin, D65, 17 Dec 2026: accepted, except the number of emails. Changed
+    by D67, D68 and D70 the same day: one confirmation email per sign-up and no "send the
+    link again", so the three-a-day rule is gone; the address is typed once.** New
+    (17 Dec 2026, from D63), accept together, each with a sensible default (K14):
     - After choosing the password on the link's page, the person is signed in straight
       away, as after accepting an invitation.
     - A signup that is never finished keeps its workspace name for **7 days**, then it is
       deleted and the name is free again (built by IAM-09, before G4).
     - One email address can be named in **3 workspace sign-ups a day**; the fourth is
       refused until the next day.
-    - **Your number (D65; the security review proposed 10):** one email address is sent at
-      most **3 "confirm your email address" emails in 24 hours in total**, whatever caused
-      them (a workspace sign-up, a portal sign-up, "send the link again" or "forgot
-      password") and across all workspaces. The first email counts, so a person can ask
-      for the link twice more that day. A stranger who knows the address can use up the
-      three; the person then waits up to a day, and a link they already have still works
-      for its 24 hours. This limits the mail a stranger can cause; it does not stop it
-      (corrected 17 Dec 2026: this said "3 times an hour per workspace, so nobody can
-      fill a stranger's mailbox", which the rule did not deliver).
+    - **Superseded by D70:** "at most 3 confirm-your-email emails in 24 hours in total"
+      (D65). A sign-up now sends one email and nothing sends a second; a workspace
+      sign-up can still be started three times a day for one address (the bullet above),
+      so that is the most such mail one address gets from workspace sign-up. A stranger
+      who knows an address can use up those three sign-ups; its holder is then refused a
+      new workspace until the next day, for as long as the stranger keeps doing it
+      (K14.12).
     - The email with the link never shows the name or the workspace name somebody typed.
     - When someone creates a portal account for an address the team already knows as a
       customer, the name they typed is not used; the customer keeps the name on record.
     - The audit log says a workspace was created by "someone not yet proven", and names the
       owner from the moment they use the link.
     Recommended: accept. What would change it: people in demos taking longer than 7 days
-    to open their mail (then 30), sign-ups blocked by the 3-a-day limit, or real people
-    running out of their three emails.
-14. New (17 Dec 2026, security review of PR #326), a real choice. Wrong passwords slow down
-    the next sign-in to that account, for everyone, the real owner included. So a stranger
-    who keeps typing wrong passwords for someone's email address can make that person wait
-    up to 30 seconds per try, or be told to try again shortly, for as long as the stranger
-    keeps trying (added 17 Dec 2026, security review). The stranger sees nothing
-    and gets in nowhere, and anyone already signed in is not affected (K6, "Known limit").
-    - **Accept it for the demo and decide again before G4 (recommended).** No cost now. One
-      story later if you want it closed: a browser that has signed in to the account
-      before is not slowed down by strangers.
-    - Build that now, inside IAM-01a. No gap, but the first sign-in story grows by about
-      a day and gains a second cookie to review.
-    - Accept it for good. No cost; a nuisance could keep an agent out at the start of a
-      shift.
-    What would change the recommendation: real customer data arriving before that story is
-    built.
-15. New (17 Dec 2026, from D65), accept together unless you choose otherwise. Someone
-    starts a workspace sign-up with an email address that has already been sent its three
-    emails that day. What happens (K14.12)?
-    - **The workspace is created, its name is held, and no email goes out (recommended,
-      and what K14.12 says today).** The "Check your email" page tells everyone, every
-      time, that we send at most three of these emails a day and that the link can be
-      asked for again tomorrow. The person finishes the next day; the name waits 7 days.
-      Risk: for up to a day a name is held that nobody can use, and the person learns why
-      only from that general sentence. Nothing tells a stranger anything about the
-      address.
-    - Refuse the sign-up with "try again tomorrow". Nothing is held and the person is told
-      at once. Risk: the refusal would depend on emails that only some addresses are
-      sent, so it could be used to ask what a workspace knows about an address, and "what
-      it reveals: nothing" (K14.6) would no longer hold.
-    The fourth workspace sign-up for one address in a day is refused out loud either way
-    (question 13); that refusal depends on sign-ups only. What would change the
-    recommendation: people often starting a second workspace on the day they used up
-    their emails.
+    to open their mail (then 30), or sign-ups blocked by the 3-a-day limit.
+14. **Answered by Mohsin, D69, 17 Dec 2026: the account is locked, and the person must
+    reset the password to get back in.** The question (17 Dec 2026, security review of
+    PR #326) was what repeated wrong passwords should do; the recommendation had been to
+    slow each try and accept the limit for the demo. The rule is K6 item 4. What he has
+    not yet chosen is the number (question 16). What stays true from the old answer: a
+    stranger can do this to a known address on purpose; they see nothing and get in
+    nowhere, and anyone already signed in is not affected. The remedy is a story due
+    before G4, "Strangers cannot hold up a real person" (K6, "Known limit").
+15. **Overtaken by D70, 17 Dec 2026.** The question was what happens when an address has
+    already had its three confirmation emails that day. A sign-up now sends one email and
+    there is no count of emails to run out. The fourth workspace sign-up for one address
+    in a day is still refused out loud (question 13).
+16. **New (17 Dec 2026, from D69), a real choice: how many wrong passwords lock an
+    account?** You decided that it locks; the number is yours. Today each wrong try
+    after the fifth waits longer (1, 2, 4, 8 and 16 seconds), and those waits stay.
+    - **Ten in 15 minutes (recommended, and what K6 says as "proposed").** It is the
+      point where the PRD already had the holder emailed. A person who mistypes rarely
+      gets there, and the waits before it mean a script needs half a minute to reach it.
+      Risk: ten guesses at one password before the lock.
+    - Five in 15 minutes. Five guesses only, and no waiting steps are ever seen. Risk:
+      honest people lock themselves out more often, and a stranger locks someone with
+      five tries instead of ten.
+    - Twenty in 15 minutes. Fewer honest lock-outs. Risk: twice the guesses, and a
+      stranger still locks the account in a few minutes.
+    Cost: none either way; it is one number. What would change the recommendation: real
+    people locking themselves out (then more), or a password rule weaker than today's
+    12 characters and breached-password check (then fewer).
+17. **New (17 Dec 2026, from D69), accept together; each is the safer default.**
+    - The sign-in page never says "your account is locked". It says "Email or password
+      is incorrect", as for any wrong password, and under every failed sign-in it shows
+      everyone the same line: "Tried several times? Reset your password." The person is
+      told about the lock by email. If the page said "locked", a stranger could use it
+      to find out which email addresses have accounts with a business.
+    - That email is sent once per lock and holds a link to the reset page, not a reset
+      link of its own. A stranger who keeps going causes one email, not a stream.
+    - Someone who is locked but still signed in on another device can also unlock by
+      changing their password there. Nothing else unlocks: not waiting, and not an
+      admin; an admin tells the person to use "Forgot password".
+    - A stranger who asks for password resets in someone's name can replace the link in
+      their mailbox at most three times an hour; the newest email always works.
+    Recommended: accept. What would change it: locked people who do not read the email
+    and give up (then say "locked" on the page, and accept that it shows a stranger
+    which addresses have accounts).
+18. **New (17 Dec 2026, from D70), a real choice: how long does the confirmation link
+    live?** Today 24 hours (K5). With no "send the link again", every link that runs out
+    is a message to support, answered by hand.
+    - **7 days (recommended).** The same as an invitation link, and the same as the time
+      an unfinished sign-up keeps its workspace name, so the link never dies before the
+      sign-up does. Fewer requests to support. Risk: a link sent to a mistyped address
+      stays usable by that mailbox's holder for 7 days, not one; support's fresh link
+      ends it at once (K14.6).
+    - 24 hours (today). The shortest exposure. Risk: someone who signs up on Friday
+      evening and opens their mail on Monday must write to support.
+    - 72 hours. In between; covers a weekend.
+    Cost of changing: one constant and one line in the email. This ADR keeps 24 hours
+    until you choose. What would change the recommendation: a resend coming back in V1
+    (then 24 hours is enough).
 
 ## Context
 
