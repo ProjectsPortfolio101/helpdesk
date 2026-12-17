@@ -23,6 +23,7 @@ Mohsin signs by committing `G4-cloud-SIGNED.md` (see `README.md`).
 | The file store's credentials are separate for setup and for the running product | ADR 0004 rule 1 (ARCH-08) | The two roles and what each may do |
 | The cookie-signing key and the other secrets come from a secrets manager | ADR 0005, ADR 0008 E8 | The configuration, without values |
 | Deleting a workspace deletes all its files, with a last pass after its final upload link has expired | ADR 0006 J5 (ARCH-08) | The merged story and its test |
+| A workspace address that was given up cannot be taken by another workspace while an old cached answer may still name the first one | ADR 0008 E3 (ARCH-08) | The rule in the story that first lets an address change or be freed, and its test |
 | Traces and error reports carry no customer data | ADR 0008 N3 (ARCH-08) | The merged story and its test |
 
 ## Decisions to look at again
