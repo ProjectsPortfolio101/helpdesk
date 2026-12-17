@@ -7,6 +7,11 @@
   order of refusals (401 for another workspace's cookie, 404 for another workspace's record);
   auth hooks run before body validation. Accepted by Mohsin on 11 Dec 2026; effective when the
   amendment merges. See the second "Amendment" below.
+- **Corrected 15 Dec 2026 (ARCH-08), inside the ARCH-06 amendment:** where 429 and the origin
+  refusal sit, nine named hook slots, the CSRF token (E8) and how a request on a workspace host
+  reaches the api (E9). Corrected twice more the same day, after each round of the code
+  review and the security review. One question in it waits for Mohsin (what runs as the
+  edge).
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
@@ -108,8 +113,8 @@ corrected 15 Dec 2026);
 effective when this amendment merges. It records the step 2 answers the architect's plan of
 11 Dec 2026 numbers A2 and A8 (the contract side), A5 (401 or 404) and A9 (hook order); the
 decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
-here are E1 to E8 (E8 added 15 Dec 2026); the sign-in rules they point to are K1 to K13 in
-ADR 0005.
+here are E1 to E9 (E8 and E9 added 15 Dec 2026); the sign-in rules they point to are K1 to K13
+in ADR 0005.
 
 **Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
 twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
@@ -123,6 +128,31 @@ security review of PR #258: E4 gains item 3, so the verification hold and the tw
 also cover optional-session operations and the `/staff` socket, with one fitness row; E2 row 1
 names the refusal for a workspace not yet active (ADR 0005 K12); E2 says who places the
 origin-check refusal.
+
+**Corrected on 15 Dec 2026 (ARCH-08),** from the architect's two answer sets of that day on the
+step 2 stories: E2 places the origin refusal and the rate-limit refusals and names the CSRF
+refusal; E3 has nine slots, with one fitness row; E8 (the CSRF token) and E9 (how a request
+reaches the api) are new, with their fitness rows; N3 and N4 name the stories that own them;
+the check that no route exists outside the contract moves from TEN-01 to IAM-05. N4 is a
+lint rule with no exception, and `/readyz` names failing dependencies in `errors[].code`.
+
+**Corrected again on 15 Dec 2026 (ARCH-08), before these corrections merged,** after the code
+review and the security review of that day. E2: when a `subject` rule is checked, and the two
+answers slot 1 may give before row 1. E3: the nine hook names as identifiers, and "Slot 1 and
+the database" (a cache, one lookup at a time, a limit per address). E8: the cookie is set and
+cleared on named responses only and is never weakened; the header is matched against a
+pattern before the comparison; the client retries only as the same person. E9: the tunnel
+hands everything to the one edge; the api believes the client-address header only from the
+edge; no forwarded header reaches the api; `/readyz` reuses a result for 5 seconds.
+Each has its fitness row.
+
+**Corrected a third time on 15 Dec 2026 (ARCH-08), before these corrections merged,** after the
+second review of that day. E3, "Slot 1 and the database": the count per address is taken
+before the query and given back for a found host; the cache is keyed on the normalised host;
+a lookup has a statement timeout of 2 seconds. E9.5 and E9.6: the edge has a fixed address
+and the api believes the client-address header from that one address only; `cloudflared` has
+a network of its own, shared only with the edge; who on the machine can still call the edge
+is stated, with what it is worth before G4. Each has its fitness row.
 
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
@@ -185,10 +215,10 @@ that describes a schema to a caller who has no right to the operation.
   (added 15 Dec 2026).
 
   Row 7 is the use case's, never a hook's (E3: no hook reads the body): it calls the pure
-  rule (`canResetTwoFactor`, `canChangeTenantSettings`
-  and the like) after validation and after the record is found, so such a 403 never comes
-  before a 400 or a 404. Where a story has several row 7 checks it fixes their order. The order
-  of row 7 against row 6 is not fixed here; the first story whose operation has both states it.
+  rule (`canResetTwoFactor`, `canChangeTenantSettings` and the like) after validation and
+  after the record is found, so such a 403 never comes before a 400 or a 404. Where a story
+  has several row 7 checks it fixes their order. The order of row 7 against row 6 is not
+  fixed here; the first story whose operation has both states it.
 - **E3. Auth hooks run before body validation.** Tenant context, origin check, rate limit (`ip`
   rules), session (or the visitor token: section 5 has one auth hook that reads `access.kind`),
   verification hold, two-factor gate, CSRF, capability and rate limit (`workspace` rules) run as
@@ -263,7 +293,8 @@ that describes a schema to a caller who has no right to the operation.
      lookup goes ahead, and a give-back that fails is dropped: this limit fails open, unlike
      the `ip` rules of slot 3, because failing closed here would take every workspace down
      with the counter store. The limit counts requests from browsers and other outside
-     callers only. A call the web server makes while it builds a page is
+     callers only: those whose socket peer is inside `TRUSTED_PROXY_CIDR`, or every request
+     when `TRUSTED_PROXY` is off (E9.6). A call the web server makes while it builds a page is
      bounded by rules 1 and 2 alone, because all such calls come from one address and would
      share one count.
 
@@ -359,8 +390,8 @@ that describes a schema to a caller who has no right to the operation.
      **The cookie is never weakened** (added 15 Dec 2026). The names and attributes of this
      cookie and of the session cookie are constants in the code. No environment variable,
      flag or build setting removes `Secure` or the `__Host-` prefix. If a browser refuses such
-     a cookie on the local plain-http address, the local set-up serves HTTPS; nothing about
-     the cookie changes.
+     a cookie on the local plain-http address, the local edge serves HTTPS (E9.5); nothing
+     about the cookie changes.
   3. **Comparison.** On every unsafe method (`POST`, `PUT`, `PATCH`, `DELETE`) of a `session`
      operation, and of a `session: 'optional'` operation when a principal is still present
      after the hold and the gate (E4.3): recompute the token from the principal's workspace and
@@ -400,6 +431,180 @@ that describes a schema to a caller who has no right to the operation.
   browser accepts a `__Host-` `Secure` cookie on the local plain-http host; INFRA-02b's local
   set-up checks it, together with the session cookie, which has the same question. If one
   refuses, item 2 decides: HTTPS locally, never a weaker cookie.
+- **E9. One edge splits each host's paths between the api and the web app; neither app relays
+  a browser's request to the other** (added 15 Dec 2026, ARCH-08). Until now no record said how
+  `/api/v1` on a workspace host reaches the api container. Failure to prevent: an api that sees
+  a relay's `Host` and a relay's address instead of the caller's, so the workspace would have
+  to come from a forwarded header anyone can write, and every caller would share one
+  rate-limit count.
+  1. **The edge** is the one process that splits the paths of a workspace host or the apex
+     host. It sends a request to the api container when the path is `/api/v1`, starts with
+     `/api/v1/` or `/socket.io/`, or is exactly `/healthz` or `/readyz` (the contract's three
+     bases, section 2, and ADR 0009's socket path). Every other path goes to the web
+     container. The request is forwarded as it came: the same `Host`, path and headers,
+     WebSocket upgrades included, with one exception. The edge sends the api no `Forwarded`,
+     `X-Forwarded-*` or `X-Real-IP` header: its configuration removes any the caller sent and
+     any the edge software would add by itself. The api reads none of them, and Fastify's
+     `trustProxy` stays `false`. (Corrected 15 Dec 2026: this said "the edge adds no header
+     that names the caller", which a proxy's defaults do not keep.) The web container's own
+     `/healthz`, which its compose health check uses, is asked inside the container and never
+     through the edge.
+  2. **No relay in the apps.** `apps/web` has no rewrite, proxy file or route handler that
+     forwards a browser's request to the api, and `apps/api` serves no page. The browser calls
+     the api on the page's own origin with a relative address
+     (`createApiClient({ baseUrl: '/api/v1' })`), so cookies, `Origin` and the CSRF token (E8)
+     behave locally as they will in the cloud.
+  3. **Server-side calls are not relays.** Next.js server code (server rendering,
+     `session.server.ts`) calls the api container straight over the internal network, at the
+     address in `API_INTERNAL_URL`, with the workspace host as its `Host` header and the
+     browser's cookie. From the browser's request it copies the `Cookie` header and the
+     request ID, and nothing else. It never passes on `CF-Connecting-IP`, `Forwarded`,
+     `X-Forwarded-*`, `X-Real-IP` or `Origin`. Every server-side call goes through one
+     server-only module in `apps/web/src/lib/` that builds its headers this way (added
+     15 Dec 2026). Such a call carries no `Origin` and comes from the web container's address,
+     which is outside the range of item 6, so the api never takes a client address from it.
+     It is therefore never an operation that has an `ip` rule or the origin check: those are
+     called by the browser only (INFRA-11). The later story that builds the PRD's default API
+     limits must say how a server-side call is counted before it adds an `ip` rule to an
+     operation the web server calls.
+  4. **What the api sees, place by place.** `request.clientIp` and `TRUSTED_PROXY` are
+     INFRA-11's; this table says what they mean once the route is fixed.
+
+     | Where | The edge | The api's socket peer | `TRUSTED_PROXY` | The client address |
+     | --- | --- | --- | --- | --- |
+     | The compose stack on a developer's machine and in CI | the compose service `edge` (item 5) | the `edge` container: one address for every caller | `true`, with the range of item 6; both set in the compose file | the `CF-Connecting-IP` the caller sent, else the edge's address |
+     | The demo on the Mac mini, until G4 | the same compose service `edge`. `cloudflared` (`infra/tunnel/`; the tunnel is in the stack, ADR 0001) has one rule, which hands every request for the product's host names to `edge`, and the 404 catch-all. It does not split paths | the `edge` container | the same | `CF-Connecting-IP`, which Cloudflare sets. That Cloudflare replaces a value the caller planted is proved on the live tunnel before the api is shown through it (check below) |
+     | `pnpm dev`: processes on the host, no containers | the same edge software, started by the dev script, listening on 127.0.0.1 | 127.0.0.1 | `false`, the default in code and the value in `.env.example` | the socket address, so all local callers share each `ip` count |
+     | The cloud, from G4 | the load balancer's path rule, with or without Cloudflare in front | the load balancer | `true` only when the header read is one the edge itself sets and overwrites. A managed load balancer has more than one address (as I understand it; no provider is chosen), so the one-address rule of item 6 is changed at G4 by an amendment to this ADR, never by a setting (corrected 15 Dec 2026: this said "with the load balancer's range") | decided at G4 (a checklist row): the header and the range must match the edge really in front |
+
+     (Corrected 15 Dec 2026, taking the security review's suggestion: on the demo the tunnel
+     split the paths itself, a second copy of the split that a test had to keep in step with
+     the first. Now there is one split, in one file, and the api has one peer everywhere
+     before G4. Cost: one more local hop on the demo.)
+  5. **The edge service, and who can reach the api** (corrected 15 Dec 2026, twice: this item
+     first said "nothing reaches the api except through an edge", then that a process on the
+     machine reaches it only through the edge; neither was true for containers).
+     - `docker-compose.yml` has a service named `edge` (INFRA-02b). It is the only service
+       that publishes the product's port on the host (3000, the port the compose file already
+       keeps for the web app), bound to 127.0.0.1. `api` and `web` publish no host port. So
+       nothing outside the machine reaches the api except through Cloudflare and the edge.
+     - Compose has four networks for this. `front` holds exactly `edge` and `api`; its
+       address range is fixed in the compose file (a private /28 that INFRA-02b picks), it
+       is IPv4 only, and `edge` has one fixed address inside it (`ipv4_address`, also picked
+       by INFRA-02b).
+       `pages` holds exactly `edge` and `web`. `tunnel` holds exactly `edge` and, once it is
+       in the stack, `cloudflared`, which is on no other network: the tunnel can open a
+       connection to the edge and to nothing else in the stack. The default network holds
+       everything else, `api` and `web` included, and neither `edge` nor `cloudflared`. So
+       the edge has no route to Postgres, Valkey or storage, and `edge` and `api` share
+       exactly one network, which is why the api always sees the edge at its fixed `front`
+       address. (Corrected 15 Dec 2026: there were three networks, `cloudflared` sat on
+       `front`, and the edge had no fixed address.)
+     - **Who can open a connection to the api without the edge.** Every container on the
+       default network: the web app, and images we did not write (the mail catcher, the
+       model runner, the observability stack). On Linux also a process on the host, which
+       can connect to a container's own address; the api then sees a network's gateway
+       address as its peer (as I understand it; not run). The api answers all of them and
+       believes nothing they say about the caller's address, because none of them has the
+       edge's address (item 6).
+     - **Who can call the api through the edge, besides a browser.** A process on the
+       machine, at `127.0.0.1:3000`. On Docker Desktop (the Mac mini, a developer's Mac)
+       also any container of the stack, at `host.docker.internal:3000`, which Docker Desktop
+       hands to the host's own 127.0.0.1 (as I understand it; not run). On Linux a container
+       cannot reach a port published on 127.0.0.1 (as I understand it; not run). INFRA-02b
+       records what really happens on both (check below). The edge passes
+       `CF-Connecting-IP` on from whoever calls it, so such a caller is believed about its
+       own address. "What this accepts" in item 6 says what that is worth.
+     - Outside containers (`pnpm dev`, a test that starts the app) the api, the web server
+       and the edge listen on 127.0.0.1 only. The listen address `0.0.0.0` appears only in
+       the `environment` of a compose service, and of the deployment at G4. It is never a
+       default in code, never in a `package.json` script and never in `.env.example`. The
+       name of the api's listen-address variable is fixed in TEN-02's `env.ts`. INFRA-02b
+       says how `pnpm dev` starts the edge so that it reaches two processes bound to
+       127.0.0.1 (on Linux a container cannot, as I understand it; not run), and it may not
+       widen the listen address to do so.
+     - What `edge` runs is Mohsin's to accept (question below), because it adds a piece to
+       the stack: recommended, Caddy 2 as one more pinned image with a config file in
+       `infra/edge/`; the fallback with no new image is a short Node script of our own on the
+       `node` image compose already pins. One condition holds for either (added 15 Dec 2026):
+       if INFRA-02b finds a browser that refuses the cookies of E8.2 on plain http, the local
+       edge serves HTTPS. The service name, the published port and items 1 to 4 are the same
+       either way.
+  6. **When the api believes `CF-Connecting-IP`** (corrected 15 Dec 2026: the flag alone
+     believed the header from any caller that could open a connection; corrected again
+     15 Dec 2026: the believed range was all of `front`, wider than the edge). Two things
+     must both hold: `TRUSTED_PROXY` is `true`, and the socket peer's address is the one
+     address in `TRUSTED_PROXY_CIDR`. Otherwise the client address is the socket address,
+     whatever the request's headers say. `TRUSTED_PROXY_CIDR` holds exactly one address,
+     written with its full prefix: `/32` for IPv4, `/128` for IPv6. With the flag `true` and
+     the value missing, malformed, a list, or any wider range (a shorter prefix), the api
+     refuses to start. Before the comparison the peer's address is normalised: an
+     IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, the form Node reports on a socket that
+     listens on `::`) counts as the IPv4 address `a.b.c.d`. The compose file sets both in the
+     `api` service's `environment`; the value is the fixed `front` address of `edge` followed
+     by `/32`. `.env.example` holds `TRUSTED_PROXY=false` and an empty value, with this
+     reason, so a copied file believes nobody. TEN-02's `env.ts` declares both names;
+     INFRA-11 reads them. The variable keeps its name: at G4 it may hold a range again, by an
+     amendment (item 4).
+
+     **E2E runs and the `ip` rules.** On one machine every caller has the same socket address
+     whichever way a request is routed, so with the flag off all tests would share each `ip`
+     count (TEN-01's 5 signups per address per hour would be used up by the first five, for
+     every run in that hour). E2E runs against the compose stack, where the flag is on, and
+     the Playwright fixture sends each test its own address in `CF-Connecting-IP`, one /64 per
+     test from the documentation range `2001:db8::/32`. No limit is changed and no switch
+     turns the limiter off for tests.
+
+     **What this accepts** (corrected 15 Dec 2026: this named only a process on the machine).
+     Until G4 the header is believed from whoever can call the edge, and that is more than
+     browsers (item 5): a process on the machine at `127.0.0.1:3000` and, on Docker Desktop,
+     a container of the stack at `host.docker.internal:3000`, an image we did not write
+     included. Each can write the header and so choose the address its own requests are
+     counted under. That gets it past the limits that count by address (signup, sign-in
+     attempts, `host_lookup_ip`) and puts an address of its choosing in the audit rows its
+     own requests cause. It gets no session, no row of any workspace and no way round RLS or
+     a capability check. It is a program already running on a developer's machine or on the
+     Mac mini, and the data there is demo data until G4 (CLAUDE.md rule 7). It is not closed
+     before G4, because the e2e fixture above uses the same path. A caller from outside
+     arrives through Cloudflare, which sets the header (item 4). `pnpm dev` is outside the
+     static test over `docker-compose.yml`: there the api listens on its own port on
+     127.0.0.1, any local process can reach it without the edge, and the flag is off. The
+     cloud's values are set on purpose at G4 (item 4), and the G4 checklist row must show
+     that no caller except the real edge has its header believed.
+  7. Presigned file links are outside this split: the browser reaches storage at
+     `S3_PUBLIC_ENDPOINT` (ADR 0004).
+  8. **`/readyz` answers from a result at most 5 seconds old** (added 15 Dec 2026). It is
+     public on every host, and each fresh answer costs three dependency checks. The api
+     starts at most one set of checks in any 5 seconds, by an injected clock. A request that
+     arrives in between, or while a set is running, gets that set's result. So a flood of
+     `/readyz` costs one set of checks per 5 seconds for each api process. The alternative,
+     not routing `/readyz` from outside, was not taken: it protects one edge's configuration,
+     and this protects every place the api runs.
+
+  | Option | For | Against |
+  | --- | --- | --- |
+  | An edge that splits by path: the compose `edge` locally and on the demo, where the tunnel hands it everything; a load balancer rule at G4 (chosen) | The api gets the caller's `Host` and one known peer; local, demo and cloud have the same shape; WebSocket and streams pass through untouched | One more service to run locally and on the demo, and one more hop on the demo |
+  | A Next.js rewrite in `apps/web` | Nothing new to run | Read in the Next.js source (`proxy-request.ts`, `canary` branch, 15 Dec 2026): a rewrite to another server replaces `Host` with the destination's and puts the original in `x-forwarded-host`, and sends no client address. The api would have to trust a forwarded host to find the workspace, and every caller would arrive from the web container. Every api call, stream and socket would also pass through the page server |
+  | Two origins locally (pages on one port, the api on another) with a CORS rule | Nothing new to run | A cross-origin rule and cookie behaviour that exist only on a developer's machine: the origin check and the CSRF token would be tested on a shape production never has |
+  | The api in front, relaying pages to the web app | One published port | The most sensitive process carries page traffic; a new proxy dependency inside `apps/api` |
+
+  **Forecast.** Prevents the failure above. Cost: one small container locally and on the demo
+  (INFRA-02b measures it and counts it in the 1.12 GiB left for the apps) or one script; on
+  the demo one tunnel rule; no money. Cheap to change until the first page calls the api,
+  expensive after: every e2e test and the cookie, origin and CSRF rules then assume one
+  origin. G4: nothing here blocks the move; it maps to one path rule on a load balancer. One
+  rule changes on purpose then: a managed load balancer has more than one address, so the
+  one-address check of item 6 is amended at G4, in this ADR and in `env.ts` (one validation
+  and its test; corrected 15 Dec 2026). The `/readyz` result of item 8 is
+  state inside one process on purpose: readiness is each instance's own. Revisit when the api
+  moves to its own host name (then CORS and the cookie scope are designed, not improvised).
+  Inferred, not run: that `cloudflared` passes `Host` and WebSocket upgrades through unchanged
+  and that Cloudflare overwrites a caller's `CF-Connecting-IP` (the live-tunnel check below
+  proves or refutes both); what the chosen edge software adds to a request by default (the
+  stub-upstream check below holds it, whatever the software); that Caddy can serve HTTPS
+  locally from a certificate authority of its own. Read in Cloudflare's documentation
+  (15 Dec 2026): ingress rules match by host name, with a leading wildcard, and must end with
+  a catch-all rule.
 
 **Forecast.** Prevents the three failures above. Cost of changing later: E1 and E2 are cheap;
 E3 is expensive after the first ten routes, because every handler and test then assumes the
@@ -424,11 +629,35 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | Known answer: with a fixed key, workspace and session ID the token equals a value fixed in the test and computed once by a second HMAC implementation. The token of another session of the same person, of another person in A, and of the same person's session at B is refused 403 `csrf_failed`. A header of 42 or 44 characters, one of 43 characters holding a non-ASCII character, one of 43 holding `+`, `/` or `=`, and a header sent twice are each refused 403 without an exception. A planted `__Host-helpdesk-csrf` cookie with a matching header is refused. After the replace of K8.2 the old token is refused and the new one accepted. No token is in a captured log line (E8; added 15 Dec 2026; the header cases corrected 15 Dec 2026) | IAM-05b | a foreign or stale token passes, the cookie is trusted, or the check throws |
 | The CSRF cookie (E8.2; added 15 Dec 2026). A test generated from the contract calls every operation as a signed-in person and finds `Set-Cookie` for `__Host-helpdesk-csrf` only on `getSession` and on the responses that set the session cookie; `signOut` and a 401 on a session operation clear it, with or without the cookie in the request; every response that sets or clears it has `Cache-Control: no-store`. Two workspaces: B's session cookie sent to A's host gets the 401 and the clearing `Set-Cookie`, never a token. A source test finds both cookie names and their attributes as literals, with `secure: true`, and no environment value in the cookie options | IAM-05b (the CSRF cookie), IAM-01a (the session cookie in the source test) | the cookie rides on a response a cache may keep, an answer depends on the cookie sent, or a setting can drop `Secure` or `__Host-` |
 | The web client's retry (E8.4; added 15 Dec 2026; unit test with a fake `fetch`): after 403 `csrf_failed`, a `getSession` that answers the same user ID leads to exactly one retry; a different user ID, or a 401, leads to none, and the page reloads | IAM-05b (the client line, frontend-dev's lane) | a change is retried as another person |
+| Static test over `docker-compose.yml` and `.env.example`: `edge` is the only service that publishes the product's port, and binds it to 127.0.0.1; `api` and `web` have no `ports`. `front` holds exactly `edge` and `api`, `pages` exactly `edge` and `web`, `tunnel` exactly `edge` and (once it exists) `cloudflared`, which is on no other network, and `edge` is not on the default network. The subnet of `front` is fixed and IPv6 is not enabled on it, `edge` has a fixed `ipv4_address` inside it, and the `TRUSTED_PROXY_CIDR` in `api`'s `environment` is that address followed by `/32`. `.env.example` holds `TRUSTED_PROXY=false`. `0.0.0.0` is in no file under `apps/`, in no `package.json` script and not in `.env.example`. Stack test: through the edge, `/readyz` is answered by the api and `/` by the web app (E9.1, E9.5, E9.6; added 15 Dec 2026; the network, range and listen-address clauses corrected 15 Dec 2026, and again that day for the edge's fixed address and the `tunnel` network) | INFRA-02b | the api or the web app is published on the host, the believed value is anything but the edge's own address, the tunnel shares a network with the api, a copied `.env.example` trusts a header, or a path goes to the wrong container |
+| The edge with its committed configuration, in front of two stub upstreams that record what they receive: a request carrying planted `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Real-IP` reaches the api stub with none of them, and with `Host`, path, `Cookie` and `CF-Connecting-IP` unchanged; a WebSocket upgrade on `/socket.io/` reaches the api stub (E9.1; added 15 Dec 2026) | INFRA-02b | the edge passes on or adds a forwarded header, changes `Host`, or drops the upgrade |
+| The client address (E9.6; fake clock; added 15 Dec 2026; the one-address clauses corrected 15 Dec 2026). With the flag on and one address set: a request whose peer is that address, also when the peer is reported as `::ffff:` followed by it, is counted under its `CF-Connecting-IP`; 30 sign-in attempts inside a minute from one peer with any other address, the next address in the same /28 included, each with a different `CF-Connecting-IP`, are counted together, so the `signin_ip` rule (20 a minute) answers 429 from the 21st. With the flag on and the value missing, malformed, two addresses, or a wider range (`/31`, `/28`, `0.0.0.0/0`, `/127`, `::/0`), start-up fails; with `/32` or `/128` it starts. With the listen-address variable unset the api listens on 127.0.0.1. Source test: no file under `apps/api` or `packages/`, tests excepted, contains `x-forwarded`, `x-real-ip` or reads a `forwarded` header, and `trustProxy` is absent or `false` | INFRA-11 (TEN-02: `env.ts`, the start-up refusal and the listen address) | a caller that did not come through the edge chooses its own count, the api starts with more than one believed address, or the api reads a forwarded header |
+| Source test: the Next.js config of `apps/web` defines no `rewrites`, and no `proxy.ts` or `middleware.ts` in `apps/web` forwards a request to the api. Unit test of the one server-side module of E9.3: given a browser request carrying `Cookie`, `CF-Connecting-IP`, `X-Forwarded-For` and `Origin`, the outgoing call has the `Cookie`, the request ID and the workspace `Host`, and none of the other three; a source test finds no other use of `API_INTERNAL_URL` (E9.2, E9.3; added 15 Dec 2026; the module clause added 15 Dec 2026) | INFRA-02b (it creates the config); the story that adds the first server-side call (the module) | a relay appears in the web app, or the web server passes on a header that names the caller |
+| Through the edge: the signup journey lands on the new workspace's host and its first api call is answered for that workspace, not with the unknown-host 404; workspace B's cookie sent to A's host is 401 (E2 row 2); a WebSocket connects on `/socket.io/` (E9.1; added 15 Dec 2026) | TEN-01 (e2e, the journey), IAM-01a (e2e, the cookie), the realtime enabler of ADR 0009 (the socket) | the edge changes `Host`, a request for A is served as B, or the upgrade is dropped |
+| Two signup tests in one e2e run each read `RateLimit-Remaining: 4` after their first signup, with the real rule of 5 per address per hour (E9.6; added 15 Dec 2026) | TEN-01 (e2e; its test-engineer lane adds the fixture in `e2e/fixtures/`) | tests share one address, or a limit was loosened for tests |
+| Static test: the tunnel's configuration has one rule for the product's host names, pointing at the `edge` service, and ends with the 404 catch-all; it has no `path` rule and names neither `api` nor `web` (E9.4; added 15 Dec 2026; corrected 15 Dec 2026, when the tunnel stopped splitting paths) | the story that writes `infra/tunnel/` (none is filed for step 2; the orchestrator files it before the first demo through the tunnel) | the tunnel reaches the api or the web app without the edge |
+| On the live tunnel, before the api is first shown through it: two requests to an operation with an `ip` rule, each with a different planted `CF-Connecting-IP`; the second answer's `RateLimit-Remaining` is one lower than the first, so both were counted under the sender's real address. The same run shows `Host` arriving unchanged and a WebSocket connecting. This needs Cloudflare, so it cannot run in CI and is not a test that fails a build: the devops-engineer runs it once and puts the output in the PR, and it is a row on the checklist of the gate at which the demo is first shown (E9.4; added 15 Dec 2026) | the story that writes `infra/tunnel/` | Cloudflare passes on a planted address (then the api is not shown through the tunnel until this ADR is amended) |
+| `/readyz` (E9.8; fake clock, spies on the three checks; added 15 Dec 2026): 100 requests inside 5 s run each check once; a request at 5 s plus 1 ms starts a second set; a request that arrives while a set is running gets that set's result. With one dependency failing, and with all three, the 503 is compared whole with an answer written out in the test: the status, the content type, and every key and value of the body, each `errors[].message` included, because N4's lint reads `detail` and not `errors[].message` (clause added 15 Dec 2026) | INFRA-02b | a flood of `/readyz` costs more than one set of checks per 5 seconds, or a 503 holds any text the test did not write out |
+| What a container can reach on the host (E9.5; added 15 Dec 2026). Stack test, run on the Mac mini (Docker Desktop) and in CI (Linux): a throwaway container on the stack's default network asks for `/healthz` at `host.docker.internal:3000` and at its own gateway's address on port 3000. The test holds the expected result for each platform as a constant, chosen by what `docker info` reports (expected by E9.5: answered on Docker Desktop, not answered on Linux), and the PR records both observed results | INFRA-02b | an observed result differs from the constant. If the first run differs from E9.5, the orchestrator is told and E9.5 and "What this accepts" are corrected before the story is finished |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026).** Sending another workspace's
 ID in a request is refused as a malformed request (400), not with its own message (422):
 **decided, D2.** A signed-in person at one workspace who presents their cookie at another is
 simply signed out there (401): **accepted with the plan.**
+
+**Question for Mohsin (added 15 Dec 2026, E9.5; not yet answered; can be accepted with the
+others of 15 Dec 2026).** On your Mac, in CI and on the demo, pages and the API must share one
+address, as they will in the cloud, so a small traffic director has to sit in front of the
+two. Recommended: Caddy, a widely used open-source web server (Apache 2.0 licence), as one
+more container. Cost: no money; one more image to keep up to date; a little memory, measured
+by INFRA-02b. The alternative that adds nothing to the stack is a short script of our own,
+which we would then test and maintain ourselves. One thing bears on the choice (added
+15 Dec 2026): if a browser refuses our sign-in cookies on a plain http address, the traffic
+director must also serve https on your Mac, because the cookies are never loosened (E8.2).
+Caddy is built to do that (as I understand it; not run here); with the script we would write
+and maintain the certificate handling ourselves. Nothing is built on Caddy until you say yes;
+a no means the script, and nothing else in E9 changes. What would change the recommendation:
+the memory left on the Mac mini running short.
 
 ## Context
 

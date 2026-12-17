@@ -183,7 +183,8 @@ helpdesk/
 │   ├── observability/                      Budget-hook Prometheus scrape
 │   ├── backup/                             Nightly encrypted pg_dump and restore (SEC-09)
 │   ├── seaweedfs/                          S3 gateway config
-│   └── tunnel/                             cloudflared config; credentials mounted, never committed
+│   ├── edge/                               NEW (ARCH-08). The edge, locally and on the demo: one port, /api/v1, /socket.io/, /healthz and /readyz to the api, the rest to web (ADR 0008 E9); what it runs waits for Mohsin
+│   └── tunnel/                             cloudflared config: one rule that hands the product's host names to the edge, then the 404 catch-all; no split by path (ADR 0008 E9.4, corrected 15 Dec 2026); credentials mounted, never committed
 ├── scripts/                                verify.sh, e2e.sh, merge-gate.sh, check-boundaries.mjs, check-tokens.mjs
 ├── docs/
 │   ├── adr/                                NNNN-<slug>.md + TEMPLATE.md (architect)
@@ -518,10 +519,24 @@ names `routes/identities` and `routes/sessions`.
 ## Changes since approval (ARCH-08, 15 December 2026)
 
 The architect's answers of 15 December 2026 on the step 2 infrastructure stories change the
-lines below and nothing else. No folder is added or moved and the dependency table is unchanged.
+lines below and nothing else. One folder is added, `infra/edge/` (row 4); none is moved, and the
+dependency table is unchanged.
 
 | # | Where | Was | Now | Why |
 | --- | --- | --- | --- | --- |
 | 1 | Tree, `apps/worker/src/queues/tenant-job.ts` | "passes only tx to the handler" | "passes only tx to the handler, then runs afterCommit with no database handle" | ADR 0006 J5 as corrected: the network call of a job comes after the commit |
 | 2 | Test-engineer paragraph, "Testcontainers" | "migrations applied as the app role" | "migrations applied as a non-superuser owner; tests connect as the app role" | The app role cannot migrate; the migration login is the owner (ADR 0002, INFRA-04) |
 | 3 | Departures table, row 11; story changes table, INFRA-02b | INFRA-02b decides presigned uploads and names `routes/uploads/` | INFRA-02c | INFRA-02b was split on 14 December 2026 (ADR 0004 as amended) |
+| 4 | Tree, `infra/` | no `edge/` | adds `edge/`: the config of the compose service `edge`, the only service that publishes the product's port; it splits a host's paths between the api and the web app, locally and on the demo | ADR 0008 E9: neither app relays a browser's request to the other. INFRA-02b builds it. What it runs (Caddy, recommended, or a script of our own) waits for Mohsin |
+| 5 | Tree, `infra/tunnel/` | "cloudflared config" | "cloudflared config: one rule that hands the product's host names to the edge, then the 404 catch-all; no split by path" | ADR 0008 E9.4: on the demo the tunnel hands every request to the one edge, so the split exists once (corrected 15 Dec 2026; this row first had the tunnel splitting paths itself) |
+
+Proposed for CODEOWNERS (Mohsin's file, not changed here): `/infra/edge/`, beside `/infra/tunnel/`
+in the list of section 8, because both decide which process receives a request.
+
+Also for Mohsin, not changed here (added 15 Dec 2026, from the security review of that day):
+`.github/pr-policy.json` has no `infra/` entry, so a PR that changes `infra/tunnel/` or
+`infra/edge/` does not get the `security` label by itself. Two options. (a) Add both paths to
+`pr-policy.json` and to CLAUDE.md rule 5, in a `meta/*` PR: recommended, because the edge's
+config decides which headers the api is sent. (b) Leave both as they are and rely on the
+reviewers to ask for the label: nothing to change, and one PR that forgets is not reviewed
+for security.
