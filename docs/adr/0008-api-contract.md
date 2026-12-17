@@ -108,7 +108,8 @@ corrected 15 Dec 2026);
 effective when this amendment merges. It records the step 2 answers the architect's plan of
 11 Dec 2026 numbers A2 and A8 (the contract side), A5 (401 or 404) and A9 (hook order); the
 decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
-here are E1 to E7; the sign-in rules they point to are K1 to K13 in ADR 0005.
+here are E1 to E8 (E8 added 15 Dec 2026); the sign-in rules they point to are K1 to K13 in
+ADR 0005.
 
 **Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
 twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
@@ -165,8 +166,8 @@ that describes a schema to a caller who has no right to the operation.
   | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
   | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
-  A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
-  code are stated by the story that builds the CSRF plugin (IAM-05b).
+  A failed CSRF check is refused at step 3 as well, before the body is parsed: 403
+  `csrf_failed` (E8; corrected 15 Dec 2026, the status and code were left to IAM-05b's story).
 
   Where 429 and the origin refusal sit (corrected 15 Dec 2026; INFRA-11 builds both; this
   replaces "is not fixed here"): both come after row 1 and before row 2. A cross-site request
@@ -205,7 +206,7 @@ that describes a schema to a caller who has no right to the operation.
   | 4 | `sessionOrVisitorToken` | session, or the visitor token | IAM-01a |
   | 5 | `verificationHold` | verification hold | TEN-01 |
   | 6 | `twoFactorGate` | two-factor gate | IAM-02a |
-  | 7 | `csrfCheck` | CSRF | IAM-05b |
+  | 7 | `csrfCheck` | CSRF (E8) | IAM-05b |
   | 8 | `capabilityCheck` | capability | IAM-05 |
   | 9 | `rateLimitWorkspace` | rate limit, `workspace` rules | INFRA-11 |
 
@@ -326,6 +327,79 @@ that describes a schema to a caller who has no right to the operation.
 - **E7. A request body naming another workspace's ID is a 400** (D2, 11 Dec 2026): `tenant_id`
   is an unknown key like any other (section 2). No special check is added. PRD TEN-02 still
   says 422 on `main` until the step 2 PRD pull request merges; TEN-02 is not Ready before that.
+- **E8. The CSRF token is derived from the session, never stored, and never compared with a
+  cookie** (added 15 Dec 2026; IAM-05b builds it).
+  1. **Generation.**
+     `token = base64url(HMAC-SHA-256(csrfKey, "csrf:v1:" + tenant_id + ":" + session_id))`,
+     43 characters, no padding. `csrfKey` is 32 bytes from
+     `crypto.hkdfSync('sha256', cookieSigningKey, '', 'helpdesk/csrf/v1', 32)`, computed once at
+     start-up: no new secret, and the cookie-signing key is never used directly for a second
+     purpose. `session_id` is `auth_session.id`, never the session token. The workspace is in
+     the message because `auth_session`'s key is `(tenant_id, id)`. Both IDs go into the
+     message as lower-case UUID text with hyphens, 36 characters, which is the form Postgres
+     returns; the known-answer test depends on it.
+  2. **Delivery.** The `csrf` plugin sets the cookie `__Host-helpdesk-csrf` (`Secure`, `Path=/`,
+     `SameSite=Lax`, no `Domain`, not `HttpOnly`, no `Max-Age`) on two kinds of response and
+     on no other (corrected 15 Dec 2026: it was set on any response to a request with a
+     principal, which could put the token on a public read that a cache keeps and hands to
+     someone else):
+     - the 200 of `getSession`;
+     - every response that sets the session cookie: the last step of sign-in, the replace of
+       ADR 0005 K8.2, an accepted invitation, and any later operation that creates a session.
+
+     It clears the cookie on the response of `signOut` and on every 401 answered to a
+     `session` operation (E2 row 2). The plugin never reads the cookie. It sets and clears
+     without looking at what the request carried, so no answer depends on a cookie a
+     neighbouring workspace's page could have planted. Every response that sets or clears the
+     cookie carries `Cache-Control: no-store`. No other response carries it. In particular
+     an optional-session operation never sets or clears it, so a held or gated person there
+     (E4.3) gets exactly the headers of a request with no cookie. The cookie only carries the
+     value to our own page.
+
+     **The cookie is never weakened** (added 15 Dec 2026). The names and attributes of this
+     cookie and of the session cookie are constants in the code. No environment variable,
+     flag or build setting removes `Secure` or the `__Host-` prefix. If a browser refuses such
+     a cookie on the local plain-http address, the local set-up serves HTTPS; nothing about
+     the cookie changes.
+  3. **Comparison.** On every unsafe method (`POST`, `PUT`, `PATCH`, `DELETE`) of a `session`
+     operation, and of a `session: 'optional'` operation when a principal is still present
+     after the hold and the gate (E4.3): recompute the token from the principal's workspace and
+     session ID; read `X-CSRF-Token`; refuse unless it is one string that matches
+     `^[A-Za-z0-9_-]{43}$`; then require
+     `crypto.timingSafeEqual(Buffer.from(header, 'ascii'), Buffer.from(expected, 'ascii'))`.
+     The pattern check comes first. After it both values are 43 ASCII bytes, so the
+     comparison cannot throw and there is no text encoding left to choose. (Corrected
+     15 Dec 2026: this checked "length in bytes exactly 43" and named no encoding. Run on
+     Node 26.14: `timingSafeEqual` throws on unequal byte lengths, and a 43-character value
+     holding one non-ASCII character is 44 bytes in UTF-8.) **The cookie is never read by the
+     check**, so a cookie planted from another subdomain proves nothing. The token is never
+     taken from the query string or the body. Refusal: 403 `csrf_failed`, in the CSRF slot of
+     E3, before the body is parsed. Safe methods are not checked and never change state.
+  4. **Rotation.** None on a timer and none per request: the token lives exactly as long as its
+     session row. A new session (sign-in, the replace of ADR 0005 K8.2, an accepted invitation)
+     has a new ID and so a new token; a deleted session has no principal and is answered 401
+     first (E2 row 2). Changing the cookie-signing key changes every token. The web client, on
+     `csrf_failed`, calls `getSession` once. It retries the change once, and only if
+     `getSession` answers with the same user ID the page holds. If the ID differs or there is
+     no session, it drops the change and reloads the page: another tab may have signed in as
+     someone else, and the change must not run as that person (corrected 15 Dec 2026: it
+     retried without comparing).
+  5. The header and the cookie are on the logger's redaction list.
+
+  Options: an HMAC of the session ID, recomputed (chosen: no storage, no per-process state, so
+  several API instances agree at G4; safe against a planted cookie); a random cookie compared
+  with the header (OWASP marks the naive form as discouraged: anyone who can write a cookie on
+  the domain passes); a token column on the session row (state for no gain); the origin check
+  alone (INFRA-11 builds one, for unsafe public auth operations only; D11's scenarios require
+  the token on signed-in changes as a second layer). OWASP's signed recipe adds a random value
+  to the message; it is left out because the server recomputes the expected value from its own
+  session row and trusts nothing in the cookie. Forecast: prevents a page on one workspace's
+  subdomain, which is same-site and so not stopped by `SameSite=Lax`, making a signed-in
+  change. Cheap to change (one plugin, one client line; `v1` is in the message). Revisit if
+  workspaces move to their own registrable domains. Not verified (15 Dec 2026): that every
+  browser accepts a `__Host-` `Secure` cookie on the local plain-http host; INFRA-02b's local
+  set-up checks it, together with the session cookie, which has the same question. If one
+  refuses, item 2 decides: HTTPS locally, never a weaker cookie.
 
 **Forecast.** Prevents the three failures above. Cost of changing later: E1 and E2 are cheap;
 E3 is expensive after the first ten routes, because every handler and test then assumes the
@@ -341,12 +415,15 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
 | A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
-| On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
+| On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. None of the three answers carries a `Set-Cookie`: the CSRF cookie is set and cleared only where E8.2 says, and the session hook does not refresh or re-issue the session cookie of a held or gated person on such an operation (clause added 15 Dec 2026). A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause), IAM-01a (the session cookie clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
 | A test reads the `name` of each `onRequest` hook function of `buildApp()` and compares them, in order, with `ON_REQUEST_SLOTS`, and compares `ON_REQUEST_SLOTS` with the nine hook names of E3's table written out in the test (added 15 Dec 2026; corrected 15 Dec 2026 to compare identifiers) | TEN-02 (the list), INFRA-11 (its three) | a hook is out of order, renamed or outside the list |
 | Slot 1's cache and line (E3, "Slot 1 and the database", rules 1 and 2; fake clock, a spy on the lookup query): a second request for a known host inside 60 s runs no query and one at 60 s plus 1 ms does; an unknown host is remembered for 10 s; after 10,001 different hosts the cache holds 10,000; with a pool of two and one connection held by the test, 50 requests for 50 hosts not in the cache all finish and never hold the second connection twice at once; with 100 lookups waiting the next gets 503 `unavailable`; a host looked up as unknown answers for its workspace at once after signup creates it. Two workspaces: A's host never resolves to B, and deleting A's entry leaves B's (added 15 Dec 2026). A known host sent again in upper case, with a port and with a trailing dot runs no second query and adds no second entry. Inside the lookup's transaction `SHOW statement_timeout` reads `2s`, and on the same pooled connection afterwards it reads the pool's own value; a lookup whose query is refused with Postgres's timeout code `57014` (thrown by a stub, no real wait) is answered 503 `unavailable` and leaves no entry (the last two sentences added 15 Dec 2026) | TEN-02 (TEN-01 the signup and verification clause) | a cached host costs a query, an entry outlives its time, lookups take more than one connection, one workspace's entry answers for another, two spellings of one host cost two queries, or a lookup can run without its timeout |
 | Slot 1's limit (rule 3; fake clock, a spy on the lookup query): 100 requests from one address for 100 different unknown hosts, sent at once (all 100 are started before any is answered, and the spy holds the first query open until all 100 have reached slot 1), run at most 30 lookup queries, and the other 70 get 429 `rate_limited`; the same 100 sent one after another inside a minute also run at most 30; a request from a second address is still looked up; after 100 requests, one after another, for known hosts, in the cache or not, the address's count is 0; with the counter store stopped the lookups go ahead (added 15 Dec 2026; corrected 15 Dec 2026: the requests are sent at once, and the count is read back after found hosts) | INFRA-11 | a flood of unknown hosts from one address costs more than 30 queries a minute, sent together or one by one; a found host keeps its count; or a stopped counter store refuses real workspaces |
+| Known answer: with a fixed key, workspace and session ID the token equals a value fixed in the test and computed once by a second HMAC implementation. The token of another session of the same person, of another person in A, and of the same person's session at B is refused 403 `csrf_failed`. A header of 42 or 44 characters, one of 43 characters holding a non-ASCII character, one of 43 holding `+`, `/` or `=`, and a header sent twice are each refused 403 without an exception. A planted `__Host-helpdesk-csrf` cookie with a matching header is refused. After the replace of K8.2 the old token is refused and the new one accepted. No token is in a captured log line (E8; added 15 Dec 2026; the header cases corrected 15 Dec 2026) | IAM-05b | a foreign or stale token passes, the cookie is trusted, or the check throws |
+| The CSRF cookie (E8.2; added 15 Dec 2026). A test generated from the contract calls every operation as a signed-in person and finds `Set-Cookie` for `__Host-helpdesk-csrf` only on `getSession` and on the responses that set the session cookie; `signOut` and a 401 on a session operation clear it, with or without the cookie in the request; every response that sets or clears it has `Cache-Control: no-store`. Two workspaces: B's session cookie sent to A's host gets the 401 and the clearing `Set-Cookie`, never a token. A source test finds both cookie names and their attributes as literals, with `secure: true`, and no environment value in the cookie options | IAM-05b (the CSRF cookie), IAM-01a (the session cookie in the source test) | the cookie rides on a response a cache may keep, an answer depends on the cookie sent, or a setting can drop `Secure` or `__Host-` |
+| The web client's retry (E8.4; added 15 Dec 2026; unit test with a fake `fetch`): after 403 `csrf_failed`, a `getSession` that answers the same user ID leads to exactly one retry; a different user ID, or a 401, leads to none, and the page reloads | IAM-05b (the client line, frontend-dev's lane) | a change is retried as another person |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026).** Sending another workspace's
 ID in a request is refused as a malformed request (400), not with its own message (422):
@@ -478,7 +555,8 @@ Every error is `application/problem+json`:
 > **Amended by ARCH-05 (see the amendment at the top of this file):** visitor operations (`visitor_token`) live under `/widget/conversations/**`, and the generator refuses a `visitor_token` operation on any other path (B1.3, B1.4). The bootstrap, `POST /widget/sessions`, is `public` and stays where it is. Read `/chat/sessions` in this section as `/widget/conversations`; the upload example is `POST /widget/conversations/{id}/uploads`.
 
 - Security schemes: `session` (HTTP-only cookie), `csrf` (`X-CSRF-Token`, required with the
-  session on every unsafe method) and `visitor_token` (the widget's bearer JWT).
+  session on every unsafe method; **amended, ARCH-08 E8, 15 Dec 2026:** the token recipe and
+  the refusal) and `visitor_token` (the widget's bearer JWT).
 - **One credential per operation.** An operation is `session`, `visitor_token` or `public`, never
   two. The auth hook reads `access.kind` and checks one thing; it never chooses between a cookie
   and a bearer token. Where the widget needs what a session operation does, it gets its own
