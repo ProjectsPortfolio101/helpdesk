@@ -64,7 +64,17 @@ Rules every later story follows literally:
    ```
 
    It opens one transaction, runs `set_config('app.tenant_id', tenantId, true)` (transaction-local,
-   so it is safe behind a transaction-mode pooler), then runs `fn`. It throws a `TypeError` if
+   so it is safe behind a transaction-mode pooler), then runs `fn`. **The transaction is opened
+   at `READ COMMITTED`, written into the `BEGIN`** (added 15 Dec 2026):
+   `getDatabase().transaction(fn, { isolationLevel: 'read committed' })`, which Drizzle sends as
+   `begin isolation level read committed` (read in `drizzle-orm` 1.0.0-rc.6,
+   `node-postgres/session.js`). The level never comes from the server's or the role's
+   `default_transaction_isolation`: the sign-in locks of ADR 0005 K8.4 rely on each statement
+   seeing what was committed before it began, and a managed Postgres at G4 may set a stricter
+   default. `withTenant` takes no isolation argument; a use case that needs another level is a
+   change to this ADR. The code on `main` does not pass the option yet; TEN-02 adds it with
+   the check below. Cost: none at run time, the same one `BEGIN`. Cheap to change.
+   It throws a `TypeError` if
    `tenantId` is not a UUID and an `Error` if nested: pass `tx` down instead. `tenantId` comes from
    the session or the job payload, never from a request body (**superseded in part, ARCH-06:**
    in the API it comes from the request's host, resolved by the `tenant-context` plugin before
@@ -144,7 +154,12 @@ All in `packages/db/src`, run by `pnpm verify` against Postgres 18 in Testcontai
 - `migrations-forced-rls.integration.test.ts` and `migration-lint.test.ts`: see "Migrations under
   forced RLS" below.
 - **Not covered here:** `withTenant` and `connectDatabase` have no committed test. TEN-02 (#14)
-  must add them (nesting, bad ID, setting gone after commit, guard refuses the owner).
+  must add them (nesting, bad ID, setting gone after commit, guard refuses the owner, and the
+  isolation level: the row below, added 15 Dec 2026).
+
+| Check | Story | Fails when |
+| --- | --- | --- |
+| On a pool whose connections are opened with `default_transaction_isolation` set to `serializable` (the connection option `-c default_transaction_isolation=serializable`), `current_setting('transaction_isolation')` read inside `withTenant(A)` is `read committed`; the same for `withTenant(B)` (added 15 Dec 2026) | TEN-02 | the level inside `withTenant` follows the connection, role or server default |
 
 ### Testing note added by ARCH-06 (11 Dec 2026): the API leak test is generated from the contract
 
@@ -223,6 +238,18 @@ Effective when TEN-01 merges; until then the grants in "Global tables" above sta
    `resolve_tenant_by_subdomain` and `list_tenants()` are not bound to a tenant context; they
    return registry data only: IDs, the subdomain and `activated_at`. The `tenant` table holds
    no settings and no personal data, and that stays true.
+4. `activate_tenant()` does not check that a verified owner exists (added 15 Dec 2026;
+   considered in the security delta review of PR #258, question 7). The check is made by its
+   one caller, `activateTenant(tx)` in `tenancy.repository.ts`, as `helpdesk_api` under RLS
+   (TEN-01). A source test in TEN-01 keeps it the only caller (added 15 Dec 2026; the row
+   below). A definer function that reads `"user"` would need the first exemption in the
+   definer lint, and it would not stop a compromised API login, which can set `is_verified`
+   itself. Since D63 (17 Dec 2026) the one caller runs inside `verifyEmail`, in the
+   transaction that sets the owner's first password and `is_verified` (ADR 0005 K14.4).
+5. No function deletes a `tenant` row (added 17 Dec 2026, D63). A signup that is never
+   finished keeps its row, and so its subdomain, until IAM-09 (#291) releases it; that
+   story proposes the sixth function in an amendment to this ADR, and until it merges the
+   count stays five (ADR 0005 K14.10).
 
 Options: definer functions with named grants (chosen; a caller gets one answer per call and
 cannot list subdomains); keep the direct `SELECT` (a query bug in the API could read the full
@@ -243,6 +270,7 @@ for functions or operators. Not run here: the temporary-table test below, which 
 | Each app role can call only the functions granted to it; a direct `SELECT` on `tenant` fails for both; no function is executable by PUBLIC | TEN-01 | a role calls a function not granted to it, or reads the table |
 | Inside `withTenant(A)`: B stays unregistered and inactive whatever is passed to `register_tenant` and however `activate_tenant()` is called; `current_tenant()` returns A only and raises with no tenant set; `helpdesk_worker` can call neither `register_tenant` nor `activate_tenant()` | TEN-01 | B's row is created or changed, or a row of B is returned |
 | The definer lint passes all five: none reads a tenant table; each has a fixed `search_path` whose last entry is `pg_temp` and which names no schema an app role can create in (a path that does not name `pg_temp` fails); the body names the table only as `public.tenant`; none is executable by PUBLIC | TEN-02b (the lint), TEN-01 (the functions) | a function fails any of the four |
+| A source test: the text `activate_tenant(` appears in exactly one source file outside `packages/db/migrations/**` and outside test files, `tenancy.repository.ts`, inside `activateTenant(tx)`, which makes the verified-owner check before the call (added 15 Dec 2026, item 4) | TEN-01 | a second file calls the function, or the call moves out of `activateTenant(tx)` |
 | As `helpdesk_api`, in one session: create a temporary table named `tenant` holding a row that maps workspace A's subdomain to B's ID, then call `resolve_tenant_by_subdomain` for A's subdomain and `current_tenant()` inside `withTenant(A)`: both return A's real row. The same as `helpdesk_worker` with `list_tenants()`: the planted ID is not returned | TEN-01 | a function reads the temporary table, so a lookup can be pointed at another workspace |
 
 ## Revisit when

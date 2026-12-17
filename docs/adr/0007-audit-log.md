@@ -69,13 +69,32 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
 | `user.deactivated` | `team` | details `sessions_revoked` | new | IAM-07 |
 | `invitation.created` | `team` | after `role`, `group_id` | new | IAM-07 |
 | `invitation.accepted` | `team` | details `existing_account`, `sessions_revoked` | new | IAM-07 |
-| `invitation.revoked` | `team` | none | new | IAM-07 |
+| `invitation.revoked` | `team` | details `reason` (corrected 15 Dec 2026; it read "none") | new | IAM-07 |
 
 - Already listed and used unchanged by step 2: `session.created`, `session.failed`,
   `two_factor.enabled`, `two_factor.reset`, `recovery_codes.regenerated`.
-- The area `team` for `user.deactivated` and the three `invitation.*` actions is inferred from
-  the file's `team` group, which is IAM-07's; the story gives the keys and not the area. The
-  orchestrator confirms it in IAM-07 before the story is Ready.
+- **What D63 changes here** (added 17 Dec 2026; ADR 0005 K14.11). `email.verified` is
+  written by the transaction that also sets the person's first password and creates their
+  session, so it stands for both; no `password.*` row is added. That transaction writes
+  `session.created` too, with `method` `email_verification` and the person as actor. The
+  key is not limited to a list in code: the comment above `auditActions` names the values
+  (`password`, `google`, `apple`; read in `event-payloads.ts`, 17 Dec 2026), and TEN-01
+  adds `email_verification` to that comment in the contract change that adds
+  `email.verified`. `workspace.created` keeps its area and keys; its actor is `anonymous`
+  (section 1, the `actor_type` row). A portal signup, a resend of the link and a reset request
+  write no audit row. A sign-in by a person who has not verified yet is a `session.failed`
+  row like any other, with no reason code of its own, so the log cannot be used to tell
+  such a person from a wrong password.
+- The area of `user.deactivated` and the three `invitation.*` actions is `team` (confirmed
+  15 Dec 2026; corrected 15 Dec 2026: no longer inferred): who is on the staff, and with what
+  role. `session.revoked` stays `sign_in` whatever its reason.
+- `invitation.revoked` is written for every way an invitation ends before it is used (added
+  15 Dec 2026): an admin's cancel, a refused acceptance, and the deactivation or role change
+  of the person it was sent to (ADR 0005 K9, K10). Its `reason` says which (corrected
+  15 Dec 2026, security review: the action kept no key, so the row did not say). It is one of
+  four fixed codes, never text: `revoked_by_admin` (an admin's cancel), `acceptance_refused`
+  (ADR 0005 K10, steps 4 and 5), `person_deactivated` and `role_changed` (ADR 0005 K9). A
+  fifth is added by the story that adds its caller, in the comment above `auditActions`.
 - `reason` on `session.revoked` is one of nine fixed codes, never text: `signed_out`,
   `password_reset`, `two_factor_enabled`, `recovery_codes_regenerated`, `two_factor_reset`,
   `role_changed`, `deactivated`, `admin`, `invitation_accepted` (ADR 0005 K8). A tenth is added
@@ -88,6 +107,9 @@ today `session.revoked` allows `details: ['reason']` only, the role change is st
 | Check | Story | Fails when |
 | --- | --- | --- |
 | Each action in the table above is in `auditActions` with exactly that area and those keys (a contract test), and an integration test reads the row back after the action with every listed key present and no other; the same action at workspace B writes nothing into A's log | the story named in the table | an action is unlisted (the helper throws), a listed key is dropped, an unlisted key is stored, or a row crosses |
+| A refusal that commits is audited in the transaction that refuses (added 17 Dec 2026, section 3; a fake clock for the sign-in backoff, never a real wait). (a) Ten wrong passwords for one person at workspace A leave ten `session.failed` rows and one `outbox_event` row of type `auth.sign_in_failures_noticed`. (b) With nine failures already recorded and `INSERT` on `audit_event` then revoked from the API role in the test's own database, the tenth wrong password and then the right one both answer 500, `session.failed` still counts nine, and no `outbox_event` row and no `auth_session` row exist afterwards (corrected 17 Dec 2026, code review of PR #326, finding 2: with one wrong password no notice row is due, so the outbox half could not fail). (c) With `INSERT` on `outbox_event` revoked instead, the tenth wrong password answers 500 and `session.failed` still counts nine. (d) Read as workspace B, `audit_event` and `outbox_event` show none of A's rows, and a wrong password at B adds no row at A. (e) A source test: the `signIn` use case's file does not name `recordFailedAuditEvent`. (f) A sign-in answered 429 by the held-request cap leaves no `session.failed` row (added 17 Dec 2026, section 3 item 5) | IAM-01a | the row is written in a second transaction, a failed sign-in commits its notice without its audit row or the other way round, an audit failure answers a wrong password and a right one differently, or a row crosses |
+| A call to `recordAuditEvent`, to the failed-action helper or to `revokeSessions` without `request` fails to compile (a type test); `request: null` stores NULL in `ip` and `user_agent` (added 15 Dec 2026, section 3) | INFRA-12 (the two helpers), IAM-01a (`revokeSessions`) | the field is optional anywhere |
+| A source test over `apps/**` and `packages/**`, test files excepted: the literal `request: null` stands only under `apps/worker/**`, and in `apps/api` only `plugins/audit-request.ts` names the type `AuditRequest`, and that file reads neither `request.ip` nor a header whose name starts with `x-forwarded`. An audited action sent through a real route stores the address and user agent of that request, and the same action at workspace B stores B's request only. The stored address is the one the client-address resolution gave for that request (ADR 0008 E9, INFRA-11), also when the caller sends an `X-Forwarded-For` of their own (added 15 Dec 2026, section 3; the client-address clauses corrected 15 Dec 2026) | INFRA-12, after INFRA-11 | an API or services file passes a literal `null`, a second API file builds the value, a row written inside a request has no address, or the stored address is the socket peer's or one the caller wrote into a forwarded header |
 
 ## Context
 
@@ -153,7 +175,7 @@ Migration `0014_audit.sql`.
 | `id` | `uuid NOT NULL DEFAULT uuidv7()` | ADR 0003. |
 | `area` | `text NOT NULL CHECK (area IN ('sign_in', 'team', 'rules', 'settings', 'data'))` | The screen's first filter. Fixed when the row is written. |
 | `action` | `text NOT NULL CHECK (action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$')` | What happened, as `thing.verb`: `session.created`, `session.failed`, `two_factor.enabled`, `identity.linked`, `session.revoked`, `user.role_changed` (**amended, ARCH-06:** renamed from `membership.role_changed` by IAM-07), `trigger.updated`, `export.requested`, `user.erased`. |
-| `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in (a failed sign-in). |
+| `actor_type` | `text NOT NULL CHECK (actor_type IN ('user', 'system', 'anonymous'))` | `system` = a worker job (retention, the erasure job). `anonymous` = nobody signed in and nobody proven (a failed sign-in). `user` also covers a person who is not signed in but presents a single-use token sent to their own email address: they are the actor of what the token does, with their user ID (D29, 14 Dec 2026, for `password.reset` and the `session.revoked` row written with it; the same rule gives `email.verified`, the `session.created` row written with it, and `invitation.accepted`, where the actor is the person verified or the person the acceptance created or updated). Corrected 15 Dec 2026. **`workspace.created` is `anonymous`** (added 17 Dec 2026, D63): at signup nobody has presented a token or a password, so nobody is proven; the row keeps the request's IP address and user agent, and the owner is first named as an actor by `email.verified` (ADR 0005 K14.11). |
 | `actor_id` | `uuid`, `CHECK ((actor_type = 'user') = (actor_id IS NOT NULL))` | Who did it. No foreign key, on purpose: nothing that happens to a user row may touch the log. |
 | `target_type` | `text CHECK (target_type ~ '^[a-z][a-z_]*$')` | The object: `user`, `trigger`, `sla_policy`, `tenant_settings`, `session`. |
 | `target_id` | `uuid`, `CHECK (target_id IS NULL OR target_type IS NOT NULL)` | Its ID. No foreign key: the log outlives a deleted rule. |
@@ -188,7 +210,7 @@ database seals the workspace, not the role within it.
 
 > **Superseded in part (G0, 10 Dec 2026; amendment row 3):** the helper does not compute `ip_hash`; it writes `ip` and `user_agent` only. INFRA-12 builds it.
 
-`recordAuditEvent(tx, { action, actor, target?, before?, after?, details?, request? })` lives in
+`recordAuditEvent(tx, { action, actor, target?, before?, after?, details?, request })` lives in
 `packages/services/src/privacy/record-audit-event.ts` (security-reviewed lane). The list of
 actions, each with its area and the keys it may keep in `before`, `after` and `details`, is pure
 data: `auditActions` in `@helpdesk/api-spec/events` (ARCH-02a, ADR 0008 section 11; first planned
@@ -196,12 +218,82 @@ for `packages/domain/src/audit/`). The helper looks up the area, computes `ip_ha
 user agent, and **keeps only the allowed keys** of that action: an allowlist, never a denylist, so
 a field nobody classified (a credential column a later story adds) is dropped by default. Full
 webhook URLs, secrets, tokens and password-reset links are never on any action's list.
+`request` is `AuditRequest | null` and is required (corrected 15 Dec 2026): `{ ip, userAgent }`
+built from the HTTP request, or an explicit `null` from a caller with no HTTP request (a worker
+job). A call that leaves it out does not compile, so a handler cannot silently lose the address
+and user agent. The same holds for the helper that records a failed action.
+
+**One builder in the API, and `null` only in the worker** (added 15 Dec 2026, security review:
+the type alone let an API handler pass `null`).
+
+1. In `apps/api` the value is built in one place: `auditRequestFrom(request)` in
+   `apps/api/src/plugins/audit-request.ts` (INFRA-12; a security-reviewed lane). It returns
+   `{ ip, userAgent }` for the Fastify request, the user agent taken from the `User-Agent`
+   header. It takes `ip` from the API's one client-address resolution, the same one the `ip`
+   rate limits use, which trusts the edge's client-address header only from the edge's own address
+   (ADR 0008 E9, which ARCH-08 adds; INFRA-11 builds it), never from raw `request.ip` and
+   never from an `X-Forwarded-*` header (corrected 15 Dec 2026, security review: this read
+   `{ ip: request.ip, userAgent }`). Handlers pass its result and never write the object by
+   hand.
+2. The literal `request: null` is written only under `apps/worker/**`. `packages/services`
+   passes on the value it was given and writes neither form.
+3. A source test (INFRA-12) holds both: it fails when `request: null` stands in a source file
+   outside `apps/worker/**`, test files excepted, and when a file in `apps/api` other than
+   `audit-request.ts` names the type `AuditRequest`. It also fails when `audit-request.ts`
+   reads `request.ip` or a header whose name starts with `x-forwarded` (added 15 Dec 2026).
+   A handler that builds the object by hand
+   without naming the type is not caught by the test; that is left to review, in a lane that
+   is always security-reviewed.
+
+Cost: one small file and one source test. Cheap to change. Follow-up: `repo-structure.md`
+names `audit-request` in its `plugins/` line (the file is under revision by ARCH-08, so it is
+not changed here).
 
 - The use case calls it with the same `tx` as the change. If the insert fails, the change rolls
   back (PRV-04 "Failed audit write blocks the action"). The audit log does **not** go through the
   outbox, although PRD section 14 says the outbox "feeds the audit trail".
-- An action that fails and rolls back (a failed sign-in, a refused erasure) is recorded in a
-  second, separate `withTenant` after the first has ended, or the entry would roll back with it.
+- An action that fails and rolls back (a refusal that a use case reports by throwing, such
+  as a refused erasure; corrected 17 Dec 2026, code review of PR #326, finding 1: it read
+  "any use case that throws", which item 4 below rules out) is
+  recorded in a second, separate `withTenant` after the first has ended, or the entry would
+  roll back with it: `recordFailedAuditEvent` (INFRA-12). If that second write fails, the
+  helper throws and the request ends in a 500 (added 15 Dec 2026).
+- **A refusal that commits is written with `recordAuditEvent(tx, ...)`, in the transaction
+  that refuses** (corrected 17 Dec 2026, IAM-01a: the bullet above named "a failed sign-in"
+  as an action that rolls back, and a wrong password does not roll back). One question
+  decides which helper writes a row: does the use case's transaction commit? Whether the
+  person got what they asked for decides nothing.
+  1. The use case returns the refusal as a result and its `withTenant` commits: the row is
+     written with `recordAuditEvent(tx, ...)` in that transaction, with everything else the
+     refusal writes. A wrong password at `signIn` is this case, for a known and an unknown
+     address alike: the use case returns the generic failure, never throws for it, and its
+     transaction may hold the `auth.sign_in_failures_noticed` outbox row (ADR 0006). So
+     `session.failed` and that outbox row commit together or not at all. The same question
+     decides a wrong code at the second step, whose counter commits (ADR 0005 K7).
+  2. The use case reports the refusal by throwing and its `withTenant` rolls back: the caller of the use case records
+     the row with `recordFailedAuditEvent` after that transaction has ended, as the bullet
+     above says.
+  3. No use case does both for one refusal, and `recordFailedAuditEvent` is never called
+     inside a `withTenant`: it opens its own, and `withTenant` refuses nesting.
+  4. **An unexpected error is not a refusal** (added 17 Dec 2026, code review of PR #326,
+     finding 1). Which refusals are audited is decided by the story and by `auditActions`.
+     A use case that throws for any other reason (a lost connection, a failed insert, a
+     bug) answers 500, is logged, and leaves no audit row; nothing calls
+     `recordFailedAuditEvent` for it. Check (c) below depends on this.
+  5. **Where no use-case transaction was opened** (a hook, a socket join, a check made
+     before the transaction), the question of item 1 has no answer. An audited refusal
+     there is written with `recordFailedAuditEvent`, which opens its own transaction.
+     **The held-request 429 of ADR 0005 K6 is not audited:** no password was checked for
+     it, and a flood of requests must not be able to fill an append-only log. So
+     `session.failed` is written for every sign-in refused after the password check, not
+     for every refused sign-in.
+
+  Either way an audit write that fails ends the request in a 500. In case 1 the insert fails
+  inside the transaction, which rolls back. A wrong password and a right one, whose
+  `session.created` row is written the same way, both answer 500 during an audit outage, so
+  the answer says nothing about the password. Cost: none in code; a failed sign-in takes one
+  transaction and one pooled connection, not two, which matters most during a guessing
+  flood. Cheap to change: one call in one use case.
 
 ### 4. The 400 days and the 30 days
 
