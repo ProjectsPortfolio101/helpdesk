@@ -189,7 +189,7 @@ that describes a schema to a caller who has no right to the operation.
 | --- | --- | --- |
 | Section 6 | "`apps/api/src/auth/` implements each handler by calling Better Auth's server API (`auth.api.*`) inside the tenant transaction and passing its cookies through" | E1 |
 | The ARCH-05 amendment, first fitness row | "(B's cookie on A's host: 404)" | E2: that request is 401. The 404 case is B's session on B's host with A's record ID |
-| Section 5 | "The list has 26 entries" | 26 today; three more join when their stories add them (E5). The list file is the count |
+| Section 5 | "The list has 26 entries" | 26 today; four more join when their stories add them (E5; corrected 17 Dec 2026, D63: three). The list file is the count |
 | Section 10 and the ARCH-05 amendment (B2) | webhooks receive every event except the names listed | and except every `auth.*` type (E6) |
 | "Follow-up checks owned by later stories" | "the outbox helper story"; "the first IAM story with `recordAuditEvent`" | INFRA-09a (INFRA-09 until its split of 15 Dec 2026; corrected 17 Dec 2026); INFRA-12 (ADR 0007 amendment) |
 | Question 2 | every auth route "calls Better Auth's server API" | through its use case and the port (E1). `/api/auth/*` is still never mounted |
@@ -368,17 +368,20 @@ that describes a schema to a caller who has no right to the operation.
   1. **Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
      marked `allowed_while_unverified`; every unmarked one answers 403
      `email_verification_required` to a held session (ADR 0005 K11 and K12). Marked:
-     `getSession`, `signOut` and the resend operation of E5.
+     `getSession` and `signOut`. (Corrected 17 Dec 2026, D63, ARCH-09: the resend operation
+     was the third. It is now public and takes an email address, so it is not a session
+     operation and carries no mark here; ADR 0005 K11 and K14.6.)
   2. **Two-factor enrolment (IAM-02a).** A session operation may be marked
      `allowed_without_two_factor`; every unmarked one answers 403
      `two_factor_enrolment_required` (a problem type IAM-02a adds) when the signed-in person is
      staff and has no confirmed second factor (`SessionUser.two_factor_enabled` is false).
      **The gate acts on the person's role, not on the operation's audience:** staff means
      `"user".role` is not `end_user`, so a staff person is gated on an operation of any
-     audience, and a customer is never gated. Marked, exactly five: `getSession`, `signOut`,
-     `resendVerificationEmail`, `startTwoFactorEnrolment`, `confirmTwoFactor`. A new operation
-     is gated unless marked; a spec-lint rule keeps the mark to those five, so a sixth is a
-     change to this ADR. No flag, header or setting turns the gate off. The gate reads the
+     audience, and a customer is never gated. Marked, exactly four: `getSession`, `signOut`,
+     `startTwoFactorEnrolment`, `confirmTwoFactor` (corrected 17 Dec 2026, D63, ARCH-09: five,
+     with `resendVerificationEmail`, which is now a public operation; ADR 0005 K14.6). A new
+     operation is gated unless marked; a spec-lint rule keeps the mark to those four, so a
+     fifth is a change to this ADR. No flag, header or setting turns the gate off. The gate reads the
      principal the session hook loaded and opens no transaction.
   3. **Both holds apply wherever a principal is loaded, not only on session operations**
      (corrected 13 Dec 2026, security review of PR #258, finding 1). A person is *held* when
@@ -402,8 +405,12 @@ that describes a schema to a caller who has no right to the operation.
   admin's password travels in the body, and a body on DELETE can be dropped on the way; it was
   listed as `DELETE /users/{id}/two_factor`), `POST /invitations`,
   `GET /invitations`, `DELETE /invitations/{id}`, `POST /invitations/inspect`,
-  `DELETE /users/{id}/sessions`. Three are public and join the named public list, each with a
-  protection named there: verify email, recovery-code sign-in, inspect invitation.
+  `DELETE /users/{id}/sessions`. Four are public and join the named public list, each with a
+  protection named there: verify email, resend the verification email, recovery-code sign-in,
+  inspect invitation (corrected 17 Dec 2026, D63, ARCH-09: three, without the resend. Since
+  D63 `POST /auth/verify_email/resend` takes `{ email }` with no session, protection
+  `rate_limit`, and `POST /auth/verify_email` takes `{ token, new_password }` and answers
+  with the session cookie; ADR 0005 K14.4 and K14.6).
 - **E6. No `auth.*` event is a webhook event.** `WEBHOOK_EXCLUDED_EVENT_TYPES` holds every type
   that starts with `auth.`, and the spec lint fails one that is missing (ADR 0006 J1 and J2).
 - **E7. A request body naming another workspace's ID is a 400** (D2, 11 Dec 2026): `tenant_id`
@@ -446,7 +453,8 @@ that describes a schema to a caller who has no right to the operation.
      someone else):
      - the 200 of `getSession`;
      - every response that sets the session cookie: the last step of sign-in, the replace of
-       ADR 0005 K8.2, an accepted invitation, and any later operation that creates a session.
+       ADR 0005 K8.2, an accepted invitation, a verified email address (`verifyEmail`, ADR 0005
+       K14.4; added 17 Dec 2026, D63, ARCH-09), and any later operation that creates a session.
 
      It clears the cookie on the response of `signOut` and on every 401 answered to a
      `session` operation (E2 row 2). The plugin never reads the cookie. It sets and clears
@@ -477,7 +485,8 @@ that describes a schema to a caller who has no right to the operation.
      taken from the query string or the body. Refusal: 403 `csrf_failed`, in the CSRF slot of
      E3, before the body is parsed. Safe methods are not checked and never change state.
   4. **Rotation.** None on a timer and none per request: the token lives exactly as long as its
-     session row. A new session (sign-in, the replace of ADR 0005 K8.2, an accepted invitation)
+     session row. A new session (sign-in, the replace of ADR 0005 K8.2, an accepted invitation,
+     a verified email address; the last added 17 Dec 2026, D63)
      has a new ID and so a new token; a deleted session has no principal and is answered 401
      first (E2 row 2). Changing the cookie-signing key changes every token. The web client, on
      `csrf_failed`, calls `getSession` once. It retries the change once, and only if
@@ -702,7 +711,7 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | The origin rule (E2; added 17 Dec 2026; two workspaces A and B on the test base domain). To a test handler on the contract operation `signIn`, on A's host (IAM-01a builds the real one): `Origin` of A's own origin passes on to the next hook; B's origin is 403 `origin_not_allowed`, and so are the apex origin, A's origin with another scheme or port, a look-alike host that ends in A's host, `null`, and the header sent twice; B's origin is still refused when the request also carries an `X-Forwarded-Host` naming B's host. With no `Origin`: `Sec-Fetch-Site: same-origin` passes, `same-site`, `cross-site` and `none` are each 403, and a request with neither header passes. To a test operation with `base: 'apex'`: the apex origin passes and A's origin is 403. No refusal body holds the header's value. With `NODE_ENV=production` and `APP_SCHEME=http` start-up fails | INFRA-11 | another workspace's page, or any origin but the allowed one, reaches a public auth handler |
 | A `subject` rule's place (E2; added 17 Dec 2026; a test operation with a `subject` rule already used up, a spy on the use case): with a valid body and an unknown record ID the answer is 429 `rate_limited`, not 404, and the use case never ran; with a malformed body it is 400, not 429 | INFRA-11 | the 429 waits for the record lookup, or comes before validation |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
-| A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
+| A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the four marked operations answer (corrected 17 Dec 2026, D63: five); a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
 | On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. None of the three answers carries a `Set-Cookie`: the CSRF cookie is set and cleared only where E8.2 says, and the session hook does not refresh or re-issue the session cookie of a held or gated person on such an operation (clause added 15 Dec 2026). A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause), IAM-01a (the session cookie clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
@@ -898,7 +907,13 @@ Every error is `application/problem+json`:
   JWT is bound to one workspace and one chat; every visitor operation except start names the
   chat in its path, and a JWT for another chat is a 404.
 - **A public operation never reads the session cookie**, unless it says `session: 'optional'`
-  (help centre reads, search, feedback, web form suggestions). Then a valid session widens what
+  (help centre reads, search, feedback, web form suggestions). **One exception** (ADR 0005 K8
+  rule 2; added 17 Dec 2026, ARCH-09, code and security reviews of PR #326): the operations
+  that create a session (`signIn`, the two second-step operations, `verifyEmail` and
+  `acceptInvitation`) read it for one purpose, to end the session it names. It gives them no
+  principal, changes no answer and needs no CSRF token; the origin rule (E2) protects them.
+  They are not marked `session: 'optional'`: the hold and the gate would then hide the very
+  session that must end. On an optional-session operation a valid session widens what
   is returned (**amended, ARCH-06 E4.3:** unless the person is held for email verification or
   gated for two-factor; that session counts as no session); an expired or unknown cookie counts as no session, never a 401; and on an unsafe
   method a session cookie needs the CSRF header like anywhere else. The document writes this as
@@ -909,7 +924,7 @@ Every error is `application/problem+json`:
   the operations: making something public takes two edits in two files, and the second is under
   security review. Each entry names its protection: `rate_limit`, `rate_limit_and_spam_check`,
   `invite_token`, `visitor_token`, `widget_key_and_rate_limit`, `provider_signature` or
-  `returns_no_data`. The list has 26 entries (**amended, ARCH-06 E5:** three more join with their stories; the list file is the count). **Amended, ARCH-06:** an entry may also carry `allowed_before_activation`; an entry without it is refused for a workspace whose owner has not verified (ADR 0005 K12, "Nothing public before activation").
+  `returns_no_data`. The list has 26 entries (**amended, ARCH-06 E5:** four more join with their stories, corrected 17 Dec 2026 from three; the list file is the count). **Amended, ARCH-06:** an entry may also carry `allowed_before_activation`; an entry without it is refused for a workspace whose owner has not verified (ADR 0005 K12, "Nothing public before activation").
 - The spec lint fails any operation that can be called without a session and is not on the list
   (an operation needs a session only when every alternative in its `security` asks for one), and
   any entry with no known protection. The generator fails a list entry with no operation.
@@ -1381,7 +1396,10 @@ other half is a release check: the same test lists the contract operations that 
 reports the count without failing, and at G3 the list is empty or each remaining operation is
 named in the G3 file with its reason. IAM-05 also tests the public list,
 that every `x-audience: staff` operation answers 403 to an end user, that a public operation
-without `session: 'optional'` ignores a session cookie, and that no operation accepts a second
+without `session: 'optional'` ignores a session cookie (its answer is the same with a live
+cookie, a dead one and none; the five operations of section 5's exception are tested the
+same way, and what they do with the cookie is IAM-01a's check in ADR 0005; corrected
+17 Dec 2026), and that no operation accepts a second
 credential; AI-02b tests the event order of the draft stream; CHT-01 tests the bootstrap checks;
 the outbox helper story tests that `enqueueOutboxEvent` and `appendTicketEvent` refuse a payload
 that fails its schema; the first IAM story with `recordAuditEvent` tests that it keeps only the
