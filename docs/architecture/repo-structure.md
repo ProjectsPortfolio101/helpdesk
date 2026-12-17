@@ -3,6 +3,7 @@
 - Status: **Approved** by Mohsin on 9 December 2026 (all five decisions as recommended). Scaffolding happens in INFRA-03, not in this PR.
 - **Changed by ARCH-05 (#212, 10 December 2026), awaiting Mohsin's approval:** chat is a shared inbox of conversations and tickets, not a "chats" area. Every change is listed under "Changes since approval" at the end.
 - **Changed by ARCH-06 (11 December 2026), awaiting Mohsin's approval:** the step 2 decisions on sign-in, system emails and jobs (ADR 0005 to 0009 as amended). Every change is listed under "Changes since approval (ARCH-06)" at the end.
+- **Changed by ARCH-08 (15 December 2026), awaiting Mohsin's approval:** the architect's answers of 15 December 2026 on the step 2 infrastructure stories. Every change is listed under "Changes since approval (ARCH-08)" at the end.
 - Date: 9 December 2026 · Author: architect, with every agent role
 - Living copy: [Claude Doc](https://claude.ai/artifact/UVADnrxyA3TDpFCPYtvDj4)
 
@@ -61,7 +62,7 @@ helpdesk/
 │   │       ├── main.ts                     Starts every worker, graceful shutdown
 │   │       ├── config/                     env.ts
 │   │       ├── queues/                     <queue>.queue.ts: queue name, payload schema, Valkey connection
-│   │       │   └── tenant-job.ts           The tenant-job wrapper: checks data.tenantId, opens withTenant, passes only tx to the handler (ADR 0006 J5; TEN-02)
+│   │       │   └── tenant-job.ts           The tenant-job wrapper: checks data.tenantId, opens withTenant, passes only tx to the handler, then runs afterCommit with no database handle (ADR 0006 J5; TEN-02)
 │   │       ├── commands/                   Runs started by hand, never on a schedule; each starts one job that is declared like any other (first: rotate-two-factor-key.ts, IAM-02b)
 │   │       ├── schedulers/                 Job Scheduler registrations: outbox-sweep, sla-tick, automations, retention, auth-cleanup; the system jobs are the frozen list SYSTEM_JOBS (ADR 0006 J6)
 │   │       ├── outbox/                     Relay that drains outbox_event and enqueues jobs
@@ -245,7 +246,7 @@ Each role below sets the rules for its own part of the tree. The architect revie
 ### Test-engineer: Vitest and Playwright
 
 - **Vitest tests sit next to the code**, not in a mirrored tree. The lane rule already says so, Turborepo's `src/**` inputs then re-run the right tests, and an agent finds the test without a map. Integration tests use the `.integration.test.ts` suffix, which the existing scripts already split on.
-- **Testcontainers** start once per Vitest worker through `@helpdesk/testing/containers`: Postgres 18 with migrations applied as the app role (RLS on), plus Valkey 9. Data is truncated between tests. `@helpdesk/testing/tenancy` gives every leak test two tenants and a helper that asserts tenant B gets nothing.
+- **Testcontainers** start once per Vitest worker through `@helpdesk/testing/containers`: Postgres 18 with migrations applied as a non-superuser owner; tests connect as the app role (RLS on), plus Valkey 9 (corrected 15 Dec 2026: this said "applied as the app role"; the migration login is the owner, ADR 0002). Data is truncated between tests. `@helpdesk/testing/tenancy` gives every leak test two tenants and a helper that asserts tenant B gets nothing.
 - **Playwright** has one config in `e2e/`. A `setup` project seeds two tenants and saves storage state per role and tenant into `e2e/.auth/`. Specs import `test` and `expect` only from `e2e/fixtures/test.ts`. Page objects hold locators and actions, never assertions. Chat specs use the `chat` fixture, which opens an agent context and a customer context.
 - **Tags.** Every test carries `@<ID>` and exactly one PRD level tag (`@unit`, `@api`, `@worker`, `@realtime`, `@ui`, `@eval`), plus `@a11y`, `@perf` or `@security` where they apply. `@smoke` marks the few specs in the G1 demo script. There is no `@regression` tag (decision D3).
 - **Environments.** `E2E_ENV` is `local` (compose on the Mac mini), `ci` or `demo` (Cloudflare Tunnel, read-only checks). Traces are kept on the first retry, and reports go to `e2e/reports/` as CI artifacts.
@@ -373,7 +374,7 @@ The plan departs from the articles in 15 places. In each case, either the agreed
 | 8 | Backend: `db/` connection and `model/` per app | `packages/db` (Drizzle schema, migrations, RLS) shared by api and worker | One schema and one RLS model. Migrations are security-reviewed in one place. |
 | 9 | Backend: `middleware/` | Fastify `plugins/` and hooks (`onRequest` for the auth checks, ADR 0008 E3) | Fastify's encapsulation model. Express-style middleware is not the Fastify way. |
 | 10 | Backend: `constant.js` and `.env` per app | `config/env.ts` parsed with Zod, plus one root `.env.example` | Fails fast on a missing variable. Compose loads one env file, and nothing else reads `process.env`. |
-| 11 | Backend: `public/temp` to stage uploads | Presigned uploads straight to SeaweedFS | INFRA-02b decides this. Files never touch the API's disk, which would block the G4 cloud move. |
+| 11 | Backend: `public/temp` to stage uploads | Presigned uploads straight to SeaweedFS | INFRA-02c decides this (corrected 15 Dec 2026: it named INFRA-02b, which was split on 14 Dec 2026; ADR 0004). Files never touch the API's disk, which would block the G4 cloud move. |
 | 12 | Playwright: `tests/` folder and a root `playwright.config.ts` | `e2e/` workspace, with specs under `e2e/specs/<epic>/` | CLAUDE.md, the test-engineer lane and `scripts/e2e.sh` already use `e2e/`. Grouping by PRD epic maps straight to stories. |
 | 13 | Playwright: `data/factory` with faker, `.env` with real test credentials | Hand-written factories with synthetic `@example.com` people; credentials come from seeds | Faker is not in the stack, and CLAUDE.md rule 7 requires synthetic people. Seeded demo users need no secret. |
 | 14 | Playwright: `@regression` tag, Slack reporter, `production.ts` environment | No `@regression`, no custom reporter, no production environment before G4 | Every merged test is the regression suite. Slack reporting is an INT feature, not a test concern. Nothing reaches production before G4. |
@@ -426,7 +427,7 @@ These are proposals only, and none of them is in the draft PR. Mohsin edits CLAU
 | Story | Change |
 | --- | --- |
 | INFRA-02a (#10, PR #143) | No conflict. Add `infra/postgres/` init SQL for the app role without BYPASSRLS, if ARCH-01a doesn't own it. |
-| INFRA-02b (#141) | Interfaces name `apps/api/src/server.ts`, `app.ts`, `config/env.ts`, `routes/health/` and `routes/uploads/`, plus `apps/<app>/Dockerfile`. A new checkable rule verifies the `#src/*` import on Next.js 16.5. |
+| INFRA-02b (#141) | Interfaces name `apps/api/src/server.ts`, `app.ts`, `config/env.ts`, `routes/health/` and `routes/uploads/`, plus `apps/<app>/Dockerfile`. A new checkable rule verifies the `#src/*` import on Next.js 16.5. (Corrected 15 Dec 2026: `routes/uploads/` is INFRA-02c's since the split of 14 Dec 2026.) |
 | ARCH-01a (#11) | Schema files are `packages/db/src/schema/<area>.ts`. Adds `rls.integration.test.ts` as the RLS fitness check and `withTenant` in `packages/db/src/tenant.ts`. |
 | ARCH-01b (#113) | Outbox and `ticket_event` helpers in `packages/services/src/{events,outbox}/`. Event payload schemas in `packages/api-spec/src/events/`. |
 | ARCH-01c (#162) | Adds `docs/architecture/templates/migration.md`, the migration lint `packages/db/src/migration-lint.ts` (`lint:migrations`, in `pnpm verify`) and its fixtures in `packages/db/src/__fixtures__/migrations/`. |
@@ -513,3 +514,14 @@ which is already its path.
 
 Not changed, on purpose: the dependency table (`email` still may not import `i18n`), and the
 names `routes/identities` and `routes/sessions`.
+
+## Changes since approval (ARCH-08, 15 December 2026)
+
+The architect's answers of 15 December 2026 on the step 2 infrastructure stories change the
+lines below and nothing else. No folder is added or moved and the dependency table is unchanged.
+
+| # | Where | Was | Now | Why |
+| --- | --- | --- | --- | --- |
+| 1 | Tree, `apps/worker/src/queues/tenant-job.ts` | "passes only tx to the handler" | "passes only tx to the handler, then runs afterCommit with no database handle" | ADR 0006 J5 as corrected: the network call of a job comes after the commit |
+| 2 | Test-engineer paragraph, "Testcontainers" | "migrations applied as the app role" | "migrations applied as a non-superuser owner; tests connect as the app role" | The app role cannot migrate; the migration login is the owner (ADR 0002, INFRA-04) |
+| 3 | Departures table, row 11; story changes table, INFRA-02b | INFRA-02b decides presigned uploads and names `routes/uploads/` | INFRA-02c | INFRA-02b was split on 14 December 2026 (ADR 0004 as amended) |
