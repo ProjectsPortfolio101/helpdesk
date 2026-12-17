@@ -11,7 +11,8 @@
   refusal sit, nine named hook slots, the CSRF token (E8) and how a request on a workspace host
   reaches the api (E9). Corrected twice more the same day, after each round of the code
   review and the security review. One question in it waits for Mohsin (what runs as the
-  edge).
+  edge). Corrected 17 Dec 2026: E2 row 6 says when 428 answers (at validation, the same for
+  every ID) and when 412 does (only after the record was found).
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
@@ -193,7 +194,7 @@ that describes a schema to a caller who has no right to the operation.
   | 3 | A held session (E4: email verification required, then two-factor enrolment required), the wrong audience, a missing capability | 403. When more than one applies, the first hook in E3's order answers |
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
   | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
-  | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
+  | 6 | `If-Match` missing, or stale | Missing is 428 `precondition_required`. It is a validation answer, part of row 4: the request is refused before the handler runs and before any record is read, so the answer is the same for every ID, whether the record exists or not. It is 428 only when the missing `If-Match` is the one thing wrong with the request: when the path, the body, the query or another header also fails its schema, the answer is row 4's 400 (Fastify checks them in that order, headers last, and stops at the first part that fails). Stale is 412 `precondition_failed`, only after the record was found, so after row 5 (corrected 17 Dec 2026: this row said 428 came "only after the record was found") |
   | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
   A failed CSRF check is refused at step 3 as well, before the body is parsed: 403
