@@ -7,6 +7,12 @@
   order of refusals (401 for another workspace's cookie, 404 for another workspace's record);
   auth hooks run before body validation. Accepted by Mohsin on 11 Dec 2026; effective when the
   amendment merges. See the second "Amendment" below.
+- **Corrected 15 Dec 2026 (ARCH-08), inside the ARCH-06 amendment:** where 429 and the origin
+  refusal sit, nine named hook slots, the CSRF token (E8) and how a request on a workspace host
+  reaches the api (E9). Corrected twice more the same day, after each round of the code
+  review and the security review. One question in it waits for Mohsin (what runs as the
+  edge). Corrected 17 Dec 2026: E2 row 6 says when 428 answers (at validation, the same for
+  every ID) and when 412 does (only after the record was found).
 - Deciders: Mohsin, on the architect's recommendation. Needs security review (CLAUDE.md rule 5).
 - Story: ARCH-02a (#12). Builds on ADR 0001 (Zod is the source, `openapi.json` is generated),
   ADR 0003 (IDs and ticket numbers), ADR 0005 (Better Auth), ADR 0006 and 0007 (events, audit).
@@ -102,11 +108,16 @@ replaced. Read in the specification (github.com/standard-webhooks/standard-webho
 
 ## Amendment (ARCH-06, 11 Dec 2026): auth routes, the order of refusals, the hook order
 
-Accepted by Mohsin on 11 Dec 2026 with the step 2 plan and decisions D1 (a), D2 and D4 (a);
+Accepted by Mohsin on 11 Dec 2026 with the step 2 plan and decisions D1 (a), D2 and D4 (a)
+(replaced by D30 on 14 Dec 2026; E4 is unchanged by it; the hold rule is PRD TEN-01, held from
+the first sign-in with no grace period, and ADR 0005 K11 and K12 follow it once ARCH-09
+merges; corrected 15 Dec 2026, and on 17 Dec 2026, when this pointed at K11 and K12 alone,
+where K12 on `main` still gave the owner 24 hours);
 effective when this amendment merges. It records the step 2 answers the architect's plan of
 11 Dec 2026 numbers A2 and A8 (the contract side), A5 (401 or 404) and A9 (hook order); the
 decision log is `docs/planning/step2-decisions.md` on `plan/P0`. The rules
-here are E1 to E7; the sign-in rules they point to are K1 to K13 in ADR 0005.
+here are E1 to E9 (E8 and E9 added 15 Dec 2026); the sign-in rules they point to are K1 to K13
+in ADR 0005.
 
 **Corrected on 13 Dec 2026, before this amendment merged,** after the architect's review of the
 twelve refined step 2 stories: the two-factor gate has a slot in E3, a place in E2 row 3 and its
@@ -120,6 +131,44 @@ security review of PR #258: E4 gains item 3, so the verification hold and the tw
 also cover optional-session operations and the `/staff` socket, with one fitness row; E2 row 1
 names the refusal for a workspace not yet active (ADR 0005 K12); E2 says who places the
 origin-check refusal.
+
+**Corrected on 15 Dec 2026 (ARCH-08),** from the architect's two answer sets of that day on the
+step 2 stories: E2 places the origin refusal and the rate-limit refusals and names the CSRF
+refusal; E3 has nine slots, with one fitness row; E8 (the CSRF token) and E9 (how a request
+reaches the api) are new, with their fitness rows; N3 and N4 name the stories that own them;
+the check that no route exists outside the contract moves from TEN-01 to IAM-05. N4 is a
+lint rule with no exception, and `/readyz` names failing dependencies in `errors[].code`.
+
+**Corrected again on 15 Dec 2026 (ARCH-08), before these corrections merged,** after the code
+review and the security review of that day. E2: when a `subject` rule is checked, and the two
+answers slot 1 may give before row 1. E3: the nine hook names as identifiers, and "Slot 1 and
+the database" (a cache, one lookup at a time, a limit per address). E8: the cookie is set and
+cleared on named responses only and is never weakened; the header is matched against a
+pattern before the comparison; the client retries only as the same person. E9: the tunnel
+hands everything to the one edge; the api believes the client-address header only from the
+edge; no forwarded header reaches the api; `/readyz` reuses a result for 5 seconds.
+Each has its fitness row.
+
+**Corrected a third time on 15 Dec 2026 (ARCH-08), before these corrections merged,** after the
+second review of that day. E3, "Slot 1 and the database": the count per address is taken
+before the query and given back for a found host; the cache is keyed on the normalised host;
+a lookup has a statement timeout of 2 seconds. E9.5 and E9.6: the edge has a fixed address
+and the api believes the client-address header from that one address only; `cloudflared` has
+a network of its own, shared only with the edge; who on the machine can still call the edge
+is stated, with what it is worth before G4. Each has its fitness row.
+
+**Corrected on 17 Dec 2026 (ARCH-08), before these corrections merged,** after the code and QA
+review and the security review of the branch at `989ddbb`. E2: row 5 also covers a record the
+caller may not see, and a 412 is answered only after that check; the origin rule is written
+out (another workspace's subdomain is refused); a `subject` rule's 429 sits after row 4 and
+before row 5. E3, "Slot 1 and the database": operations with no workspace cost no lookup; the
+"one lookup at a time" check can now fail; what is not prevented names page loads. E7: the
+PRD already says 400. E8: how it relates to the PRD's "double-submit token", and a minimum
+length for the cookie-signing key. E9.1 and E9.3: the web server takes the workspace host
+from `Host` only, and the edge removes a caller's forwarded headers towards the web app too.
+N3: an allow-list, not a list of fields to drop; after the delta reviews of `87dbe3e` it also
+says when an error keeps its message, and adds a hook for the line's own text. Each new rule has its fitness row, or a
+clause in an existing one.
 
 Failures to prevent: an auth handler that owns no transaction, so the account, its audit row
 and its email event can part company; a refusal that tells one workspace about another; a 400
@@ -142,7 +191,7 @@ that describes a schema to a caller who has no right to the operation.
 | The ARCH-05 amendment, first fitness row | "(B's cookie on A's host: 404)" | E2: that request is 401. The 404 case is B's session on B's host with A's record ID |
 | Section 5 | "The list has 26 entries" | 26 today; three more join when their stories add them (E5). The list file is the count |
 | Section 10 and the ARCH-05 amendment (B2) | webhooks receive every event except the names listed | and except every `auth.*` type (E6) |
-| "Follow-up checks owned by later stories" | "the outbox helper story"; "the first IAM story with `recordAuditEvent`" | INFRA-09; INFRA-12 (ADR 0007 amendment) |
+| "Follow-up checks owned by later stories" | "the outbox helper story"; "the first IAM story with `recordAuditEvent`" | INFRA-09a (INFRA-09 until its split of 15 Dec 2026; corrected 17 Dec 2026); INFRA-12 (ADR 0007 amendment) |
 | Question 2 | every auth route "calls Better Auth's server API" | through its use case and the port (E1). `/api/auth/*` is still never mounted |
 
 - **E1. Auth operations (section 6).** An operation marked `servedBy: 'better-auth'` follows
@@ -159,26 +208,162 @@ that describes a schema to a caller who has no right to the operation.
   | 2 | A session operation with no session visible in this workspace. This includes **another workspace's cookie sent to this host** (RLS hides the row) and a deactivated person (ADR 0005 K9) | 401, the body identical to "no cookie" |
   | 3 | A held session (E4: email verification required, then two-factor enrolment required), the wrong audience, a missing capability | 403. When more than one applies, the first hook in E3's order answers |
   | 4 | Params, query, headers or body fail the schema | 400. It can only come after 3, because of E3 |
-  | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host | 404, identical to an unknown ID |
-  | 6 | `If-Match` missing or stale | 428 or 412, only after the record was found |
+  | 5 | **A record that is not in this workspace**, asked for by a valid session on its own host. Also a record in this workspace that this caller may not see: for example a ticket or a conversation outside an agent's ticket-access scope (PRD IAM-06 and section 17, "Scoped"), and a record that is not a customer's own (PRD section 17, "Own") (added 17 Dec 2026) | 404, identical to an unknown ID. The use case finds the record and checks that the caller may see it before it compares `If-Match` (row 6) and before any row 7 rule, so nothing it answers about a record the caller may not see differs from the answer for an unknown ID |
+  | 6 | `If-Match` missing, or stale | Missing is 428 `precondition_required`. It is a validation answer, part of row 4: the request is refused before the handler runs and before any record is read, so the answer is the same for every ID, whether the record exists or not. It is 428 only when the missing `If-Match` is the one thing wrong with the request: when the path, the body, the query or another header also fails its schema, the answer is row 4's 400 (Fastify checks them in that order, headers last, and stops at the first part that fails). Stale is 412 `precondition_failed`, only after the record was found, so after row 5 (corrected 17 Dec 2026: this row said 428 came "only after the record was found"). A 412 carries the current ticket (`StaleTicketProblem`), so it is answered only to a caller who has passed row 5's check for that ticket, the scope check included (added 17 Dec 2026) |
   | 7 | A rule that needs the body or the target record (an admin changing retention, resetting an admin's second factor, the owner rule, "already in this workspace") | 403, 409 or 422 from the use case, only after rows 4 and 5 |
 
-  A failed CSRF check is refused at step 3 as well, before the body is parsed; its status and
-  code are stated by the story that builds the CSRF plugin (IAM-05b). Where 429 and the
-  origin-check refusal sit is not fixed here; INFRA-11, which builds both, states it for each. Row 7 is the use case's, never a hook's (E3: no
-  hook reads the body): it calls the pure rule (`canResetTwoFactor`, `canChangeTenantSettings`
-  and the like) after validation and after the record is found, so such a 403 never comes
-  before a 400 or a 404. Where a story has several row 7 checks it fixes their order. The order
-  of row 7 against row 6 is not fixed here; the first story whose operation has both states it.
-- **E3. Auth hooks run before body validation.** Tenant context, session (or the visitor token:
-  section 5 has one auth hook that reads `access.kind`), verification hold, two-factor gate,
-  CSRF and capability run as `onRequest` hooks, in that order, before the body is parsed: six
-  slots. TEN-02 registers the order; the slots are filled by TEN-02 (tenant context), IAM-01a
-  (session), TEN-01 (verification hold), IAM-02a (two-factor gate), IAM-05b (CSRF) and IAM-05
-  (capability). None of them reads the body. A provider webhook is not one of them: it is verified on the raw bytes in
-  `preValidation` (finding M2, unchanged). **One transaction per use case, none per request**
-  (ADR 0005 K6): `tenant-context` only resolves the tenant ID; the session hook runs one short
-  `withTenant` to load the principal; the use case opens its own.
+  A failed CSRF check is refused at step 3 as well, before the body is parsed: 403
+  `csrf_failed` (E8; corrected 15 Dec 2026, the status and code were left to IAM-05b's story).
+
+  Where 429 and the origin refusal sit (corrected 15 Dec 2026; INFRA-11 builds both; this
+  replaces "is not fixed here"): both come after row 1 and before row 2. A request to an
+  unsafe public auth operation whose origin is not the allowed one (the origin rule below)
+  is 403 `origin_not_allowed` first. Then an exceeded `ip`
+  rule is 429 `rate_limited`, or 503 `unavailable` when the counter store does not answer.
+  Both come before the session lookup, so before any 401. An exceeded `workspace` rule is 429
+  after row 3 and before row 4. A `subject` rule (a value from the body or the signed-in
+  person) is the handler's, after row 4 and before row 5: the handler checks it before it
+  calls the use case, so before a transaction is opened, before a record is read and before
+  a password or a token is hashed (added 15 Dec 2026; corrected 17 Dec 2026: this said "at
+  row 7's place", which is after the 404). So a 429 from an `ip` or a `workspace` rule always
+  comes before 400; only a `subject` rule's 429 comes after it, and before any 404. One refusal can come
+  before row 1 itself: for a host the api has not looked up lately, slot 1 may answer 429
+  `rate_limited` or 503 `unavailable` without asking the database (E3, "Slot 1 and the
+  database"; added 15 Dec 2026). The same 503 answers a host lookup that times out or fails
+  (added 15 Dec 2026).
+
+  **The origin rule** (corrected 17 Dec 2026: this said only "a cross-site request", and a
+  page on another workspace's subdomain is same-site; the rule is the architect's answer of
+  15 Dec 2026 to INFRA-11, recorded here). INFRA-11 builds it in slot 2.
+  1. **The allowed origin** of an operation with `base: 'api'` is
+     `<scheme>://<subdomain>.<APP_BASE_DOMAIN>`: the subdomain is the stored one of the
+     workspace slot 1 resolved, never text from `Host`, a forwarded header or `Origin`. For
+     an operation with `base: 'apex'` it is `<scheme>://<APP_BASE_DOMAIN>`. There is no port
+     unless `APP_BASE_DOMAIN` carries one. `<scheme>` is `https`; it is `http` only when
+     `APP_SCHEME=http`, which `config/env.ts` refuses when `NODE_ENV=production`
+     (`APP_BASE_DOMAIN` is the setting ADR 0005 names; INFRA-11 adds `APP_SCHEME`).
+  2. **With an `Origin` header** it alone decides. The value is parsed with
+     `new URL(value).origin` and compared as a string with the allowed origin. A repeated,
+     unparsable or `null` value, another scheme, port or host, and a look-alike suffix are
+     all refused. **A sibling subdomain is another workspace and is refused**, although a
+     browser calls it same-site.
+  3. **With no `Origin` header**, a request that carries `Sec-Fetch-Site` is refused unless
+     the value is `same-origin` (`same-site`, `cross-site` and `none` are refused). A
+     request with neither header passes this check: a browser sends one of the two on every
+     unsafe request, so the caller is a script of its own, which the `ip` rules and the
+     credentials stop, not this check.
+
+  Row 7 is the use case's, never a hook's (E3: no hook reads the body): it calls the pure
+  rule (`canResetTwoFactor`, `canChangeTenantSettings` and the like) after validation and
+  after the record is found, so such a 403 never comes before a 400 or a 404. Where a story
+  has several row 7 checks it fixes their order. The order of row 7 against row 6's 412 is
+  not fixed here; the first story whose operation has both states it. (Corrected
+  17 Dec 2026: this said "against row 6"; row 6's 428 is fixed, before the handler.)
+- **E3. Auth hooks run before body validation.** Tenant context, origin check, rate limit (`ip`
+  rules), session (or the visitor token: section 5 has one auth hook that reads `access.kind`),
+  verification hold, two-factor gate, CSRF, capability and rate limit (`workspace` rules) run as
+  `onRequest` hooks, in that order, before the body is parsed: nine slots. TEN-02 registers the
+  nine names in order; the slots are filled by TEN-02 (tenant context), INFRA-11 (origin check
+  and both rate-limit slots), IAM-01a (session), TEN-01 (verification hold), IAM-02a (two-factor
+  gate), IAM-05b (CSRF) and IAM-05 (capability). (Corrected 15 Dec 2026: this list had six
+  slots and did not place the origin check or the rate limits.)
+
+  | Slot | Hook name | What it does | Filled by |
+  | --- | --- | --- | --- |
+  | 1 | `tenantContext` | tenant context | TEN-02 |
+  | 2 | `originCheck` | origin check | INFRA-11 |
+  | 3 | `rateLimitIp` | rate limit, `ip` rules | INFRA-11 |
+  | 4 | `sessionOrVisitorToken` | session, or the visitor token | IAM-01a |
+  | 5 | `verificationHold` | verification hold | TEN-01 |
+  | 6 | `twoFactorGate` | two-factor gate | IAM-02a |
+  | 7 | `csrfCheck` | CSRF (E8) | IAM-05b |
+  | 8 | `capabilityCheck` | capability | IAM-05 |
+  | 9 | `rateLimitWorkspace` | rate limit, `workspace` rules | INFRA-11 |
+
+  The hook names are identifiers, not descriptions (added 15 Dec 2026). TEN-02 keeps the nine,
+  in this order, in one frozen list, `ON_REQUEST_SLOTS`, in `apps/api`, and registers one
+  named function per slot; the function's `name` is the hook name. A slot whose story has not
+  merged is a function of that name that does nothing. A later story fills in its own slot
+  and never adds, renames or moves one: a tenth slot is a change to this ADR.
+
+  None of them reads the body. A provider webhook is not one of them: it is verified on the
+  raw bytes in `preValidation` (finding M2, unchanged). **One transaction per use case, none
+  per request** (ADR 0005 K6): `tenantContext` (slot 1; the name corrected 15 Dec 2026) only
+  resolves the tenant ID; the session hook runs one short `withTenant` to load the principal;
+  the use case opens its own.
+
+  **Slot 1 and the database (added 15 Dec 2026).** Slot 1 runs before every limit, and
+  finding the workspace from the host is a query (`resolve_tenant_by_subdomain`, ADR 0005).
+  A flood of made-up workspace hosts must not be able to use up the connection pool that
+  every workspace shares.
+
+  **Operations with no workspace (added 17 Dec 2026).** An operation with `base: 'root'`
+  (the health checks) or `base: 'apex'` (workspace signup and the inbound email webhook) has no workspace. For it slot 1
+  runs no lookup, reads and writes no cache entry, takes nothing from the address's count,
+  sets no tenant, and never answers 404, 429 or 503. Slot 1 reads the base from the contract
+  operation of the matched route. The three rules below are for `base: 'api'` only.
+
+  Three rules:
+  1. **A cache.** Slot 1 looks a host up through a cache in the api process that remembers
+     both a found workspace and "no such workspace". Its key is the normalised host: the
+     `Host` header's host name in lower case, with no port and no trailing dot. Slot 1
+     normalises once and uses that one string for the cache, for sharing a query (rule 2),
+     for the subdomain it hands the query and for the entry a handler deletes, so two
+     spellings of one host are one entry and one query (added 15 Dec 2026). The cache holds
+     at most 10,000 entries and drops the least recently used one first. A found entry is
+     used for at most 60 seconds and a not-found entry for at most 10 seconds, by an injected
+     clock. So 60 seconds is the longest a suspended, renamed or newly activated workspace is
+     served on its old answer. The handler of an operation that creates a workspace, or
+     changes its subdomain or its activation, deletes that host's entry once its use case has
+     returned (TEN-01: signup and email verification), so the signup journey never waits for
+     the cache.
+  2. **One lookup at a time.** Lookups the cache cannot answer run one after another, so host
+     lookups hold at most one pooled connection per process. Requests for the same host
+     share one query. When 100 lookups are already waiting, the next is answered 503
+     `unavailable` at once. Each lookup runs under a Postgres statement timeout of 2 seconds,
+     set for that lookup only (`SET LOCAL statement_timeout` in the lookup's own short
+     transaction, never on the pool), so one stuck query cannot hold the line. A lookup that
+     times out or fails is answered 503 `unavailable`, for every request that shares it, and
+     nothing is cached (added 15 Dec 2026).
+  3. **A limit per address.** The rule is `host_lookup_ip`, in INFRA-11's limiter: 30 per
+     client address per minute. The address is `request.clientIp`, which INFRA-11 makes
+     readable in slot 1. The order is cache, count, line, query. For a request the cache
+     cannot answer, slot 1 first takes one from the address's count, in one atomic step in
+     the counter store (add one and read the new total in a single operation, never a read
+     followed by a write), before the request joins the line of rule 2. If the new total is
+     over 30, the request is answered 429 `rate_limited` without a query. Otherwise the
+     lookup goes ahead, and slot 1 gives the one back, again in one atomic step, only when
+     the query finds a workspace. A not-found answer, a refusal and a failed lookup are not
+     given back. So a burst is counted before its first query, and traffic to real
+     workspaces holds a count only until its lookup returns. (Corrected 15 Dec 2026: the count
+     rose only after a query had found no workspace, so requests sent together all passed
+     the check before any of them was counted.) If the counter store does not answer, the
+     lookup goes ahead, and a give-back that fails is dropped: this limit fails open, unlike
+     the `ip` rules of slot 3, because failing closed here would take every workspace down
+     with the counter store. The limit counts requests from browsers and other outside
+     callers only: those whose socket peer is inside `TRUSTED_PROXY_CIDR`, or every request
+     when `TRUSTED_PROXY` is off (E9.6). A call the web server makes while it builds a page is
+     bounded by rules 1 and 2 alone, because all such calls come from one address and would
+     share one count.
+
+  TEN-02 builds rules 1 and 2, and INFRA-11 adds rule 3. Options: a limit with no cache
+  (every request to a busy workspace still costs a query); the cache in Valkey (a network
+  call on every request to save a query on an indexed column, and shared state to clear);
+  the cache in the process (chosen). Forecast: prevents an anonymous flood from stalling
+  every workspace. Cheap to change (one plugin). G4: the cache and the line are state inside
+  one process, on purpose. Each api instance has its own, nothing has to be shared, and the
+  cost is the 60 seconds above; it does not block the move. Not prevented: a flood from many
+  addresses, or from one address through page loads (rule 3 does not count the web server's
+  calls; corrected 17 Dec 2026, this named only many addresses), can fill the line of rule 2
+  with made-up hosts, and real hosts that are not in
+  the cache then wait or get 503 while cached ones are served. Revisit when that is seen,
+  with a limit at the edge in front of the api; the G4 checklist carries the row "limit
+  made-up hosts at the edge". Accepted with the count-first order of rule 3
+  (added 15 Dec 2026): when more than 30 requests from one address are in flight at the same
+  moment, all for hosts the cache cannot answer, the 31st gets 429 even if every host is
+  real. Each count comes back when its lookup returns, within milliseconds. An office behind
+  one address meets this only if 31 of its requests arrive in the instant its host's
+  60-second entry has run out.
 - **E4. Held sessions: two marks, both default deny.**
   1. **Unverified accounts.** `SessionUser` gains `email_verified`. A session operation may be
      marked `allowed_while_unverified`; every unmarked one answers 403
@@ -222,8 +407,283 @@ that describes a schema to a caller who has no right to the operation.
 - **E6. No `auth.*` event is a webhook event.** `WEBHOOK_EXCLUDED_EVENT_TYPES` holds every type
   that starts with `auth.`, and the spec lint fails one that is missing (ADR 0006 J1 and J2).
 - **E7. A request body naming another workspace's ID is a 400** (D2, 11 Dec 2026): `tenant_id`
-  is an unknown key like any other (section 2). No special check is added. PRD TEN-02 still
-  says 422 on `main` until the step 2 PRD pull request merges; TEN-02 is not Ready before that.
+  is an unknown key like any other (section 2). No special check is added. PRD TEN-02 says 400
+  as well (read on `main`, 17 Dec 2026; this rule said the PRD still answered 422).
+- **E8. The CSRF token is derived from the session, never stored, and never compared with a
+  cookie** (added 15 Dec 2026; IAM-05b builds it).
+
+  **How this relates to the PRD (added 17 Dec 2026).** PRD section 15, Conventions, says
+  "CSRF double-submit token on unsafe methods". E8 is that pattern in its signed,
+  session-bound form (OWASP's "signed double-submit cookie"): the token is submitted twice,
+  in the cookie that carries it to our page and in `X-CSRF-Token`, but the server checks the
+  header against the value it recomputes, never against the cookie. Every request E8 refuses
+  that a plain cookie-against-header comparison would accept is one PRD IAM-05 already
+  refuses ("the CSRF token of another session"). The PRD line is not changed here, and E8
+  does not decide how it should read: whether it is reworded is Mohsin's (the question of 17 Dec 2026 after the fitness table).
+  If he reads the line as requiring the cookie comparison itself, this rule stops and is
+  redesigned, because the PRD outranks it.
+  1. **Generation.**
+     `token = base64url(HMAC-SHA-256(csrfKey, "csrf:v1:" + tenant_id + ":" + session_id))`,
+     43 characters, no padding. `csrfKey` is 32 bytes from
+     `crypto.hkdfSync('sha256', cookieSigningKey, '', 'helpdesk/csrf/v1', 32)`, computed once at
+     start-up: no new secret, and the cookie-signing key is never used directly for a second
+     purpose. `session_id` is `auth_session.id`, never the session token. The workspace is in
+     the message because `auth_session`'s key is `(tenant_id, id)`. Both IDs go into the
+     message as lower-case UUID text with hyphens, 36 characters, which is the form Postgres
+     returns; the known-answer test depends on it.
+
+     **The key has a minimum length** (added 17 Dec 2026). Every token rests on the
+     cookie-signing key, so `config/env.ts` refuses to start when that key, as the bytes
+     handed to `hkdfSync`, is shorter than 32 bytes. The placeholder for it in
+     `.env.example` is shorter than 32 bytes, so a copied example file does not start
+     either, and the code needs no list of forbidden values. A test cannot tell a long
+     guessable key from a random one; the G4 checklist row for the secrets manager (ADR 0005)
+     covers where the real key comes from.
+  2. **Delivery.** The `csrf` plugin sets the cookie `__Host-helpdesk-csrf` (`Secure`, `Path=/`,
+     `SameSite=Lax`, no `Domain`, not `HttpOnly`, no `Max-Age`) on two kinds of response and
+     on no other (corrected 15 Dec 2026: it was set on any response to a request with a
+     principal, which could put the token on a public read that a cache keeps and hands to
+     someone else):
+     - the 200 of `getSession`;
+     - every response that sets the session cookie: the last step of sign-in, the replace of
+       ADR 0005 K8.2, an accepted invitation, and any later operation that creates a session.
+
+     It clears the cookie on the response of `signOut` and on every 401 answered to a
+     `session` operation (E2 row 2). The plugin never reads the cookie. It sets and clears
+     without looking at what the request carried, so no answer depends on a cookie a
+     neighbouring workspace's page could have planted. Every response that sets or clears the
+     cookie carries `Cache-Control: no-store`. No other response carries it. In particular
+     an optional-session operation never sets or clears it, so a held or gated person there
+     (E4.3) gets exactly the headers of a request with no cookie. The cookie only carries the
+     value to our own page.
+
+     **The cookie is never weakened** (added 15 Dec 2026). The names and attributes of this
+     cookie and of the session cookie are constants in the code. No environment variable,
+     flag or build setting removes `Secure` or the `__Host-` prefix. If a browser refuses such
+     a cookie on the local plain-http address, the local edge serves HTTPS (E9.5); nothing
+     about the cookie changes.
+  3. **Comparison.** On every unsafe method (`POST`, `PUT`, `PATCH`, `DELETE`) of a `session`
+     operation, and of a `session: 'optional'` operation when a principal is still present
+     after the hold and the gate (E4.3): recompute the token from the principal's workspace and
+     session ID; read `X-CSRF-Token`; refuse unless it is one string that matches
+     `^[A-Za-z0-9_-]{43}$`; then require
+     `crypto.timingSafeEqual(Buffer.from(header, 'ascii'), Buffer.from(expected, 'ascii'))`.
+     The pattern check comes first. After it both values are 43 ASCII bytes, so the
+     comparison cannot throw and there is no text encoding left to choose. (Corrected
+     15 Dec 2026: this checked "length in bytes exactly 43" and named no encoding. Run on
+     Node 26.14: `timingSafeEqual` throws on unequal byte lengths, and a 43-character value
+     holding one non-ASCII character is 44 bytes in UTF-8.) **The cookie is never read by the
+     check**, so a cookie planted from another subdomain proves nothing. The token is never
+     taken from the query string or the body. Refusal: 403 `csrf_failed`, in the CSRF slot of
+     E3, before the body is parsed. Safe methods are not checked and never change state.
+  4. **Rotation.** None on a timer and none per request: the token lives exactly as long as its
+     session row. A new session (sign-in, the replace of ADR 0005 K8.2, an accepted invitation)
+     has a new ID and so a new token; a deleted session has no principal and is answered 401
+     first (E2 row 2). Changing the cookie-signing key changes every token. The web client, on
+     `csrf_failed`, calls `getSession` once. It retries the change once, and only if
+     `getSession` answers with the same user ID the page holds. If the ID differs or there is
+     no session, it drops the change and reloads the page: another tab may have signed in as
+     someone else, and the change must not run as that person (corrected 15 Dec 2026: it
+     retried without comparing).
+  5. The header and the cookie are on the logger's redaction list.
+
+  Options: an HMAC of the session ID, recomputed (chosen: no storage, no per-process state, so
+  several API instances agree at G4; safe against a planted cookie); a random cookie compared
+  with the header (OWASP marks the naive form as discouraged: anyone who can write a cookie on
+  the domain passes); a token column on the session row (state for no gain); the origin check
+  alone (INFRA-11 builds one, for unsafe public auth operations only; D11's scenarios require
+  the token on signed-in changes as a second layer). OWASP's signed recipe adds a random value
+  to the message; it is left out because the server recomputes the expected value from its own
+  session row and trusts nothing in the cookie. Forecast: prevents a page on one workspace's
+  subdomain, which is same-site and so not stopped by `SameSite=Lax`, making a signed-in
+  change. Cheap to change (one plugin, one client line; `v1` is in the message). Revisit if
+  workspaces move to their own registrable domains. Not verified (15 Dec 2026): that every
+  browser accepts a `__Host-` `Secure` cookie on the local plain-http host; INFRA-02b's local
+  set-up checks it, together with the session cookie, which has the same question. If one
+  refuses, item 2 decides: HTTPS locally, never a weaker cookie.
+- **E9. One edge splits each host's paths between the api and the web app; neither app relays
+  a browser's request to the other** (added 15 Dec 2026, ARCH-08). Until now no record said how
+  `/api/v1` on a workspace host reaches the api container. Failure to prevent: an api that sees
+  a relay's `Host` and a relay's address instead of the caller's, so the workspace would have
+  to come from a forwarded header anyone can write, and every caller would share one
+  rate-limit count.
+  1. **The edge** is the one process that splits the paths of a workspace host or the apex
+     host. It sends a request to the api container when the path is `/api/v1`, starts with
+     `/api/v1/` or `/socket.io/`, or is exactly `/healthz` or `/readyz` (the contract's three
+     bases, section 2, and ADR 0009's socket path). Every other path goes to the web
+     container. The request is forwarded as it came: the same `Host`, path and headers,
+     WebSocket upgrades included, with one exception. The edge sends the api no `Forwarded`,
+     `X-Forwarded-*` or `X-Real-IP` header: its configuration removes any the caller sent and
+     any the edge software would add by itself. The api reads none of them, and Fastify's
+     `trustProxy` stays `false`. (Corrected 15 Dec 2026: this said "the edge adds no header
+     that names the caller", which a proxy's defaults do not keep.) Towards the web container
+     the edge also removes every such header, whoever added it, `X-Forwarded-For` and
+     `X-Forwarded-Host` included. The one possible exception is an `X-Forwarded-Proto` of
+     its own, which INFRA-02b settles (Next.js may need one to build an https address; not
+     verified); if it sends one, the value is the edge's, never the caller's (added 17 Dec
+     2026; corrected that day: the rule let the edge add an `X-Forwarded-For` of its own,
+     which the check row forbids).
+     The web container's own
+     `/healthz`, which its compose health check uses, is asked inside the container and never
+     through the edge.
+  2. **No relay in the apps.** `apps/web` has no rewrite, proxy file or route handler that
+     forwards a browser's request to the api, and `apps/api` serves no page. The browser calls
+     the api on the page's own origin with a relative address
+     (`createApiClient({ baseUrl: '/api/v1' })`), so cookies, `Origin` and the CSRF token (E8)
+     behave locally as they will in the cloud.
+  3. **Server-side calls are not relays.** Next.js server code (server rendering,
+     `session.server.ts`) calls the api container straight over the internal network, at the
+     address in `API_INTERNAL_URL`, with the workspace host as its `Host` header and the
+     browser's cookie. The workspace host is the `Host` header of the browser's request as
+     the web server received it, never `X-Forwarded-Host` or any other forwarded header
+     (added 17 Dec 2026). From the browser's request it copies the `Cookie` header and the
+     request ID, and nothing else. It never passes on `CF-Connecting-IP`, `Forwarded`,
+     `X-Forwarded-*`, `X-Real-IP` or `Origin`. Every server-side call goes through one
+     server-only module in `apps/web/src/lib/` that builds its headers this way (added
+     15 Dec 2026). Such a call carries no `Origin` and comes from the web container's address,
+     which is outside the range of item 6, so the api never takes a client address from it.
+     It is therefore never an operation that has an `ip` rule or the origin check: those are
+     called by the browser only (INFRA-11). The later story that builds the PRD's default API
+     limits must say how a server-side call is counted before it adds an `ip` rule to an
+     operation the web server calls.
+  4. **What the api sees, place by place.** `request.clientIp` and `TRUSTED_PROXY` are
+     INFRA-11's; this table says what they mean once the route is fixed.
+
+     | Where | The edge | The api's socket peer | `TRUSTED_PROXY` | The client address |
+     | --- | --- | --- | --- | --- |
+     | The compose stack on a developer's machine and in CI | the compose service `edge` (item 5) | the `edge` container: one address for every caller | `true`, with the range of item 6; both set in the compose file | the `CF-Connecting-IP` the caller sent, else the edge's address |
+     | The demo on the Mac mini, until G4 | the same compose service `edge`. `cloudflared` (`infra/tunnel/`; the tunnel is in the stack, ADR 0001) has one rule, which hands every request for the product's host names to `edge`, and the 404 catch-all. It does not split paths | the `edge` container | the same | `CF-Connecting-IP`, which Cloudflare sets. That Cloudflare replaces a value the caller planted is proved on the live tunnel before the api is shown through it (check below) |
+     | `pnpm dev`: processes on the host, no containers | the same edge software, started by the dev script, listening on 127.0.0.1 | 127.0.0.1 | `false`, the default in code and the value in `.env.example` | the socket address, so all local callers share each `ip` count |
+     | The cloud, from G4 | the load balancer's path rule, with or without Cloudflare in front | the load balancer | `true` only when the header read is one the edge itself sets and overwrites. A managed load balancer has more than one address (as I understand it; no provider is chosen), so the one-address rule of item 6 is changed at G4 by an amendment to this ADR, never by a setting (corrected 15 Dec 2026: this said "with the load balancer's range") | decided at G4 (a checklist row): the header and the range must match the edge really in front |
+
+     (Corrected 15 Dec 2026, taking the security review's suggestion: on the demo the tunnel
+     split the paths itself, a second copy of the split that a test had to keep in step with
+     the first. Now there is one split, in one file, and the api has one peer everywhere
+     before G4. Cost: one more local hop on the demo.)
+  5. **The edge service, and who can reach the api** (corrected 15 Dec 2026, twice: this item
+     first said "nothing reaches the api except through an edge", then that a process on the
+     machine reaches it only through the edge; neither was true for containers).
+     - `docker-compose.yml` has a service named `edge` (INFRA-02b). It is the only service
+       that publishes the product's port on the host (3000, the port the compose file already
+       keeps for the web app), bound to 127.0.0.1. `api` and `web` publish no host port. So
+       nothing outside the machine reaches the api except through Cloudflare and the edge.
+     - Compose has four networks for this. `front` holds exactly `edge` and `api`; its
+       address range is fixed in the compose file (a private /28 that INFRA-02b picks), it
+       is IPv4 only, and `edge` has one fixed address inside it (`ipv4_address`, also picked
+       by INFRA-02b).
+       `pages` holds exactly `edge` and `web`. `tunnel` holds exactly `edge` and, once it is
+       in the stack, `cloudflared`, which is on no other network: the tunnel can open a
+       connection to the edge and to nothing else in the stack. The default network holds
+       everything else, `api` and `web` included, and neither `edge` nor `cloudflared`. So
+       the edge has no route to Postgres, Valkey or storage, and `edge` and `api` share
+       exactly one network, which is why the api always sees the edge at its fixed `front`
+       address. (Corrected 15 Dec 2026: there were three networks, `cloudflared` sat on
+       `front`, and the edge had no fixed address.)
+     - **Who can open a connection to the api without the edge.** Every container on the
+       default network: the web app, and images we did not write (the mail catcher, the
+       model runner, the observability stack). On Linux also a process on the host, which
+       can connect to a container's own address; the api then sees a network's gateway
+       address as its peer (as I understand it; not run). The api answers all of them and
+       believes nothing they say about the caller's address, because none of them has the
+       edge's address (item 6).
+     - **Who can call the api through the edge, besides a browser.** A process on the
+       machine, at `127.0.0.1:3000`. On Docker Desktop (the Mac mini, a developer's Mac)
+       also any container of the stack, at `host.docker.internal:3000`, which Docker Desktop
+       hands to the host's own 127.0.0.1 (as I understand it; not run). On Linux a container
+       cannot reach a port published on 127.0.0.1 (as I understand it; not run). INFRA-02b
+       records what really happens on both (check below). The edge passes
+       `CF-Connecting-IP` on from whoever calls it, so such a caller is believed about its
+       own address. "What this accepts" in item 6 says what that is worth.
+     - Outside containers (`pnpm dev`, a test that starts the app) the api, the web server
+       and the edge listen on 127.0.0.1 only. The listen address `0.0.0.0` appears only in
+       the `environment` of a compose service, and of the deployment at G4. It is never a
+       default in code, never in a `package.json` script and never in `.env.example`. The
+       name of the api's listen-address variable is fixed in TEN-02's `env.ts`. INFRA-02b
+       says how `pnpm dev` starts the edge so that it reaches two processes bound to
+       127.0.0.1 (on Linux a container cannot, as I understand it; not run), and it may not
+       widen the listen address to do so.
+     - What `edge` runs is Mohsin's to accept (question below), because it adds a piece to
+       the stack: recommended, Caddy 2 as one more pinned image with a config file in
+       `infra/edge/`; the fallback with no new image is a short Node script of our own on the
+       `node` image compose already pins. One condition holds for either (added 15 Dec 2026):
+       if INFRA-02b finds a browser that refuses the cookies of E8.2 on plain http, the local
+       edge serves HTTPS. The service name, the published port and items 1 to 4 are the same
+       either way.
+  6. **When the api believes `CF-Connecting-IP`** (corrected 15 Dec 2026: the flag alone
+     believed the header from any caller that could open a connection; corrected again
+     15 Dec 2026: the believed range was all of `front`, wider than the edge). Two things
+     must both hold: `TRUSTED_PROXY` is `true`, and the socket peer's address is the one
+     address in `TRUSTED_PROXY_CIDR`. Otherwise the client address is the socket address,
+     whatever the request's headers say. `TRUSTED_PROXY_CIDR` holds exactly one address,
+     written with its full prefix: `/32` for IPv4, `/128` for IPv6. With the flag `true` and
+     the value missing, malformed, a list, or any wider range (a shorter prefix), the api
+     refuses to start. Before the comparison the peer's address is normalised: an
+     IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, the form Node reports on a socket that
+     listens on `::`) counts as the IPv4 address `a.b.c.d`. The compose file sets both in the
+     `api` service's `environment`; the value is the fixed `front` address of `edge` followed
+     by `/32`. `.env.example` holds `TRUSTED_PROXY=false` and an empty value, with this
+     reason, so a copied file believes nobody. TEN-02's `env.ts` declares both names;
+     INFRA-11 reads them. The variable keeps its name: at G4 it may hold a range again, by an
+     amendment (item 4).
+
+     **E2E runs and the `ip` rules.** On one machine every caller has the same socket address
+     whichever way a request is routed, so with the flag off all tests would share each `ip`
+     count (TEN-01's 5 signups per address per hour would be used up by the first five, for
+     every run in that hour). E2E runs against the compose stack, where the flag is on, and
+     the Playwright fixture sends each test its own address in `CF-Connecting-IP`, one /64 per
+     test from the documentation range `2001:db8::/32`. No limit is changed and no switch
+     turns the limiter off for tests.
+
+     **What this accepts** (corrected 15 Dec 2026: this named only a process on the machine).
+     Until G4 the header is believed from whoever can call the edge, and that is more than
+     browsers (item 5): a process on the machine at `127.0.0.1:3000` and, on Docker Desktop,
+     a container of the stack at `host.docker.internal:3000`, an image we did not write
+     included. Each can write the header and so choose the address its own requests are
+     counted under. That gets it past the limits that count by address (signup, sign-in
+     attempts, `host_lookup_ip`) and puts an address of its choosing in the audit rows its
+     own requests cause. It gets no session, no row of any workspace and no way round RLS or
+     a capability check. It is a program already running on a developer's machine or on the
+     Mac mini, and the data there is demo data until G4 (CLAUDE.md rule 7). It is not closed
+     before G4, because the e2e fixture above uses the same path. A caller from outside
+     arrives through Cloudflare, which sets the header (item 4). `pnpm dev` is outside the
+     static test over `docker-compose.yml`: there the api listens on its own port on
+     127.0.0.1, any local process can reach it without the edge, and the flag is off. The
+     cloud's values are set on purpose at G4 (item 4), and the G4 checklist row must show
+     that no caller except the real edge has its header believed.
+  7. Presigned file links are outside this split: the browser reaches storage at
+     `S3_PUBLIC_ENDPOINT` (ADR 0004).
+  8. **`/readyz` answers from a result at most 5 seconds old** (added 15 Dec 2026). It is
+     public on every host, and each fresh answer costs three dependency checks. The api
+     starts at most one set of checks in any 5 seconds, by an injected clock. A request that
+     arrives in between, or while a set is running, gets that set's result. So a flood of
+     `/readyz` costs one set of checks per 5 seconds for each api process. The alternative,
+     not routing `/readyz` from outside, was not taken: it protects one edge's configuration,
+     and this protects every place the api runs.
+
+  | Option | For | Against |
+  | --- | --- | --- |
+  | An edge that splits by path: the compose `edge` locally and on the demo, where the tunnel hands it everything; a load balancer rule at G4 (chosen) | The api gets the caller's `Host` and one known peer; local, demo and cloud have the same shape; WebSocket and streams pass through untouched | One more service to run locally and on the demo, and one more hop on the demo |
+  | A Next.js rewrite in `apps/web` | Nothing new to run | Read in the Next.js source (`proxy-request.ts`, `canary` branch, 15 Dec 2026): a rewrite to another server replaces `Host` with the destination's and puts the original in `x-forwarded-host`, and sends no client address. The api would have to trust a forwarded host to find the workspace, and every caller would arrive from the web container. Every api call, stream and socket would also pass through the page server |
+  | Two origins locally (pages on one port, the api on another) with a CORS rule | Nothing new to run | A cross-origin rule and cookie behaviour that exist only on a developer's machine: the origin check and the CSRF token would be tested on a shape production never has |
+  | The api in front, relaying pages to the web app | One published port | The most sensitive process carries page traffic; a new proxy dependency inside `apps/api` |
+
+  **Forecast.** Prevents the failure above. Cost: one small container locally and on the demo
+  (INFRA-02b measures it and counts it in the 1.12 GiB left for the apps) or one script; on
+  the demo one tunnel rule; no money. Cheap to change until the first page calls the api,
+  expensive after: every e2e test and the cookie, origin and CSRF rules then assume one
+  origin. G4: nothing here blocks the move; it maps to one path rule on a load balancer. One
+  rule changes on purpose then: a managed load balancer has more than one address, so the
+  one-address check of item 6 is amended at G4, in this ADR and in `env.ts` (one validation
+  and its test; corrected 15 Dec 2026). The `/readyz` result of item 8 is
+  state inside one process on purpose: readiness is each instance's own. Revisit when the api
+  moves to its own host name (then CORS and the cookie scope are designed, not improvised).
+  Inferred, not run: that `cloudflared` passes `Host` and WebSocket upgrades through unchanged
+  and that Cloudflare overwrites a caller's `CF-Connecting-IP` (the live-tunnel check below
+  proves or refutes both); what the chosen edge software adds to a request by default (the
+  stub-upstream check below holds it, whatever the software); that Caddy can serve HTTPS
+  locally from a certificate authority of its own. Read in Cloudflare's documentation
+  (15 Dec 2026): ingress rules match by host name, with a leading wildcard, and must end with
+  a catch-all rule.
 
 **Forecast.** Prevents the three failures above. Cost of changing later: E1 and E2 are cheap;
 E3 is expensive after the first ten routes, because every handler and test then assumes the
@@ -237,16 +697,61 @@ fail closed: an operation nobody marked is refused, not exposed. G4: nothing her
 | B's session on B's host with A's record ID: 404, byte-identical to an unknown ID; A's rows are unchanged; A's own request succeeds | TEN-02 (the generated leak test, ADR 0002), IAM-05, and the enabler story of ADR 0014 section 17 for conversation operations | the status or the body differs, or A's row changes |
 | An agent's malformed body to an admin operation is 403, not 400 | IAM-05 | the answer is 400 |
 | A refusal that needs the body or the record (E2 row 7) comes after 400 and after 404: an admin's malformed body to an operation whose use-case rule would refuse them is 400; another workspace's record ID is 404, not 403, and that record is unchanged | IAM-05 (a test handler that calls the pure rule after validation), IAM-02b (the reset route) | a use-case 403 is returned before the schema or the record was checked, or the 403 tells B's record from an unknown ID |
+| E2 row 6, the 428 half (added 17 Dec 2026; a test operation registered through `registerContract` with a required `If-Match`, a spy on its handler). `If-Match` missing and nothing else wrong: 428 `precondition_required`, byte-identical for an ID that exists, an unknown ID and another workspace's ID, and the handler never ran. `If-Match` missing together with a malformed path ID, a malformed body, or a malformed `Idempotency-Key`: 400 each time, never 428 | TEN-02 | a 428 differs between IDs, a handler runs, or a second fault still answers 428 |
+| E2 rows 5 and 6, the 412 half (added 17 Dec 2026). An update with a well-formed but stale `If-Match`, sent for an unknown ID and for another workspace's ticket ID: 404 both times, byte-identical, and that ticket is unchanged. The same update from an agent whose ticket-access scope leaves the ticket out: 404, byte-identical to the unknown ID, with no field of the ticket in the body, and the ticket is unchanged. The same update from an agent who may see the ticket: 412 with the current ticket | TKT-01a (the first operation with `If-Match`: unknown ID, other workspace, the 412), IAM-06 (the agent out of scope) | a stale update answers 412, or any ticket field, to a caller who may not see the ticket |
+| The origin rule (E2; added 17 Dec 2026; two workspaces A and B on the test base domain). To a test handler on the contract operation `signIn`, on A's host (IAM-01a builds the real one): `Origin` of A's own origin passes on to the next hook; B's origin is 403 `origin_not_allowed`, and so are the apex origin, A's origin with another scheme or port, a look-alike host that ends in A's host, `null`, and the header sent twice; B's origin is still refused when the request also carries an `X-Forwarded-Host` naming B's host. With no `Origin`: `Sec-Fetch-Site: same-origin` passes, `same-site`, `cross-site` and `none` are each 403, and a request with neither header passes. To a test operation with `base: 'apex'`: the apex origin passes and A's origin is 403. No refusal body holds the header's value. With `NODE_ENV=production` and `APP_SCHEME=http` start-up fails | INFRA-11 | another workspace's page, or any origin but the allowed one, reaches a public auth handler |
+| A `subject` rule's place (E2; added 17 Dec 2026; a test operation with a `subject` rule already used up, a spy on the use case): with a valid body and an unknown record ID the answer is 429 `rate_limited`, not 404, and the use case never ran; with a malformed body it is 400, not 429 | INFRA-11 | the 429 waits for the record lookup, or comes before validation |
 | A held session gets 403 on every unmarked session operation, generated from the contract; nothing changes at B | TEN-01 | an unmarked operation answers |
 | A staff person with no confirmed second factor gets 403 `two_factor_enrolment_required` on every session operation not marked `allowed_without_two_factor`, in a test generated from the contract over every session operation whatever its audience; the five marked operations answer; a customer in the same state is not gated; the gate opens no transaction (the pool-of-one test) | IAM-02a | an unmarked operation answers, a sixth operation carries the mark, a customer is gated, or the gate takes a connection |
-| On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
+| On an operation with `session: 'optional'` (a test handler on the real contract operation `getHelpCenterArticle` until KB-07 ships it, as in ADR 0002's testing note), the cookie of a held person (a customer with `is_verified` false, in an active workspace) and the cookie of a gated person (staff with `two_factor_enabled` false) each get the answer a request with no cookie gets: status, body and headers. None of the three answers carries a `Set-Cookie`: the CSRF cookie is set and cleared only where E8.2 says, and the session hook does not refresh or re-issue the session cookie of a held or gated person on such an operation (clause added 15 Dec 2026). A verified, enrolled person gets the signed-in answer (the positive control). `sendArticleFeedback` with a held or gated cookie and no CSRF token is judged as signed out. A held or gated person at A changes nothing for the same email at B (E4.3) | TEN-01 (held), IAM-02a (gated), IAM-05b (the CSRF clause), IAM-01a (the session cookie clause) | a held or gated cookie widens what is returned, or is answered 401 or 403 |
 | `/api/auth/*` answers 404 (the G0 condition on question 2) | IAM-01a | any path under it answers otherwise |
 | A request body with the key `tenant_id` is a 400 naming the key, and no row of A changes | TEN-02 | the answer is not 400, or a row changes |
+| A test reads the `name` of each `onRequest` hook function of `buildApp()` and compares them, in order, with `ON_REQUEST_SLOTS`, and compares `ON_REQUEST_SLOTS` with the nine hook names of E3's table written out in the test (added 15 Dec 2026; corrected 15 Dec 2026 to compare identifiers) | TEN-02 (the list), INFRA-11 (its three) | a hook is out of order, renamed or outside the list |
+| Slot 1's cache and line (E3, "Slot 1 and the database", rules 1 and 2; fake clock, a spy on the lookup query): a second request for a known host inside 60 s runs no query and one at 60 s plus 1 ms does; an unknown host is remembered for 10 s; after 10,001 different hosts the cache holds 10,000; with a pool of five and no connection held by the test, 50 requests for 50 hosts not in the cache are all started before any lookup is answered; the spy keeps each lookup query open until the test releases it and counts the queries open at once; the most it ever counts is one, and all 50 requests finish (corrected 17 Dec 2026: with a pool of two and one connection held only one was free, so lookups run side by side passed as well); with 100 lookups waiting the next gets 503 `unavailable`; a host looked up as unknown answers for its workspace at once after signup creates it. Two workspaces: A's host never resolves to B, and deleting A's entry leaves B's (added 15 Dec 2026). A known host sent again in upper case, with a port and with a trailing dot runs no second query and adds no second entry. Inside the lookup's transaction `SHOW statement_timeout` reads `2s`, and on the same pooled connection afterwards it reads the pool's own value; a lookup whose query is refused with Postgres's timeout code `57014` (thrown by a stub, no real wait) is answered 503 `unavailable` and leaves no entry (the last two sentences added 15 Dec 2026). In this row every request for a host the cache cannot answer comes from its own client address (the injected request's `remoteAddress`), so the row still passes once INFRA-11 adds rule 3. Operations with no workspace (added 17 Dec 2026): `/healthz`, `/readyz` and a test operation with `base: 'apex'`, each asked on a host no workspace has while 100 lookups are waiting (the state in which a `base: 'api'` request gets 503): none starts a lookup query, none is answered by slot 1, and the cache is as it was (corrected 17 Dec 2026: this also asked TEN-02 for the address's count, which INFRA-11 builds; that clause is in the row "Slot 1's limit") | TEN-02 (TEN-01 the signup and verification clause) | a cached host costs a query, an entry outlives its time, two lookup queries are open at once, a health check or signup costs a lookup or is refused by slot 1, one workspace's entry answers for another, two spellings of one host cost two queries, or a lookup can run without its timeout |
+| Slot 1's limit (rule 3; fake clock, a spy on the lookup query): 100 requests from one address for 100 different unknown hosts, sent at once (all 100 are started before any is answered, and the spy holds the first query open until all 100 have reached slot 1), run at most 30 lookup queries, and the other 70 get 429 `rate_limited`; the same 100 sent one after another inside a minute also run at most 30; a request from a second address is still looked up; after 100 requests, one after another, for known hosts, in the cache or not, the address's count is 0; `/healthz`, `/readyz` and a test operation with `base: 'apex'`, 100 times each from one address: the address's count is 0 and none is answered 429 by slot 1 (clause added 17 Dec 2026, moved here from the row "Slot 1's cache and line"); with the counter store stopped the lookups go ahead (added 15 Dec 2026; corrected 15 Dec 2026: the requests are sent at once, and the count is read back after found hosts) | INFRA-11 | a flood of unknown hosts from one address costs more than 30 queries a minute, sent together or one by one; a found host keeps its count; a health check or signup takes from the count; or a stopped counter store refuses real workspaces |
+| Known answer: with a fixed key, workspace and session ID the token equals a value fixed in the test and computed once by a second HMAC implementation. The token of another session of the same person, of another person in A, and of the same person's session at B is refused 403 `csrf_failed`. A header of 42 or 44 characters, one of 43 characters holding a non-ASCII character, one of 43 holding `+`, `/` or `=`, and a header sent twice are each refused 403 without an exception. A planted `__Host-helpdesk-csrf` cookie with a matching header is refused. After the replace of K8.2 the old token is refused and the new one accepted. No token is in a captured log line (E8; added 15 Dec 2026; the header cases corrected 15 Dec 2026) | IAM-05b | a foreign or stale token passes, the cookie is trusted, or the check throws |
+| The cookie-signing key's length (E8.1; added 17 Dec 2026): with a key of 31 bytes start-up fails, and the error names the setting and never the value; with 32 bytes the api starts. A test reads `.env.example` and finds the key's placeholder shorter than 32 bytes | IAM-01a (the story that adds the key to `config/env.ts`) | the api starts on a short key, or on the example file's value |
+| The CSRF cookie (E8.2; added 15 Dec 2026). A test generated from the contract calls every operation as a signed-in person and finds `Set-Cookie` for `__Host-helpdesk-csrf` only on `getSession` and on the responses that set the session cookie; `signOut` and a 401 on a session operation clear it, with or without the cookie in the request; every response that sets or clears it has `Cache-Control: no-store`. Two workspaces: B's session cookie sent to A's host gets the 401 and the clearing `Set-Cookie`, never a token. A source test finds both cookie names and their attributes as literals, with `secure: true`, and no environment value in the cookie options | IAM-05b (the CSRF cookie), IAM-01a (the session cookie in the source test) | the cookie rides on a response a cache may keep, an answer depends on the cookie sent, or a setting can drop `Secure` or `__Host-` |
+| The web client's retry (E8.4; added 15 Dec 2026; unit test with a fake `fetch`): after 403 `csrf_failed`, a `getSession` that answers the same user ID leads to exactly one retry; a different user ID, or a 401, leads to none, and the page reloads | IAM-05b (the client line, frontend-dev's lane) | a change is retried as another person |
+| Static test over `docker-compose.yml` and `.env.example`: `edge` is the only service that publishes the product's port, and binds it to 127.0.0.1; `api` and `web` have no `ports`. `front` holds exactly `edge` and `api`, `pages` exactly `edge` and `web`, `tunnel` exactly `edge` and (once it exists) `cloudflared`, which is on no other network, and `edge` is not on the default network. The subnet of `front` is fixed and IPv6 is not enabled on it, `edge` has a fixed `ipv4_address` inside it, and the `TRUSTED_PROXY_CIDR` in `api`'s `environment` is that address followed by `/32`. `.env.example` holds `TRUSTED_PROXY=false`. `0.0.0.0` is in no file under `apps/`, in no `package.json` script and not in `.env.example`. Stack test: through the edge, `/readyz` is answered by the api and `/` by the web app (E9.1, E9.5, E9.6; added 15 Dec 2026; the network, range and listen-address clauses corrected 15 Dec 2026, and again that day for the edge's fixed address and the `tunnel` network) | INFRA-02b | the api or the web app is published on the host, the believed value is anything but the edge's own address, the tunnel shares a network with the api, a copied `.env.example` trusts a header, or a path goes to the wrong container |
+| The edge with its committed configuration, in front of two stub upstreams that record what they receive: a request carrying planted `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Real-IP` reaches the api stub with none of them, and with `Host`, path, `Cookie` and `CF-Connecting-IP` unchanged; a WebSocket upgrade on `/socket.io/` reaches the api stub. The same planted request for a page path reaches the web stub with `Host` unchanged, with no `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Real-IP`, and with either no `X-Forwarded-Proto` or one that is not the planted value (E9.1; added 15 Dec 2026; the web stub clause added 17 Dec 2026) | INFRA-02b | the edge passes on or adds a forwarded header towards the api, passes a caller's forwarded header on to the web app, changes `Host`, or drops the upgrade |
+| The client address (E9.6; fake clock; added 15 Dec 2026; the one-address clauses corrected 15 Dec 2026). With the flag on and one address set: a request whose peer is that address, also when the peer is reported as `::ffff:` followed by it, is counted under its `CF-Connecting-IP`; 30 sign-in attempts inside a minute from one peer with any other address, the next address in the same /28 included, each with a different `CF-Connecting-IP`, are counted together, so a rule of 20 a minute answers 429 from the 21st (INFRA-11 proves it with a test rule of 20 a minute on a test operation; IAM-01a repeats it with `signin_ip` on `signIn`, which INFRA-11 cannot run because IAM-01a builds both; corrected 17 Dec 2026). With the flag on and the value missing, malformed, two addresses, or a wider range (`/31`, `/28`, `0.0.0.0/0`, `/127`, `::/0`), start-up fails; with `/32` or `/128` it starts. With the listen-address variable unset the api listens on 127.0.0.1. Source test: no file under `apps/api` or `packages/`, tests excepted, contains `x-forwarded`, `x-real-ip` or reads a `forwarded` header, and `trustProxy` is absent or `false` | INFRA-11 (with a test rule of 20 a minute), IAM-01a (the same count with `signin_ip` on `signIn`), TEN-02 (`env.ts`, the start-up refusal and the listen address) | a caller that did not come through the edge chooses its own count, the api starts with more than one believed address, or the api reads a forwarded header |
+| Source test: the Next.js config of `apps/web` defines no `rewrites`, and no `proxy.ts` or `middleware.ts` in `apps/web` forwards a request to the api. Unit test of the one server-side module of E9.3: given a browser request carrying `Cookie`, `CF-Connecting-IP`, `X-Forwarded-For` and `Origin`, the outgoing call has the `Cookie`, the request ID and the workspace `Host`, and none of the other three; given `Host` of workspace A and a planted `X-Forwarded-Host` of workspace B, the outgoing `Host` is A's (clause added 17 Dec 2026); a source test finds no other use of `API_INTERNAL_URL` (E9.2, E9.3; added 15 Dec 2026; the module clause added 15 Dec 2026) | INFRA-02b (it creates the config); the story that adds the first server-side call (the module) | a relay appears in the web app, or the web server passes on a header that names the caller |
+| Through the edge: the signup journey lands on the new workspace's host and its first api call is answered for that workspace, not with the unknown-host 404; workspace B's cookie sent to A's host is 401 (E2 row 2); a WebSocket connects on `/socket.io/` (E9.1; added 15 Dec 2026) | TEN-01 (e2e, the journey), IAM-01a (e2e, the cookie), the realtime enabler of ADR 0009 (the socket) | the edge changes `Host`, a request for A is served as B, or the upgrade is dropped |
+| Two signup tests in one e2e run each read `RateLimit-Remaining: 4` after their first signup, with the real rule of 5 per address per hour (E9.6; added 15 Dec 2026) | TEN-01 (e2e; its test-engineer lane adds the fixture in `e2e/fixtures/`) | tests share one address, or a limit was loosened for tests |
+| Static test: the tunnel's configuration has one rule for the product's host names, pointing at the `edge` service, and ends with the 404 catch-all; it has no `path` rule and names neither `api` nor `web` (E9.4; added 15 Dec 2026; corrected 15 Dec 2026, when the tunnel stopped splitting paths) | the story that writes `infra/tunnel/` (none is filed for step 2; the orchestrator files it before the first demo through the tunnel) | the tunnel reaches the api or the web app without the edge |
+| On the live tunnel, before the api is first shown through it: two requests to an operation with an `ip` rule, each with a different planted `CF-Connecting-IP`; the second answer's `RateLimit-Remaining` is one lower than the first, so both were counted under the sender's real address. The same run shows `Host` arriving unchanged and a WebSocket connecting. This needs Cloudflare, so it cannot run in CI and is not a test that fails a build: the devops-engineer runs it once and puts the output in the PR, and it is a row on the checklist of the gate at which the demo is first shown (E9.4; added 15 Dec 2026) | the story that writes `infra/tunnel/` | Cloudflare passes on a planted address (then the api is not shown through the tunnel until this ADR is amended) |
+| `/readyz` (E9.8; fake clock, spies on the three checks; added 15 Dec 2026): 100 requests inside 5 s run each check once; a request at 5 s plus 1 ms starts a second set; a request that arrives while a set is running gets that set's result. With one dependency failing, and with all three, the 503 is compared whole with an answer written out in the test: the status, the content type, and every key and value of the body, each `errors[].message` included, because N4's lint reads `detail` and not `errors[].message` (clause added 15 Dec 2026) | INFRA-02b | a flood of `/readyz` costs more than one set of checks per 5 seconds, or a 503 holds any text the test did not write out |
+| What a container can reach on the host (E9.5; added 15 Dec 2026). Stack test, run on the Mac mini (Docker Desktop) and in CI (Linux): a throwaway container on the stack's default network asks for `/healthz` at `host.docker.internal:3000` and at its own gateway's address on port 3000. The test holds the expected result for each platform as a constant, chosen by what `docker info` reports (expected by E9.5: answered on Docker Desktop, not answered on Linux), and the PR records both observed results | INFRA-02b | an observed result differs from the constant. If the first run differs from E9.5, the orchestrator is told and E9.5 and "What this accepts" are corrected before the story is finished |
 
 **Questions Mohsin checks at G0 (added, answered 11 Dec 2026).** Sending another workspace's
 ID in a request is refused as a malformed request (400), not with its own message (422):
 **decided, D2.** A signed-in person at one workspace who presents their cookie at another is
 simply signed out there (401): **accepted with the plan.**
+
+**Question for Mohsin (added 15 Dec 2026, E9.5; not yet answered; can be accepted with the
+others of 15 Dec 2026).** On your Mac, in CI and on the demo, pages and the API must share one
+address, as they will in the cloud, so a small traffic director has to sit in front of the
+two. Recommended: Caddy, a widely used open-source web server (Apache 2.0 licence), as one
+more container. Cost: no money; one more image to keep up to date; a little memory, measured
+by INFRA-02b. The alternative that adds nothing to the stack is a short script of our own,
+which we would then test and maintain ourselves. One thing bears on the choice (added
+15 Dec 2026): if a browser refuses our sign-in cookies on a plain http address, the traffic
+director must also serve https on your Mac, because the cookies are never loosened (E8.2).
+Caddy is built to do that (as I understand it; not run here); with the script we would write
+and maintain the certificate handling ourselves. Nothing is built on Caddy until you say yes;
+a no means the script, and nothing else in E9 changes. What would change the recommendation:
+the memory left on the Mac mini running short.
+
+**Question for Mohsin (added 17 Dec 2026, E8; can be accepted with the others).** The PRD
+calls our protection against forged requests a "double-submit token". We build the stronger,
+signed form of it: the page sends the token back in a header, and the server checks it against
+a value it works out itself from the sign-in session, not against the cookie, because a page
+on another customer's subdomain could plant a cookie. Every scenario of IAM-05 passes
+unchanged. (a) Leave the PRD line as it is: recommended now, nothing to do. (b) Also reword it
+to "session-bound CSRF token" the next time the PRD is edited: recommended then, so the two
+texts use one name. What would change this: if you want the plain cookie comparison itself,
+say so and E8 is redesigned.
 
 ## Context
 
@@ -373,7 +878,8 @@ Every error is `application/problem+json`:
 > **Amended by ARCH-05 (see the amendment at the top of this file):** visitor operations (`visitor_token`) live under `/widget/conversations/**`, and the generator refuses a `visitor_token` operation on any other path (B1.3, B1.4). The bootstrap, `POST /widget/sessions`, is `public` and stays where it is. Read `/chat/sessions` in this section as `/widget/conversations`; the upload example is `POST /widget/conversations/{id}/uploads`.
 
 - Security schemes: `session` (HTTP-only cookie), `csrf` (`X-CSRF-Token`, required with the
-  session on every unsafe method) and `visitor_token` (the widget's bearer JWT).
+  session on every unsafe method; **amended, ARCH-08 E8, 15 Dec 2026:** the token recipe and
+  the refusal) and `visitor_token` (the widget's bearer JWT).
 - **One credential per operation.** An operation is `session`, `visitor_token` or `public`, never
   two. The auth hook reads `access.kind` and checks one thing; it never chooses between a cookie
   and a bearer token. Where the widget needs what a session operation does, it gets its own
@@ -866,15 +1372,22 @@ review kept or changed; every later story follows them.
 | Every ticket field classified; every event name has a schema | `tsc` (`TICKET_FIELD_HISTORY`, `outboxEventSchemas`) | a `Ticket` field or an event name is added without one |
 | Audit actions are an allowlist | same test file | an action is not `thing.verb`, a key is not snake_case, or a key names a secret, token, password or reset link |
 
-Follow-up checks owned by later stories: TEN-01 adds an apps/api test that every contract
-operation has a route and no route exists outside the contract; IAM-05 tests the public list,
+Follow-up checks owned by later stories: IAM-05 adds an apps/api test
+(`route-capabilities.integration.test.ts`) that no route exists outside the contract: every
+registered route is one contract operation, with its method and path, and names a capability or
+is on the public list (**corrected 15 Dec 2026:** this was TEN-01's, together with "every
+contract operation has a route", which cannot hold while most of the contract is unbuilt). The
+other half is a release check: the same test lists the contract operations that have no route,
+reports the count without failing, and at G3 the list is empty or each remaining operation is
+named in the G3 file with its reason. IAM-05 also tests the public list,
 that every `x-audience: staff` operation answers 403 to an end user, that a public operation
 without `session: 'optional'` ignores a session cookie, and that no operation accepts a second
 credential; AI-02b tests the event order of the draft stream; CHT-01 tests the bootstrap checks;
 the outbox helper story tests that `enqueueOutboxEvent` and `appendTicketEvent` refuse a payload
 that fails its schema; the first IAM story with `recordAuditEvent` tests that it keeps only the
 listed keys and throws on an unlisted action (ADR 0007). **Amended by ARCH-06:** the outbox
-helper story is INFRA-09; the `recordAuditEvent` story is INFRA-12.
+helper story is INFRA-09a (INFRA-09 until its split of 15 Dec 2026; corrected 17 Dec 2026); the
+`recordAuditEvent` story is INFRA-12.
 
 ### Follow-ups from the security review of PR #166
 
@@ -900,8 +1413,8 @@ to that story's acceptance criteria.
 | L9 | IAM-01, IAM-07, TEN-05, AI-01, PRV-03, RPT-02, RUL-07, the ownership-transfer story | add the missing audit actions (password change and reset, invite, deactivation, ownership transfer, settings, exports, automations, macros) |
 | N1 | this PR (backend-dev) | `PATCH /users/me`: `name` refuses control characters, `timezone` is an IANA zone, `locale` is a BCP 47 tag (`src/schemas/user-field-hardening.test.ts`) |
 | N1 | IAM-07, CHT-02, TKT-01b | the same name rule (no control characters) on the other name fields: `CreateUserRequest.name` and `UpdateUserRequest.name` (IAM-07); `StartChatRequest.name` (CHT-02); `CreateTicketRequest.requester.name` (TKT-01b). Reuse the one schema `PATCH /users/me` uses, never a second regex |
-| N3 | INFRA-02b (#141), or whichever story first adds the `errors` and logger plugins to `apps/api` | the pino `err` serialiser drops `detail`, `where` and `parameters` from database errors (a unique violation's `detail` holds the values, for example an email address); a test logs such an error and finds none of the three |
-| N4 | IAM-05 | a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text; it reaches the client as written |
+| N3 | TEN-02 (#14), which adds the `errors` plugin and the logger to `apps/api`; the worker's logger uses the same serialiser (corrected 15 Dec 2026: this named INFRA-02b (#141), "or whichever story first adds" them) | **An error keeps its `message` in a log line only when the serialiser examined all of it and found no database error. Every other error is logged by an allow-list and nothing else, and a hook keeps an error's text out of the line's own text.** (Corrected 17 Dec 2026: this row had a list of fields to drop, `detail`, `where` and `parameters`. Measured that day on `drizzle-orm` 1.0.0-rc.6 with `pino-std-serializers` 7.1.0: a query's parameters are in `message`, in `params` and on the later lines of `stack`, so dropping the three fields logged them, and so did replacing the first line of `stack`. A list of what to drop also misses whatever a later driver version adds; a list of what to keep does not. Corrected again that day, after the delta reviews: the rule examined only the first five `cause`s and only the error object, while pino's standard serialiser also writes deeper causes, the entries of `errors` and whatever a property holds, and pino and Fastify copy an error's `message` into the line's text. (e), (g), (h) and the last two sentences of (c) are the answer. The rule as it now reads was built literally and run on pino 10.4.0, Fastify 5.12.8, `drizzle-orm` 1.0.0-rc.6 and `pg` 8.23.1.) (a) **A database error** is an instance of Drizzle's `DrizzleQueryError` or of `pg`'s `DatabaseError`. **The chain** is the error and its `cause`s, the first five. (b) **The allow-list**, per error: `type`, the constructor's name when it matches `^[A-Za-z0-9_$]{1,64}$` and `Error` otherwise; `code`, only when it is a string that matches `^[A-Z0-9_]{1,40}$` (Postgres's five-character code, or a Node code such as `ECONNREFUSED`: without it a refused connection and a timeout look the same); `severity`, `schema`, `table`, `column` and `constraint`, each only when it is a string that matches `^[A-Za-z0-9_$]{1,64}$`; and `stack`, as frames only. (c) **Frames.** With `m` the error's `message` and `s` its `stack`: when `m` is empty, the frames are what follows the first line break of `s`. Otherwise let `i = s.indexOf(m)`; when `i` is not negative, `s.slice(0, i)` holds no line break, and `s.slice(i + m.length)` is empty or starts with a line break, the frames are that remainder. In every other case no stack is logged. The remainder is then checked as a whole: if any line of it, empty lines excepted, does not begin with spaces and `at `, no stack is logged. That is a check on the whole remainder, never a way to pick lines from it, because a typed value can hold such a line. (d) **Nothing else of the error is logged**: no `message`, `detail`, `where`, `hint`, `query`, `params` or `parameters`, and no property the list does not name. (e) **When the message is kept.** pino's standard serialiser, message included, is used only when all three hold: every `cause` is an `Error` and the chain ends inside its five (the last one's `cause` is `undefined`); no error in the chain is a database error; and no error in the chain holds another `Error` outside `cause`, in `errors` or in the value of any own property, looking into arrays and objects to any depth. (`JSON.stringify` over those values, with a replacer that notes an `Error`, walks exactly what a logger would write; when the walk throws, the error counts as holding one.) In every other case each error of the chain gets the allow-list, not only the database error, because a wrapper may have copied its cause's message, and an error outside the chain is not logged at all. Nothing is walked further and there is no limit to tune: an error that cannot be examined in full is not trusted. Our own errors carry literals (N4), and a `ProblemError`'s `errors` holds field names and codes, so it keeps its message. (f) pino applies a serialiser by key, so both loggers register this one function for the key `err` and for the key `error`. (g) **The line's own text.** pino copies an error's `message` into the line's text when a call gives none (`log.error(err)`, `log.error({ err })`), and Fastify's default error log passes the message as the text; no serialiser sees either. So both loggers also register one `logMethod` hook, exported beside the serialiser. For a call that carries an error (as its first argument, or under that argument's own key `err` or `error`), the text is the fixed word `error` when the call gave none, or when its text contains the non-empty `message` of an error in the chain. An `Error` that is a later argument, or the value of another top-level key of the first argument, is replaced by its `type`; the caller's object is copied, never changed. (h) **Where an error may be passed.** Only as the first argument, or under that argument's own key `err` or `error`. Below the top level of the logged object neither the serialiser nor the hook sees an error; a source test holds that (below). **No check covers** text that code copies out of an error into a text or a field of its own, nor a `message` changed after its `stack` was captured so that what follows it there still reads as frames. **Test (TEN-02):** a real query through Drizzle that Postgres refuses, with one marker in a query parameter that holds a line break and a second marker in a value Postgres quotes in its own message; the caught error is logged through each app's real logger with a text of the test's own, once under `err` and once under `error`; no captured line holds either marker or the text `params:`, and each line holds the Postgres `code`, at least one frame and the test's text. **The same error is also logged,** with no marker and no `params:` in any captured line: with no text, as `log.error(err)` and as `log.error({ err })`; with its own `message` as the text; as a later argument, `log.error('failed %s', err)`; under another top-level key; as the sixth error of a `cause` chain; inside an `AggregateError`; held by another error in a property, in an array and in an object; after its `stack` was read and its `message` then cut at `params:`, and again with the `message` emptied; and thrown from a route with no error handler of its own, so that Fastify's default error log writes the line. An error whose `stack` no longer holds its message is logged with no stack. **Controls:** a plain `Error('known text')`, the same under three plain causes, and a `ProblemError` with one entry in `errors` each keep their message. A source test finds that each app's `observability/logger.ts` passes the serialiser for both keys, and the hook, from `@helpdesk/db/error-serializer`. A second source test, over `apps/*/src` and `packages/*/src`, reads the syntax tree and fails on a call of a log method (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) in which a property named `err` or `error`, or the variable of an enclosing `catch` as a whole value, sits inside an object or array literal below the top level of the first argument; it cannot see an error that reaches such a place through another variable. Fails when a marker reaches a log line, when a logger lacks the serialiser or the hook, when a control loses its message, when the test's own text is lost, or when the code and the frames are lost too |
+| N4 | IAM-05 (**superseded, ARCH-06:** IAM-05b, split from IAM-05 on 11 Dec 2026, D5; corrected 15 Dec 2026) | a lint rule, not a review rule: ESLint refuses a `ProblemError` whose `detail` is not a string literal or a template that interpolates only a field name, switched on for `apps/api` and `packages/services`; `detail` reaches the client as written. (Corrected 15 Dec 2026, answer A7 as written: this said "a lint rule or a review rule: `ProblemError.detail` never holds a name, an email address or message text".) Checkable form: the `detail` argument is a string literal, or a template literal in which every `${...}` is the identifier `field` or a member access ending in `.field`; anything else fails, a cast included. There is no exception: `/readyz` uses a literal `detail` and names each failing dependency in `errors[].code`, from the fixed set `postgres_unreachable`, `valkey_unreachable`, `storage_unreachable`, with `field` `""` (INFRA-02b). The alternative, a rule that reads TypeScript types so that `/readyz` could keep dependency names in `detail`, was not taken: it also needs a rule against `as` casts, and a custom rule that reads types, which the slim ESLint layer does not have today |
 | N5 | test-engineer, this PR or ARCH-02b | Proved at the function level by `src/generate/loose-problem-schema.test.ts`: a loose object on either side of an intersection, in a field inside one, in an array and in a union, `.passthrough()` and `.catchall()` are found; `Problem` and `StaleTicketProblem` are clean. Still to add: one case in `src/generate/problem-schema-refusal.test.ts` that the generator itself throws for a loose object inside an intersection (today it proves the loose root only) |
 | no-store | IAM-05 (**superseded, ARCH-06:** IAM-05b, here and in "Until IAM-05 merges") | `Cache-Control: no-store` is the default on every authenticated `/api/v1` response, with a test; a response that may be cached opts out by name. Until IAM-05 merges, RPT-02, PRV-01, PRV-04 (export download) and INT-01a (the webhook secret returned once) each assert the header in an integration test |
 
