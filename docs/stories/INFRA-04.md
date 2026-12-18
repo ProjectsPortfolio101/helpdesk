@@ -154,7 +154,15 @@ Order on the branch: test-engineer first (failing tests), then backend-dev, then
 6. Non-blocking. The draft's level tag `@integration` is not in the template's tag table (INFRA-05 and INFRA-07 use it); the table's tag for the same tests is `@api`. Kept as drafted.
 7. **Answered (Mohsin, 18 Dec 2026, D88): accepted.** C1 adds one new value, `POSTGRES_MIGRATOR_PASSWORD`, to `.env.example` with a placeholder; Mohsin adds it to his own `.env` by hand before the tests run. No agent creates or writes `.env`.
 **Docs impact:** `docs/ops/database-roles.md` (the migration login must not be a superuser or BYPASSRLS; there is no opt-out; how the local stack gets `helpdesk_migrator` from `scripts/db-setup.sh`) and the backup and restore page (roles and grants are now in the backup) (docs-writer, from the PR)
-**Test mapping:** filled on the story branch in `docs/stories/INFRA-04.md`
+**Test mapping:** (filled by test-engineer, Mode 1; Vitest names are the test titles, run with `-t "@INFRA-04"`)
+- Scenario 1, Database tests migrate as the production-shape owner: `packages/db/src/test-fixture.integration.test.ts` ("@INFRA-04 startPostgres migrates as a non-superuser owner without BYPASSRLS and the app connects as helpdesk_api") and `packages/testing/src/containers/stack.integration.test.ts` ("@INFRA-04 startStack migrates as a non-superuser owner without BYPASSRLS and the app connects as helpdesk_api"). One test per fixture, because the story names both.
+- Scenario 2, The migration runner refuses a login that bypasses isolation (Outline, 2 of 2 Examples rows): `packages/db/src/migrate.integration.test.ts` ("@INFRA-04 a login that %s: migrate() stops with the refusal and applies nothing", rows "is a superuser" and "has BYPASSRLS").
+- Scenario 3, A migration that needs a superuser fails in CI: `packages/db/src/migrations-forced-rls.integration.test.ts` ("@INFRA-04 an unguarded backfill plus SET NOT NULL fails as the owner with 23502 and is not recorded", plus its control "@INFRA-04 control: the same file run directly as a superuser succeeds, which is how the bug stayed hidden"); fixture `packages/db/src/__fixtures__/migrations/superuser-only/backfill-not-null.sql`.
+- Scenario 4, A backup restores with its roles and grants: `tests/infra/INFRA-04.backup.test.mjs` (stack run, `node --test`; also holds the checkable rule that no file written by the backup holds a readable role name).
+- Scenario 5, The local stack migrates as the production-shape owner: `tests/infra/INFRA-04.db-setup.test.mjs` (stack run, `node --test`).
+- Checkable rule, no switch in migrate(): `tests/infra/INFRA-04.static.test.mjs` (to be added to the `test:infra-static` script).
+- Checkable rule, `db:migrate` reads `MIGRATION_DATABASE_URL` only: `packages/db/src/migrate.cli.integration.test.ts` (2 tests: DATABASE_URL alone exits 2 and applies nothing; MIGRATION_DATABASE_URL alone migrates).
+- Checkable rule, the restore keeps its two refusals: the existing INFRA-02a restore tests (unchanged).
 
 ## Definition of Ready (pre-assessed by devops-engineer, 14 Dec 2026; confirmed by the orchestrator on 18 Dec 2026: every box holds, the devops-engineer lane row is accepted, and the size stays M in one story)
 
