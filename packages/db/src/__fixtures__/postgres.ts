@@ -26,6 +26,11 @@ let counter = 0;
 /** A started container plus a factory for empty databases on it. */
 export interface TestPostgres {
   /**
+   * The running container, for a test that must run a client tool inside it (for example `psql -f`,
+   * to apply a script with psql's own client-side behaviour). Use `createDatabase()` for data.
+   */
+  readonly container: StartedPostgreSqlContainer;
+  /**
    * Creates a new empty database owned by {@link OWNER_ROLE} and returns its connection string. The
    * string is the container superuser's: for setup, planting rows and reading back only. It never
    * runs a migration and code under test never uses it.
@@ -67,6 +72,7 @@ export async function startPostgres(): Promise<TestPostgres> {
     );
   });
   return {
+    container,
     async createDatabase() {
       const name = `arch01a_${process.pid}_${counter++}`;
       await withClient(admin, async (c) => {
