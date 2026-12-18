@@ -163,6 +163,7 @@ Order on the branch: test-engineer first (failing tests), then backend-dev, then
 - Checkable rule, no switch in migrate(): `tests/infra/INFRA-04.static.test.mjs` (to be added to the `test:infra-static` script).
 - Checkable rule, `db:migrate` reads `MIGRATION_DATABASE_URL` only: `packages/db/src/migrate.cli.integration.test.ts` (2 tests: DATABASE_URL alone exits 2 and applies nothing; MIGRATION_DATABASE_URL alone migrates).
 - Checkable rule, the restore keeps its two refusals: the existing INFRA-02a restore tests (unchanged).
+- Architect decision on PR #351 (18 Dec 2026), membership tests in `packages/db/src/roles.integration.test.ts` (ARCH-01a tests, changed here because the production-shape owner cannot revoke a grant it did not make): "@ARCH-01a migrate() removes a pre-existing membership of a BYPASSRLS role" is renamed and re-set-up as "@ARCH-01a migrate() removes a pre-existing membership that the owner granted" (the owner creates the role and grants it, so 0001 can revoke it); new test "@ARCH-01a migrate() fails closed on a pre-existing membership the owner cannot revoke" (a superuser grants a BYPASSRLS role: migrate() rejects with `permission denied to revoke role` and code 42501, both app roles stay members, no migration is recorded, `set_updated_at` is absent, and `connectDatabase()` refuses the app role).
 
 ## Definition of Ready (pre-assessed by devops-engineer, 14 Dec 2026; confirmed by the orchestrator on 18 Dec 2026: every box holds, the devops-engineer lane row is accepted, and the size stays M in one story)
 
