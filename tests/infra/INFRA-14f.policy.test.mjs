@@ -134,7 +134,7 @@ function inTempDir(fn) {
 /**
  * Writes `bytes` as the names file in a temp directory and runs `check`.
  *
- * @param {Buffer | null} bytes the file content; null means the file is not written.
+ * @param {Uint8Array | null} bytes the file content; null means the file is not written.
  * @param {{ head?: string, env?: Record<string, string>, policyPath?: string, body?: string, title?: string, legacy?: boolean }} [options]
  *   `env` is merged last, so it can replace or add variables (a key set to undefined is dropped).
  */
@@ -524,9 +524,9 @@ describe('@INFRA-14f loadPolicy refuses a docsOnlyExempt folder that does not en
     assert.ok(run.stdout.includes('exempt because of the prefix "docs/"'), run.both);
   });
 
-  for (const [label, folders] of [
-    ['["docs"]', ['docs']],
-    ['["docs/", "design"]', ['docs/', 'design']],
+  for (const { label, folders } of [
+    { label: '["docs"]', folders: ['docs'] },
+    { label: '["docs/", "design"]', folders: ['docs/', 'design'] },
   ]) {
     test(`@INFRA-14f folders ${label} ends the command with exit 2 and names the key`, () => {
       const run = runWithFolders(folders);
@@ -623,7 +623,7 @@ describe('@INFRA-14f isCleanPath and the percent-encoder are exported and agree 
     assert.equal(
       found.length,
       1,
-      `scripts/pr-policy.mjs must export one function whose name contains "encode", found ${found.map(([n]) => n)}`,
+      `scripts/pr-policy.mjs must export one function whose name contains "encode", found ${found.map(([n]) => n).join(',')}`,
     );
     const encode = found[0][1];
     for (const sample of [
@@ -714,17 +714,20 @@ describe('@INFRA-14f The result object and the printed output agree, and file-li
 
   test('@INFRA-14f RULE_IDS still holds the nine ids, and no checkPr result carries file-list-truncated', async () => {
     const { RULE_IDS } = await loadScript();
-    assert.deepEqual([...RULE_IDS].sort(), [
-      'closes-not-first',
-      'exempt-branch-touches-code',
-      'file-list-truncated',
-      'missing-closes',
-      'missing-scenario-table',
-      'title-format',
-      'title-id-mismatch',
-      'todo-marker',
-      'unknown-branch-kind',
-    ]);
+    assert.deepEqual(
+      [...RULE_IDS].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      [
+        'closes-not-first',
+        'exempt-branch-touches-code',
+        'file-list-truncated',
+        'missing-closes',
+        'missing-scenario-table',
+        'title-format',
+        'title-id-mismatch',
+        'todo-marker',
+        'unknown-branch-kind',
+      ],
+    );
     // A long list of docs names, and a long list ending in code: neither is ever "cut short".
     const longDocs = Array.from({ length: 5000 }, (_, i) => `docs/f${i}.md`);
     const passing = await judge(longDocs);

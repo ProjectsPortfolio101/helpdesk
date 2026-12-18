@@ -94,7 +94,8 @@ function stepsOf(jobLines) {
   return steps;
 }
 
-const stepText = (step) => step.map((l) => l.text).join('\n');
+/** Compare function for `sort`: plain code-unit order, the same order the default sort uses. */
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const unquote = (value) => (value ?? '').replace(/^['"]|['"]$/g, '');
 
 /** The `run:` script of a step with its continuation lines joined ("\" + line feed), or "". */
@@ -222,7 +223,10 @@ function workflowProblems(text, prefixes) {
   const strict = run.split('\n').some((l) => /^set\s+-[a-z]*e[a-z]*o\s+pipefail\b/.test(l.trim()));
   if (shell !== 'bash' && !strict)
     problems.push('the listing step needs "shell: bash" or a "set -euo pipefail" line');
-  if (list.some((l) => l.indent === 8 && /^continue-on-error:/.test(l.text)) || /\|\|/.test(run))
+  if (
+    list.some((l) => l.indent === 8 && l.text.startsWith('continue-on-error:')) ||
+    /\|\|/.test(run)
+  )
     problems.push(
       'the listing step can fail without turning the job red (continue-on-error or "||")',
     );
@@ -260,9 +264,12 @@ function workflowProblems(text, prefixes) {
     problems.push(
       `the listing step's if: must be startsWith(github.event.pull_request.head.ref, '<prefix>') terms joined by ||, got "${condition}"`,
     );
-  else if (JSON.stringify([...inCondition].sort()) !== JSON.stringify([...prefixes].sort()))
+  else if (
+    JSON.stringify([...inCondition].sort(byCodeUnit)) !==
+    JSON.stringify([...prefixes].sort(byCodeUnit))
+  )
     problems.push(
-      `the listing step's if: names the prefixes [${inCondition}] but .github/pr-policy.json has [${prefixes}]`,
+      `the listing step's if: names the prefixes [${inCondition.join(',')}] but .github/pr-policy.json has [${prefixes.join(',')}]`,
     );
 
   // Rule: the check step gets the names path, not the two 14e names, and cannot be skipped.
