@@ -1,6 +1,22 @@
 # Proposal 1: one navigation rail, and the places where DESIGN.md disagrees with itself or the PRD
 
-Date: 10 Dec 2026 · Author: product-designer · Story: ARCH-03 (#207) · Status: **awaiting Mohsin (D1, D2)**
+Date: 10 Dec 2026 · Author: product-designer · Story: ARCH-03 (#207, now #337) · Status: **superseded by DESIGN.md 1.0 (11 Dec 2026). Do not apply.**
+
+> **Superseded.** DESIGN.md version one (pull request #267, in force by decision 18) was written
+> from version 0.1 and took in every problem listed here. Nothing below is to be applied, and no
+> version 0.2 was made. Where each point went:
+>
+> | Point of this proposal | Where it is settled in DESIGN.md 1.0 |
+> | --- | --- |
+> | One rail, no Home; the third item's name (D1) | `nav-rail-order`, `nav-rail-bottom`, `nav-landing`; "Knowledge base" by decision 17 |
+> | "All / Chats / Tickets / Ended" in place of "Open / Later / Done" (D2) | `inbox-filters` |
+> | Widths that needed 1,308 px; nothing folding between 1,024 and 1,275 px | `layout-width-budget` (the sum is 1,276, at most 1,280), `layout-fold-xl`, `layout-fold-lg`, `layout-fold-md` (decision 19); the gap is `spacing.workspace-gap` at every width |
+> | Colours named with no token | `token-names-only`, `color-pairs`; the alert bar is `components.alert-*` |
+> | A selected row or tab that differs by a faint fill only | `a11y-state-indicator`, `components.row-selected`, `components.tabs` (an outline in `input`) |
+>
+> D1 and D2 are closed in `docs/design/decisions.md`. The text below is kept as it was written, as
+> the record of what was found on 10 Dec 2026.
+
 Nothing in `DESIGN.md` or `theme.css` is changed by this proposal. If approved, the edits below go
 in as a separate commit that bumps DESIGN.md to version 0.2.
 

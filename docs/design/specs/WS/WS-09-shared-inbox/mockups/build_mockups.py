@@ -503,6 +503,7 @@ def panel(state):
 </aside>"""
     return """<aside class="panel" aria-label="Customer details">
 <section class="card pcard"><h3>Visitor</h3>
+<p class="sec" data-testid="customer-not-verified">Not verified: don’t share account details</p>
 <div class="prompt" role="group" aria-label="Suggested customer" data-testid="chat-match" data-state="suggested">
 <p>This email belongs to Tom Baker. Link?</p>
 <div class="acts"><button class="btn primary sm">Link</button><button class="btn outline sm">Not the same person</button></div>

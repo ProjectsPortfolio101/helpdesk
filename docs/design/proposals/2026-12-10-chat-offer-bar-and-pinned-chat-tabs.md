@@ -1,7 +1,25 @@
 # Proposal 2: the chat offer bar and pinned chat tabs
 
-Date: 10 Dec 2026 · Author: product-designer · Story: ARCH-03 (#207) · Status: **awaiting Mohsin (D4)**
+Date: 10 Dec 2026 · Author: product-designer · Story: ARCH-03 (#207, now #337) · Status: **awaiting Mohsin (D4)**
 Two variants of components DESIGN.md already has. No new colour, no new token, no new component.
+
+> **Aligned with DESIGN.md 1.0 on 18 Dec 2026.** DESIGN.md lists both variants under
+> `gap-chat-components` ("Do not build them") until D4 is answered. Six things in the text below
+> were written against version 0.1 and are read as follows; the WS-09 package and its mock-ups
+> already draw them this way.
+>
+> | Below | Read it as | Why |
+> | --- | --- | --- |
+> | "Ticket tabs" | `comp-item-tabs` | The component's name in version one |
+> | `reminder-badge` with a clock icon | `components.badge-warning`: a dot, then "{n} min" | `comp-badge`: a badge is a dot and a word |
+> | `unread-badge` on `primary` | Words in `caption`, `foreground`: "{n} unread", "99+" above 99 | `primary` has no role as the fill of a count (`color-roles`); decision D6 |
+> | The tab strip "above the open item at 1,280" spanning the customer panel | Above the open item, inside its region | `color-surfaces-workspace`; decision D7 |
+> | `heading: { type: body, weight: 600 }`, `text: { type: secondary }` | `field-label` and `body-sm` | `type-scale-only`: version one has no 15 px semibold and names the 14 px entry `body-sm` |
+> | "+{n} more offered" | Withdrawn | An agent holds one offer at a time (ADR 0015 item 2, accepted at G0) |
+>
+> If Mohsin approves D4, the change to DESIGN.md is: remove `gap-chat-components`, add
+> `components.offer-bar` and one rule each for the offer bar and the chat form of `comp-item-tabs`,
+> in a commit of its own that raises `version` and `updated` (`doc-change-process`).
 
 ## For Mohsin, in short
 

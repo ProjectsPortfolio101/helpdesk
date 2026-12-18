@@ -1,7 +1,20 @@
 # WS-09 Shared inbox and agent chat screens
 
-Design package for ARCH-03 (issue #207). Status: **ready for Mohsin's review; not yet ready to build**
-(five decisions open, two proposals awaiting approval). Author: product-designer, 10 Dec 2026.
+Design package for ARCH-03 (issue #337, which replaces #207). Status: **ready for Mohsin's review
+once the pictures are re-rendered; not yet ready to build** (three decisions open, one proposal
+awaiting approval). Author: product-designer, 10 Dec 2026. Aligned with DESIGN.md 1.0 on
+18 Dec 2026: the rule IDs in backticks below are DESIGN.md's, and where this page and DESIGN.md
+differ, DESIGN.md is right (`doc-sources`).
+
+> **The pictures on this page are out of date.** The mock-ups were redrawn on 18 Dec 2026 as HTML
+> (`mockups/*.html`), but they could not be rendered to PNG: headless Chrome cannot start inside
+> the agent sandbox, no other browser is installed, and nothing was installed. Every PNG in
+> `mockups/` is still the render of 10 Dec 2026 and shows the old design (amber "Waiting" badges,
+> green count pills, tabs running over the customer panel, the 1,000 px screen with two regions).
+> `default-1024.png` and `default-chat-1000.png` do not exist yet. To replace them, run
+> `sh docs/design/specs/WS/WS-09-shared-inbox/mockups/render.sh` outside the sandbox and commit the
+> PNGs. Until then, open the HTML files, and treat nothing here as checked by eye: the designer's
+> own review of the rendered screens has not happened.
 
 ## For Mohsin
 
@@ -12,8 +25,9 @@ to Tom Baker. Link?" prompt and the "Create ticket" button. Nothing here changes
 does; where the PRD is silent I have assumed the smallest thing and listed it.
 
 **What an agent sees at 9:03.** One list. Chats sit above tickets. Each chat says who has it:
-"Waiting · Support · 2 min" in amber, or a name. Her own chats are also pinned as tabs above the
-open chat, with unread counts, so moving between three chats is one click or one key.
+"Waiting · Support · 2 min" on a purple badge, or the name of the agent who has it. Her own chats
+are also pinned as tabs above the open chat, with unread counts in words, so moving between chats
+is one click or one key.
 
 ![Default, 1280 px](mockups/default-1280.png)
 
@@ -32,43 +46,46 @@ the reply box.
 
 Empty, loading, error and reconnecting are shown in "Screens and states" below.
 
-### Five decisions for you
+### Three decisions for you
 
 Each has a default the designs already assume, so nothing waits on you; say "defaults" to accept all.
 
-**D1. One navigation rail (proposal 1).**
-DESIGN.md lists the rail twice, differently, and still has a Home dashboard that you dropped.
-Why it matters: every screen sits inside the rail, so it must be settled first.
-- A (recommended): Inbox, Customers, Knowledge base, Reports, Settings; Notifications and your status at the bottom; no Home. Cost: none; one text edit to DESIGN.md.
-- B: the same, but the third item is called "Help centre". Cost: agents may confuse it with the public site.
-- Picture: the rail in every screenshot above shows A.
-- Default: A. Approving D1 also approves the smaller fixes in [proposal 1](../../../proposals/2026-12-10-design-md-contradictions.md) (widths that did not add up, colours that had no token).
+Four of the five questions of 10 Dec are closed and are not asked again:
 
-**D2. The tabs above the list.**
-DESIGN.md has "Open / Later / Done". The PRD has "All / Chats / Tickets" and an "Ended" filter.
-Why it matters: two rows of tabs is one too many, and "Later" has no meaning in the PRD.
-- A (recommended): one row, "All / Chats / Tickets / Ended". Ticket status is chosen with lists (views). Cost: "Open / Later / Done" goes.
-- B: keep both rows. Cost: 44 px of every list, and someone must define "Later" and "Done".
-- Picture: A is in every screenshot; [Ended](mockups/ended-1280.png).
-- Default: A.
+| Was | Your answer | Where it is recorded |
+| --- | --- | --- |
+| D1, one rail and its third item | "Knowledge base"; no Home | Decision 17; DESIGN.md `nav-rail-order`. [Proposal 1](../../../proposals/2026-12-10-design-md-contradictions.md) is superseded |
+| D2, the tabs above the list | "All / Chats / Tickets / Ended" | DESIGN.md `inbox-filters` (decision 18) |
+| D3, chats and tickets in one list | Chats grouped above tickets | G0, R9 (11 Dec 2026) |
+| D5, taking a waiting chat by hand | No, in the MVP | G0, R8 (11 Dec 2026) |
 
-**D3. How chats and tickets share the list.**
-- A (recommended): chats grouped above tickets. Open chats always show, whichever ticket list is chosen. Tickets keep their own sort. Cost: under "All" a long chat group pushes tickets down (the Tickets tab fixes that).
-- B: one mixed list ordered by latest activity. Cost: a chat that has waited four minutes can sit below a ticket updated a minute ago; "sort by priority" means nothing for a chat.
-- Why it matters: it decides the query the architect designs next.
-- Default: A.
-
-**D4. How a new chat gets the agent's attention (proposal 2).**
+**D4. How a new chat gets the agent's attention (proposal 2). Still open from 10 Dec.**
 The PRD already requires a sound. The most common complaint in the research is alerts that are missed.
 - A (recommended): the offer bar in the screenshots, plus a soft tone that repeats every 5 seconds until the offer is answered or ends, made by the browser itself (no sound file), on by default, with a mute switch per agent. If the tab is hidden, a browser notification that says only "New chat offered · Support", never the visitor's name or message. The browser asks permission the first time the agent goes Online. Cost: frontend-dev must confirm the tone can be made without a file; the security reviewer checks the notification wording.
 - B: one chime, and the notification shows the visitor's name and first line. Cost: easier to miss; a customer's words on a lock screen.
 - Picture: [offer at 1280](mockups/offer-1280.png).
 - Default: the offer bar is designed; no sound or notification is specified further until you choose.
 
-**D5. Taking a waiting chat by hand.**
-Today an agent gets a chat only by accepting an offer (PRD CHT-04, ADR 0012). Waiting chats in the list can be opened and read, not answered.
-- A (recommended for the MVP): leave it. Cost: if everyone is Away or full, a waiting chat cannot be picked up until someone goes Online.
-- B: add "Take chat" on a waiting chat for an agent with free capacity. Cost: a routing change, an ADR 0012 revision and new tests.
+DESIGN.md 1.0 lists the offer bar and the pinned chat tabs as "do not build" until you answer
+(`gap-chat-components`, `gap-chat-alert`), so CHT-04 and CHT-09 cannot start without this one.
+
+**D6. How an unread count looks. New.**
+On 10 Dec the count was a small green pill with a number. DESIGN.md 1.0 has six badges, each one a
+status with a dot and a word, and gives the green no job as the background of a number.
+Why it matters: the count is how an agent sees which of her chats has something new.
+- A (recommended): words. "3 unread" at the end of the chat's row and on its tab, the number under the Inbox icon in the rail. Cost: quieter than a pill; nothing to add to DESIGN.md.
+- B: keep a pill. Cost: a proposal for a seventh, count-only badge and a colour role for it; DESIGN.md changes before CHT-09 can be built.
+- Picture: A is in `mockups/busy-1280.html` (rows "Tom Baker" and "Visitor 4821"). No picture of B was drawn; the 10 Dec `busy-1280.png` shows it.
+- Default: A.
+
+**D7. Where the tabs of open chats and tickets sit at 1,280 px. New.**
+On 10 Dec the tabs ran across the open chat and the customer panel (780 px). DESIGN.md 1.0 puts
+them above the open chat only, with the customer panel as a region of its own beside it (464 px).
+Why it matters: on a 1,280 px screen about two chat tabs now fit before the rest go into
+"+7 more"; a wider screen shows more.
+- A (recommended): follow DESIGN.md 1.0. The next chat that needs a reply is still one step away: Alt+Shift+N, or "1 more waiting" on the reminder. Cost: fewer tabs in view at 1,280 px.
+- B: let the tabs run over the customer panel from 1,280 px. Cost: a proposal to change `color-surfaces-workspace`; the panel no longer lines up with the list at the top.
+- Picture: A is in `mockups/busy-1280.html`; the 10 Dec `busy-1280.png` shows B. I estimated the fit from character widths and could not check it in a browser.
 - Default: A.
 
 ---
@@ -102,9 +119,9 @@ Right-to-left is not designed at launch. Positions below say "start" and "end", 
 | Question | Answer |
 | --- | --- |
 | What are the products | Chat (chats) and the helpdesk (tickets). They share one inbox, one rail, one set of tokens and one thread anatomy |
-| Where agents land | `/` redirects to `/inbox`. No home page (PRD WS-09) |
-| Routes (proposed; frontend-dev and architect confirm names) | `/inbox?list=<view id>&show=all\|chats\|tickets\|ended`; `/conversations/<id>`; `/tickets/<id>`. The last two render inside the inbox with the list beside them |
-| Deep link to a chat | Opens it in a tab with the list beside it; below 768 px opens the chat screen and Back goes to `/inbox`, not to the previous site |
+| Where agents land | `/agent` redirects to `/agent/inbox`. No home page (PRD WS-09, `nav-landing`) |
+| Routes (from `docs/architecture/repo-structure.md`; the `/agent/` prefix was kept at G0, O9) | `/agent/inbox?list=<view id>&show=all\|chats\|tickets\|ended`; `/agent/conversations/<id>`; `/agent/tickets/<number>`. The last two render inside the inbox with the list beside them. The query names `list` and `show` are proposed; frontend-dev confirms them |
+| Deep link to a chat | From 1,024 px: opens it in a tab with the list beside it. Below 1,024 px: opens the open-item screen, and "Back to inbox" goes to `/agent/inbox`, not to the previous site (`layout-fold-md`, `layout-fold-sm`) |
 | Deep link the agent may not see | "You can't open this chat" (WS-UI-01.11); nothing about the chat is shown |
 | A role without a rail item's permission | The item is not drawn |
 | Chat not installed on the website | Under "Chats": an admin sees "Chat is not on your website yet." and a "Set up chat" link; an agent sees "Ask an admin to add chat to your website." (WS-UI-01.12) |
@@ -163,7 +180,7 @@ not in this package) opens with the name and email already filled. 3. On success
 
 | State | 1280 px | 375 px |
 | --- | --- | --- |
-| Default | [default-1280](mockups/default-1280.png) · [1000 px, panel folded](mockups/default-1000.png) | [list](mockups/default-375.png) · [chat](mockups/default-chat-375.png) |
+| Default | [default-1280](mockups/default-1280.png) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.html) (HTML; no PNG yet) · 1,000 px, one region at a time: [list](mockups/default-1000.html), [chat](mockups/default-chat-1000.html) (HTML; the PNG of the list is the old two-region picture, the PNG of the chat does not exist yet) | [list](mockups/default-375.png) · [chat](mockups/default-chat-375.png) |
 | Empty | [empty-1280](mockups/empty-1280.png) | [empty-375](mockups/empty-375.png) |
 | Loading | [loading-1280](mockups/loading-1280.png) | [loading-375](mockups/loading-375.png) |
 | Error | [error-1280](mockups/error-1280.png) | [error-375](mockups/error-375.png) |
@@ -179,47 +196,56 @@ HTML beside each PNG; [index](mockups/index.html). The mockups are throwaway doc
 ![Error](mockups/error-1280.png)
 ![Colleague's chat](mockups/readonly-1280.png)
 
-### Measurements (tokens from DESIGN.md; "px" values are on its spacing scale)
+### Measurements (tokens of DESIGN.md 1.0; a number in brackets is the token's value today)
+
+Widths at each fold, from `layout-regions` and the worked check under `layout-width-budget`:
+1,280 px shows rail 72, list 380, open item 464 and customer panel 300, with one 16 px gap after
+each (72 + 380 + 464 + 300 + 4 × 16 = 1,280). From 1,024 to 1,279 px the panel is behind the
+"Customer" button and the open item is 524 px at 1,024. From 768 to 1,023 px one region shows
+beside the rail: 896 px at 1,000. Below 768 px one region fills the width. There is no other
+breakpoint (`layout-breakpoints`).
 
 | Region | 1280 px | 375 px | Padding | Gap | Type | Colour | Radius |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Rail / bottom bar | 72 wide (`sizes.rail`), items 44 × 44 | bottom bar 64 high, 4 items each 93 × 64 | 16 top, 12 bottom | 8 | bar labels `caption` | `card`, `border` at the inner edge; current `accent` + `accent-foreground` + 3 px `primary` bar | 8 |
-| Page | gutter and gaps 16 (24 from 1,308 px) | no gutter; screens are edge to edge | | | | `background` | |
-| List card | 380 wide (`sizes.ticket-list`), full height | full width | header 16, 16, 8 | 12 | title `card-heading` | `card`, `border` | 8 |
-| Search | 40 high (`sizes.control`) | 44 (`control-lg`) | 0 12 | 8 | `secondary` | `input` border | 8 |
-| Filter tabs | 36 high (`sizes.tab-height`) in a 44 track | 44 high in a 52 track | track 4 | 4 | `secondary` medium | track `background`, selected `card` + `border` | track 8, tab 6.4 |
-| Status row | 40 high | 44 high | 0 12 | 8 | `label` | `muted` + `muted-foreground`; new: `accent` + `accent-foreground`; reconnecting: `warning` + `warning-foreground` | 8 |
-| Group heading | 32 high | 32 | 0 16 | | `label` medium | `muted`, `border` below | 0 |
-| Row | 76 high (`sizes.ticket-list-item`) | 76 | 12 16 | 6 between lines, 8 in a line | name `body` medium (semibold if unread), preview `secondary`, time `caption` | divider `border`; selected: `accent`, `selected-border`, 3 px `primary` start bar | 0 |
-| Badge | 20 high | 20 | 2 8 | 4 | `caption` | waiting and reminder `warning`; agent name `secondary`; unread `primary` + `primary-foreground` | full |
-| Tab strip | 36 high, spans chat and panel (780 at 1280) | "Your chats" strip 44 high, scrolls sideways | tab 0 10 | 4 | `secondary` | `card` + `border`; selected `accent` + `selected-border` + 3 px `primary` bottom bar | 8 |
-| Chat card | min 460 (`sizes.conversation-min`); 464 at 1280 | full width | header 16 20 12 | 8 | name `ticket-subject`; facts `secondary`, fact labels `label` | `card`, `border` | 8 |
+| Rail / bottom bar | `sizes.rail` (72) wide, items `sizes.target-touch` (44 × 44) | bottom bar `sizes.bottom-bar` (64) high, 4 items each 93 × 64 | 16 top, 12 bottom | 8 | bar words and counts `caption` | `components.rail`, `components.bottom-bar`; current item `components.rail-item-current` | `rounded.base` on an item; none on the rail or the bar |
+| Workspace | one `spacing.workspace-gap` (16) after each region, and above and below them | no gap; the one region fills the width | | | | `background` | |
+| List card | `sizes.inbox-list` (380) wide, full height | full width | header 16, 16, 8 | 12 | list name `card-heading` | `components.card` | `rounded.base` |
+| Search button | `sizes.control` (40) high | `sizes.control-lg` (44) | 0 12 | 8 | `body-sm` | the colours of `components.input` | `rounded.base` |
+| Filter tabs | `sizes.tab-height` (36) in a 44 track | 44 high in a 52 track | track 4 | 4 | the tab label of `packages/ui` (14 px medium) | `components.tabs`: track `background`; selected `card` with a 1 px outline in `input` | track `rounded.base`, tab `rounded.md` |
+| Status row | 40 high | 44 high | 0 12 | 8 | `label` | `components.alert-info`; reconnecting: `components.alert-warning` | `rounded.base` |
+| Group heading | 32 high | 32 | 0 16 | | `label` | `muted`, `border` below | 0 |
+| Row | `sizes.inbox-list-item` (76) high | 76 | 12 16 | 6 between lines, 8 in a line | name or subject `body`; second line `body-sm`; time `caption` | divider `border`; open row `components.row-selected` | 0 |
+| Badge | 20 high | 20 | 2 8 | 4 between dot and word | `caption`, tabular figures | `components.badge-waiting` on a waiting chat; `components.badge-warning` on "No reply" and "Due in"; `components.badge-danger` on "Overdue". Dot `sizes.badge-dot` (8) | `rounded.full` |
+| Agent's name, unread count | words | words | | 4 between icon and name | name `body-sm` in `foreground` after a 16 px person icon; count `caption` in `foreground`, tabular | not badges (G40) | |
+| Item tabs | `sizes.tab-height` (36) high, above the open item and as wide as it (464) | "Your chats" strip 44 high on the list screen | tab 0 10 | 4 between tabs, 8 below | `body-sm` | `card` + `border`; open tab `accent` + `selected-border` + a `sizes.state-bar` (3) bar in `primary` at the bottom edge (proposal 2) | `rounded.base` |
+| Chat card | all the width left, never under `sizes.open-item-min` (460); 464 at 1280 | full width | header 16 20 12 | 8 | name `ticket-subject`; facts `body-sm`, fact labels `label` | `components.card` | `rounded.base` |
 | Message | up to 720 (`sizes.reading-max`) | full width less 32 | 8 12 | 12 between messages | text `body`, sender and time `label` | visitor `muted`; agent `card` + `border`, 32 start indent (24 at 375); note `note` + `note-border` | 8 |
-| Notice slot | height of its one bar (min 40) | same | 0 20 8 | 8 | `secondary` | alert bar colours (proposal 1) | 8 |
-| Composer | text box min 64, grows to 8 lines | same; stays above the on-screen keyboard | 12 20 16 | 8 | `body` | `card`; note mode `note` + `note-border`; box `input` border | 8 |
-| Composer buttons | 36 high (`control-sm`) | 44 (`control-lg`) | 0 12 | 4 | `secondary` medium | Send `primary` | 8 |
-| Customer panel | 300 wide (`sizes.customer-panel`) from 1,276 px | side sheet, full screen | card 20 (`card-padding`) | 16 between cards, 12 in a card | heading `body` semibold, values `secondary`, labels `label` | `card`, `border` | 8 |
-| Offer bar | 364 wide, over the rows, 8 inside the list card | full width less 16, under the header | 12 | 8 | heading `body` semibold, text `secondary` | `accent`, `selected-border`, `shadow-md` | 8 |
+| Notice slot | height of its one bar (min 40) | same | 0 20 8 | 8 | `body-sm` | one of `components.alert-info`, `-warning`, `-error` | `rounded.base` |
+| Composer | text box min 64, grows to 8 lines | same; stays above the on-screen keyboard (`layout-reply-box`) | 12 20 16 | 8 | `body` | `card`; note mode `components.internal-note`; box `components.input` | `rounded.base` |
+| Composer buttons | `sizes.control-sm` (36) | `sizes.control-lg` (44) | 0 12 | 4 | the button label of `packages/ui` | Send `components.button-primary`; the others `components.button-ghost` | `rounded.base` |
+| Customer panel | `sizes.customer-panel` (300) wide from 1,280 px (`layout-fold-xl`) | side sheet, full width (`layout-fold-sm`) | card `spacing.card-padding` (20) | `spacing.workspace-gap` (16) between cards, 12 in a card | heading `card-heading`, values `body-sm`, labels `label` | each card `components.card` on `background`; the panel has no surface of its own (`color-surfaces-workspace`) | `rounded.base` |
+| Offer bar (proposal 2) | 362 wide, over the rows, 8 inside the list card | full width less 16, under the header | 12 | 8 | heading `field-label`, text `body-sm`, countdown `label` | `accent`, `selected-border`, `shadows.floating` | `rounded.base` |
 
 ### Component inventory
 
 | Element | DESIGN.md component | Note |
 | --- | --- | --- |
-| Rail, bottom bar | Layout: Rail | Order per proposal 1 |
-| Filter tabs, composer mode switch | Tabs (segmented) | |
-| Status row, reminder, reconnecting, read-only and ended bars, list error | Alert bar | Colours per proposal 1 (existing tokens) |
-| Row | Ticket list item (76 px) | Same anatomy for chats and tickets |
-| Labels, unread counts, SLA | Badge | |
-| Tab strip | Ticket tabs | Chat tabs: **NEW variant, see proposal 2** |
-| Offer bar | Alert bar | **NEW variant, see proposal 2** |
-| Thread, note | Ticket view thread | Same blocks; notes use `note` |
-| Reply box, details form | Textarea, Input, Button | |
-| Customer panel sections | Card | |
-| Customer panel below 1,276 px | Side sheet | |
-| Empty and "Nothing open" | Empty state | |
-| Rail tooltips | Tooltip | |
-| Status menu | Status words (dot plus word plus one-line meaning) | Menu itself is shadcn Dropdown menu |
-| Skeleton rows | none in DESIGN.md | Static `secondary` blocks, no shimmer; composition, not a new component |
+| Rail, bottom bar | `nav-rail-order`, `nav-rail-bottom`, `nav-rail-items`, `nav-rail-current`, `nav-bottom-bar`; `components.rail`, `components.bottom-bar` | As DESIGN.md 1.0; nothing added |
+| Filter tabs, composer mode switch | `comp-tabs`, `inbox-filters`; `components.tabs` | The selected tab has the 1 px outline in `input` |
+| Status row, reminder, reconnecting, read-only and ended bars, list error | `comp-alert-bar`; `components.alert-info`, `-warning`, `-error` | The reminder, reconnecting, read-only and ended bars have no dismiss button: each shows something that is still true (question Q7) |
+| Row | `inbox-row-chat`, `inbox-row-ticket`, `inbox-row-selected`; `sizes.inbox-list-item` | Same anatomy for chats and tickets |
+| "Waiting", "No reply", SLA | `comp-badge`, `color-status-map` | Three of the six variants appear here: waiting, warning, danger. Positive, pending and neutral are a ticket's status and belong to the ticket view. Every badge is a dot and then a word; the dot is `aria-hidden` |
+| Agent's name, unread counts | none: words (`typography.scale.body-sm`, `caption`) | Not badges (G40, D6) |
+| Item tabs | `comp-item-tabs` | The chat form (pinned, no close button, reminder badge, unread words): **`gap-chat-components`, proposal 2, waits for D4** |
+| Offer bar | none yet | **`gap-chat-components`, proposal 2, waits for D4** |
+| Thread, note | `layout-thread`, `a11y-thread`, `comp-internal-note`; `components.message-customer`, `components.internal-note` | Same blocks as a ticket |
+| Reply box, details form | `layout-reply-box`, `comp-field`, `comp-field-error`, `comp-button-variants` | |
+| Customer panel cards | `layout-customer-panel`, `comp-card` | |
+| Customer panel below 1,280 px | `comp-side-sheet`, `layout-fold-lg` | `sizes.side-sheet` (480) wide; full width below 768 px |
+| Empty and "Nothing open" | `comp-empty`, `state-empty-first`, `state-empty-filter`, `state-error-denied` | |
+| Rail tooltips | `comp-tooltip` | |
+| Status menu | `comp-status-words` | The menu itself is the shadcn dropdown menu |
+| Skeleton rows | `comp-skeleton`, `state-loading-first` | Still blocks; nothing moves |
 
 ## 5. Numbered design statements
 
@@ -227,20 +253,22 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 
 ### 01 Shell and navigation
 
-- **WS-UI-01.1** After sign-in, and at `/`, the agent app shows the shared inbox at `/inbox`. There is no home page.
+- **WS-UI-01.1** After sign-in, and at `/agent`, the agent app shows the shared inbox at `/agent/inbox`. There is no home page.
 - **WS-UI-01.2** The rail is a `nav` named "Main" holding links in this order: Inbox, Customers, Knowledge base, Reports, Settings; then, at the bottom, Notifications and the status control. Each target is 44 × 44 px; the name is the accessible name and a tooltip on hover and focus.
 - **WS-UI-01.3** The current item has `aria-current="page"`, the `accent` background and a 3 px `primary` bar at the start edge.
 - **WS-UI-01.4** A rail item the signed-in role may not use is not in the DOM.
-- **WS-UI-01.5** The Inbox item shows a count badge: the number of the agent's own chats with unread messages; "99+" above 99; absent at 0. Its accessible name becomes "Inbox, 2 chats with unread messages". The document title starts "(2) ".
+- **WS-UI-01.5** The Inbox item shows a count under its icon, as a number in `caption` (not a badge): the number of the agent's own chats with unread messages; "99+" above 99; absent at 0. Its accessible name becomes "Inbox, 2 chats with unread messages". In the bottom bar the count follows the word: "Inbox · 2". The document title starts "(2) ".
 - **WS-UI-01.6** The status control is a button showing the avatar, a dot and the word "Online", "Away" or "Offline". Its accessible name is "{name}, your status: {status}. Change status". It opens a menu of three `menuitemradio` items, each with a one-line meaning. Choosing one announces "Your status is now {status}" politely. Online uses a filled `primary` dot; Away and Offline a hollow dot with an `input` ring; the word always shows.
-- **WS-UI-01.7** From 1,276 px wide: rail 72, list 380, chat at least 460, customer panel 300. Gaps and gutter are 16 px, and 24 px from 1,308 px.
-- **WS-UI-01.8** From 768 to 1,275 px the customer panel is not shown beside the chat; a "Customer" button in the chat header opens it as a side sheet (04.10).
-- **WS-UI-01.9** Below 768 px the list and the open item are separate screens. The rail is a bottom bar 64 px high with four labelled items: Inbox, Customers, Notifications, More. The status control is in the list screen's header. The bottom bar is not shown on an open chat or ticket.
-- **WS-UI-01.10** On an open chat below 768 px, the header's back control returns to `/inbox` with the list's filter and scroll position restored. Its accessible name is "Back to inbox" plus, when there are any, "{n} unread chats".
+- **WS-UI-01.7** From 1,280 px wide (`layout-fold-xl`) four regions show, in this order from the start edge: rail 72, list 380, open item (all the width left, at least 460), customer panel 300. One 16 px gap follows each region, at every width from 768 px; there is no wider gap at any width.
+- **WS-UI-01.8** From 1,024 to 1,279 px (`layout-fold-lg`) the rail, the list and the open item show. The customer panel is not shown beside the chat; a "Customer" button in the chat header opens it as a side sheet (04.10).
+- **WS-UI-01.9** From 768 to 1,023 px (`layout-fold-md`) the rail and one region show: the list, or the open item. Opening a row replaces the list with the open item. A "Back to inbox" button (outline, with a chevron) sits at the start of the row of item tabs and returns to the list with its filter and scroll position restored and focus on the row that was opened.
+- **WS-UI-01.10** Below 768 px (`layout-fold-sm`) it is as 01.9, and: the rail is a bottom bar 64 px high with four items, each with its word under the icon: Inbox, Customers, Notifications, More. The status control is in the list screen's header (this settles `gap-phone-status`). The bottom bar is not shown on an open chat or ticket. The back control is in the open item's header and shows the word "Inbox" after a chevron, then "· {n}" when other chats of the agent have unread messages; its accessible name is "Back to inbox" plus, when there are any, "{n} unread chats". It returns to `/agent/inbox`, also when the chat was opened by a direct link.
 - **WS-UI-01.11** A chat the agent may not see, or that does not exist, shows in the chat area: "You can't open this chat" and "It may be outside your groups or no longer exist.", with a "Back to inbox" link. Both cases look the same.
 - **WS-UI-01.12** When chat is not installed on any website: under "Chats" an admin sees "Chat is not on your website yet." with a "Set up chat" link to settings; an agent sees "Ask an admin to add chat to your website." No item is disabled.
 - **WS-UI-01.13** The first three focusable elements are skip links: "Skip to list", "Skip to open chat or ticket", "Skip to reply box".
 - **WS-UI-01.14** At 200% zoom and at 320 CSS px wide the screens reflow to the below-768 layout with no horizontal scrolling.
+- **WS-UI-01.15** Each screen has exactly one `h1`. While the list is on screen it is the name of the list (the list picker's text). When the open item is the only region (below 1,024 px) it is the open item's title. Beside the list, the open item's title and the group headings "Chats" and "Tickets" are `h2`, and the customer panel's card headings are `h3` (`a11y-landmarks`).
+- **WS-UI-01.16** Every control on these screens shows a word, except rail items and the close button of a tab (`comp-words-over-icons`). No control is an icon alone at any width: the phone screens show "New ticket", "Inbox" (back), "Customer", "More" and "Add".
 
 ### 02 Inbox list
 
