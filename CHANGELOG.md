@@ -65,6 +65,8 @@ All notable changes to this project are recorded here. The format follows
 - ARCH-06 The step 2 decisions are written into the architecture decision records. Nothing changes
   for users yet: ADRs 0002 and 0006 to 0009 now record how accounts, sessions, two-factor sign-in, email jobs,
   the audit log and the API contract will work. (Issue #257, PR #258)
+- ARCH-08 File storage rules are written down. Nothing changes for users yet: each upload is one whole-file transfer, a stored file is deleted in a fixed order, and a setup step outside the app creates the storage bucket (ADRs 0004, 0006, 0008 and 0014). (Issue #323, PR #325)
+- ARCH-09 Sign-in, sign-up and workspace owner rules are written down. Nothing changes for users yet: the sign-up holding page answers at most 5 presses an hour per connection, not the 10 first written (D87, 18 Dec 2026; ADR 0005 is corrected in ARCH-10, #348). (Issue #324, PR #326)
 - Mohsin's step 2 decisions on sign-in, two-factor sign-in and invitations are in the product
   requirements document. Nothing changes for users yet, and the repo copy remains the only master.
   (PR #256)
