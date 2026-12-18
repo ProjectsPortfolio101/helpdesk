@@ -161,15 +161,15 @@ a pinned tab; focus is in the reply box. 4. She types and presses Enter; the mes
 
 **F2. Answer the customer who has waited longest.** 1. Reminder bar above the reply box: "Tom is
 waiting for your reply · 4 min". 2. Alt+Shift+N (or "Open chat" / "1 more waiting"). 3. Tom's chat
-opens; focus in the reply box. 4. She replies; the bar and the amber badges go.
+opens; focus in the reply box. 4. She replies; the bar and the "No reply" badges go.
 
 **F3. Read a colleague's chat and leave a note.** 1. She opens a row labelled "Lee". 2. A closable
 tab opens; the bar says "Lee has this chat."; the box below takes notes only. 3. She types a note,
 presses "Add note"; it appears in the thread in note colours, labelled "Internal note".
 
 **F4. Link a visitor to a customer.** 1. Prompt in the panel: "This email belongs to Tom Baker.
-Link?" 2. "Link". 3. The panel heading becomes "Customer", shows "Linked to customer" and Tom's
-tickets. Deviation: "Not the same person" hides the prompt for this chat.
+Link?" 2. "Link". 3. The button reads "Linked"; then the card's heading becomes "Customer" and Tom's
+tickets show. Deviation: "Not the same person" hides the prompt for this chat.
 
 **F5. Create a ticket from a chat.** 1. "Create ticket" in the chat header. 2. The dialog (CHT-11,
 not in this package) opens with the name and email already filled. 3. On success the thread shows
@@ -272,15 +272,15 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 
 ### 02 Inbox list
 
-- **WS-UI-02.1** The list header holds: a list picker button showing the current list's name (accessible name "List: {name}. Change list"); a "New ticket" button; a search field focused by Ctrl K.
+- **WS-UI-02.1** The list header holds, in this order (`inbox-header`): a list picker button showing the current list's name (accessible name "List: {name}. Change list"), which is the screen's `h1` (01.15); a "New ticket" button; then a search button that shows a search icon, the word "Search" and "Ctrl K", has the accessible name "Search chats, tickets and customers" and opens search (`nav-search`). It is a button, not a field: nothing is typed in the list header (G46).
 - **WS-UI-02.2** Below it is a `tablist` named "Show" with four tabs in this order: All, Chats, Tickets, Ended. All, Chats and Tickets show a count (up to 999, then "999+"); Ended shows none. The choice survives a reload. The default is All.
 - **WS-UI-02.3** "All" shows a "Chats" group then a "Tickets" group, each under a heading. "Chats" shows only chat rows, "Tickets" only ticket rows, "Ended" only ended chats.
 - **WS-UI-02.4** The Chats group holds every chat that is waiting or with an agent and inside the agent's scope, whichever ticket list is chosen (assumption A1). Order: waiting chats, longest wait first; then the agent's own, longest-unanswered visitor message first; then colleagues', by agent name.
 - **WS-UI-02.5** The Tickets group holds the tickets of the chosen list, 50 at a time, with a "Sort: {column}" control in its heading (WS-01's columns) and a "Show 50 more" button after the last row.
 - **WS-UI-02.6** A chat row is 76 px high. Line 1: chat icon, the visitor's name (or "Visitor {number}"), time of the last message. Line 2: the chat label, one line of the last message, the unread count.
-- **WS-UI-02.7** The chat label of a waiting chat is an amber badge with a clock icon and the text "Waiting · {queue} · {wait}". Wait reads "under 1 min", "{n} min" or "{h} h {m} min" and is refreshed at least every 60 s. The label of a chat an agent has is a neutral badge with a person icon and the agent's first name, or "You". No other label exists.
-- **WS-UI-02.8** When a visitor has waited 2 minutes or more for the agent's reply, that agent's label reads "You · waiting {n} min" in amber (see 06).
-- **WS-UI-02.9** An unread count shows only on the agent's own chats: a `primary` badge with the number, "99+" above 99; the name is semibold. It clears when the chat is open and its newest message is in view.
+- **WS-UI-02.7** The chat label of a waiting chat is the waiting badge (`components.badge-waiting`): its dot, then "Waiting · {queue} · {wait}". Wait reads "under 1 min", "{n} min" or "{h} h {m} min" and is refreshed at least every 60 s. The label of a chat an agent has is not a badge: a 16 px person icon and the agent's first name, or "You", in `body-sm`. No other label exists, and a waiting chat is never drawn in the warning colours (`color-meaning`).
+- **WS-UI-02.8** When a visitor has waited 2 minutes or more for the agent's reply, the warning badge (`components.badge-warning`) follows that agent's name: its dot, then "No reply · {n} min" (see 06). The row's accessible name says "no reply for {n} min".
+- **WS-UI-02.9** An unread count shows only on the agent's own chats, at the end of line 2: the words "{n} unread" in `caption`, "99+ unread" above 99. It is not a badge and the name's weight does not change. It clears when the chat is open and its newest message is in view.
 - **WS-UI-02.10** Each row is a link whose accessible name reads, in order: type, name or subject, label, unread count, time. Examples: "Chat, Nadia Rahman, Waiting, Support, 2 min, last message 10:40"; "Chat, Tom Baker, You, 3 unread messages, last message 10:42"; "Ticket 101, Refund for order 5521 not received, Maya Lindqvist, Email, Due in 40 min, updated 10:31".
 - **WS-UI-02.11** Rows sit in a list (`role="list"`). The open one has `aria-current="true"`, the `accent` background, `selected-border` and a 3 px `primary` start bar. Enter opens a row; Up and Down move between rows while focus is on a row.
 - **WS-UI-02.12** A status row, 40 px high, is always present between the tabs and the rows, with `role="status"`. At rest it reads "{n} chats waiting · longest wait {t}" or "No chats waiting".
@@ -289,54 +289,55 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 - **WS-UI-02.15** A label change (waiting to an agent's name, or one agent to another) appears in place within 2 seconds. The row keeps its position while pointer or focus is in the rows; the order is refreshed on "Show", on a filter change, or when both have left.
 - **WS-UI-02.16** When a chat ends, its row leaves All and Chats within 2 seconds and is first under Ended. If the row had focus, focus moves to the next row (the previous one if it was last; the status row if none remain) and "Chat with {name} ended" is announced politely.
 - **WS-UI-02.17** "Ended" lists ended chats newest first, 50 at a time with "Show 50 more". Line 2 of a row reads "{agent} · {reason}"; the reasons are "Ended by you", "Ended by {agent}", "Ended by visitor", "Ended after silence", "Visitor left", "Visitor left before an answer" and "Missed" (with "Nobody answered" in place of an agent).
-- **WS-UI-02.18** Empty lists use the Empty state component. All: "No chats or tickets here" / "New chats and tickets that match “{list}” appear here on their own." Chats: "No chats here" / "New chats appear here as soon as a visitor writes." Tickets: "No tickets here" / "Tickets that match “{list}” appear here on their own." Ended: "No ended chats yet" / "Chats appear here after they end."
-- **WS-UI-02.19** First load: eight static skeleton rows, the list has `aria-busy="true"`, the status row reads "Loading your inbox…", counts read "–". A later refresh keeps the rows and shows "Updating…" in the status row.
+- **WS-UI-02.18** Empty lists use the Empty state component. All: "No chats or tickets here" / "New chats and tickets that match “{list}” appear here on their own." Chats: "No chats here" / "New chats appear here as soon as a visitor writes." Tickets: "No tickets here" / "Tickets that match “{list}” appear here on their own." Ended: "No ended chats yet" / "Chats appear here after they end." Under Chats, Tickets and Ended the Empty state has one action, "Show all", which selects the All tab, and its first line is announced politely once (`state-empty-filter`); under All it has no action (`state-empty-first`).
+- **WS-UI-02.19** First load: eight still skeleton rows (`state-loading-first`), the list has `aria-busy="true"`, the status row reads "Loading your inbox…" and that is announced politely once, counts read "–". A later refresh keeps the rows and shows "Updating…" in the status row (`state-loading-refresh`).
 - **WS-UI-02.20** If the first load fails, the rows area shows an error alert bar with `role="alert"`: "We couldn’t load your inbox. Check your connection, then try again." and a "Try again" button. If a refresh fails, rows stay and the status row reads "Couldn’t update the list." with "Try again".
-- **WS-UI-02.21** While the live connection is down, the status row is amber and reads "Reconnecting… List as of {time}". Rows stay. When it returns, the list is read again and the status row goes back to rest.
+- **WS-UI-02.21** While the live connection is down, the status row takes `components.alert-warning` and reads "Reconnecting… List as of {time}". Rows stay. When it returns, the list is read again and the status row goes back to rest.
 - **WS-UI-02.22** Names, subjects and previews are one line with an ellipsis; the full text is in the accessible name and a tooltip. A 60-character name or an unbroken URL does not widen the row.
 - **WS-UI-02.23** The Chats group shows up to 50 chats, then "Show 50 more".
 - **WS-UI-02.24** A row is drawn only from a list read made with the agent's own permissions, never from the content of a live event (ADR 0009 section 5).
 
 ### 03 Open chat
 
-- **WS-UI-03.1** Above the chat and the customer panel is a `tablist` named "Open chats and tickets". The agent's own open chats are pinned first, in the order accepted, with no close control. Tickets, colleagues' chats and ended chats the agent opens follow, each with a close control.
-- **WS-UI-03.2** A chat tab shows a chat icon, the visitor's name (up to 140 px, then an ellipsis), an amber "{n} min" badge when 06 applies, and the unread count. Its accessible name is "Chat, {name}, {n} unread messages, waiting {n} min for your reply" (parts with nothing to say are left out).
+- **WS-UI-03.1** Above the open item, inside its region and as wide as it, is a `tablist` named "Open chats and tickets" (`comp-item-tabs`). It does not run over the customer panel (G42, D7). The agent's own open chats are pinned first, in the order accepted, with no close control. Tickets, colleagues' chats and ended chats the agent opens follow, each with a close control. An agent can keep up to 20 colleagues' chats open (ADR 0009 amendment); opening a twenty-first shows "Close a chat you are reading to open another." in the notice slot.
+- **WS-UI-03.2** A chat tab shows a chat icon, the visitor's name (up to 140 px, then an ellipsis), the warning badge with "{n} min" when 06 applies, and the words "{n} unread". Its accessible name is "Chat, {name}, {n} unread messages, no reply for {n} min" (parts with nothing to say are left out). The open tab has the 3 px `primary` bar at its bottom edge and `aria-selected="true"` (`a11y-state-indicator`).
 - **WS-UI-03.3** Tabs never shrink below their content. Tabs that do not fit move into a "+{n} more" menu button that shows how many hidden tabs have unread messages. The selected tab is always visible.
 - **WS-UI-03.4** In the tab strip, Left and Right move focus, Home and End jump to the ends, Enter or Space opens the focused tab, Delete closes a closable tab. Moving focus does not open a tab.
 - **WS-UI-03.5** Opening a chat from a row, a tab, an accepted offer or a link moves focus to the reply box if the chat is the agent's, otherwise to the chat's heading. Its unread count clears when the newest message is in view.
-- **WS-UI-03.6** The chat header shows the visitor's name as the `h1` (one line, ellipsis) and a row of labelled facts: With, Queue, Started, Visitor ("Online" with a filled dot, or "Lost connection" with a hollow dot), Tickets ("None yet", or a link per ticket). An ended chat shows Ended ("{time} · {reason}") in place of Visitor.
-- **WS-UI-03.7** The header of the agent's own chat has "Create ticket", "End chat" and a "More actions" menu holding "Transfer". When the header is under 560 px wide, "End chat" moves into the menu. All are outline buttons; the only primary button on the card is "Send".
-- **WS-UI-03.8** The thread has `role="log"` and the name "Messages with {name}". Each message's accessible name starts with the sender and the time. Visitor messages are on `muted`. Agent messages are on `card` with a border and a 32 px start indent. Internal notes are on `note` with `note-border`, carry an "Internal note" badge with a lock icon, and their accessible name starts "Internal note from".
-- **WS-UI-03.9** Events (an agent joined, a transfer, a ticket created, the chat ended, the visitor lost connection) are centred 13 px `muted-foreground` lines in the thread, not messages.
+- **WS-UI-03.6** The chat header shows the visitor's name as its title in `ticket-subject` (one line, ellipsis; an `h2` beside the list and the `h1` when the open item is the only region, 01.15) and a row of labelled facts: With, Queue, Started, Visitor ("Online" with a filled dot, or "Lost connection" with a hollow dot), Tickets ("None yet", or a link per ticket). An ended chat shows Ended ("{time} · {reason}") in place of Visitor.
+- **WS-UI-03.7** The header of the agent's own chat has "Create ticket", "End chat" and a menu button that shows the word "More" (accessible name "More actions") holding "Transfer". From 1,024 to 1,279 px and below 768 px, "End chat" is in the menu instead of the header (G45); below 768 px "Create ticket" is in the menu too (08.1). All are outline buttons; the only primary button on the card is "Send" (`comp-button-one-primary`).
+- **WS-UI-03.8** The thread has `role="log"` and the name "Messages with {name}" (`a11y-thread`). Each message's accessible name starts with the sender and the time. Visitor messages use `components.message-customer`. Agent messages are on `card` with a border and a 32 px start indent. Internal notes use `components.internal-note`, show the words "Internal note" after a lock icon in their sender line (words, not a badge), and their accessible name starts "Internal note from" (`comp-internal-note`).
+- **WS-UI-03.9** Events (an agent joined, a transfer, a ticket created, the chat ended, the visitor lost connection) are centred lines in `label` and `muted-foreground` in the thread, not messages.
 - **WS-UI-03.10** Message text is shown exactly as typed, as text. Long words and URLs wrap inside the message; the thread never scrolls sideways.
 - **WS-UI-03.11** The thread stays at the newest message. If the agent has scrolled up by more than 48 px, it does not move; a "{n} new messages" button appears at the bottom centre of the thread, and pressing it scrolls to the first unread message and puts focus on it.
 - **WS-UI-03.12** A new message from the visitor in the open chat is announced politely as "{sender}: {first 120 characters}". The agent's own messages and typing are not announced.
-- **WS-UI-03.13** "{first name} is typing…" shows as 13 px text in a line reserved at the end of the thread, with no animation, and goes 5 seconds after typing stops.
+- **WS-UI-03.13** "{first name} is typing…" shows as `label` text in a line reserved at the end of the thread, with no animation, and goes 5 seconds after typing stops.
 - **WS-UI-03.14** When the visitor's connection drops, the Visitor fact reads "Lost connection" and the thread shows "{name} lost connection at {time}. The chat ends at {time + 10 min} if they do not come back." Both go when the visitor returns.
 - **WS-UI-03.15** The composer has a mode switch (`tablist` "Message type": Reply, Internal note). In note mode the composer is on `note`, the text box is labelled "Internal note", the button reads "Add note" and a hint reads "{first name} does not see notes". After a note is added the mode returns to Reply.
 - **WS-UI-03.16** Enter sends, Shift+Enter starts a new line, and "Enter to send" is written beside the Send button. Send is disabled while the box is empty. The box grows from 2 to 8 lines, then scrolls. Unsent text is kept per chat when the agent switches tabs.
 - **WS-UI-03.17** "Macros" and "Articles" place text in the box at the cursor, return focus to the box and send nothing. If a macro has ticket actions and the chat has no ticket, the notice slot shows "Ticket actions apply once this chat has a ticket". If the chat has more than one ticket, a menu asks which.
-- **WS-UI-03.18** The agent's message shows, at the end of its sender line, "Sending…" with a clock icon, then "Sent" with a tick, or "Not sent" with a warning icon in `destructive` and a "Retry" button. A failure is announced assertively: "Message not sent. Retry." The message keeps its place.
+- **WS-UI-03.18** The agent's message shows, at the end of its sender line, "Sending…" with a clock icon, then "Sent" with a tick, or "Not sent" with a warning icon in `destructive` and a "Try again" button (`state-message-send`). A failure is announced assertively: "Message not sent. Try again." The message keeps its place and its text.
 - **WS-UI-03.19** From 9,000 characters a counter "{n} / 10,000" shows. Over 10,000, Send is disabled, the box has `aria-invalid="true"` and the text below reads "Messages must be 10,000 characters or less".
 - **WS-UI-03.20** A notice slot directly above the composer shows at most one alert bar, chosen in this order: connection (09), reminder (06), information. When a bar appears the thread gives up the height; the composer does not move.
 - **WS-UI-03.21** When a chat ends, the composer is replaced by an information bar: "This chat ended at {time}. If {name} writes again, a new chat starts." The tab becomes closable.
-- **WS-UI-03.22** While a chat loads, its area has `aria-busy="true"` and reads "Loading…". If it fails: "We couldn’t load this chat." with "Try again".
-- **WS-UI-03.23** With nothing open (from 768 px), the chat area shows the Empty state "Nothing open" / "Choose a chat or ticket from the list to read and reply." If the list itself is empty or failed to load, the chat area shows only the words "Nothing open", with no icon and no instruction, so one screen never carries two empty states.
+- **WS-UI-03.22** While a chat loads for the first time, its card has `aria-busy="true"` and shows still skeleton blocks in the shape of the header (one title line, one line of facts) and three messages; "Loading chat" is announced politely once (`state-loading-first`). There is no spinner. If it fails, an error alert bar in the place of the thread reads "We couldn’t load this chat." with "Try again" (`state-error-load`). This state is specified in words and is not drawn.
+- **WS-UI-03.23** With nothing open (from 1,024 px, where the list and the open item show together), the open item's card shows the Empty state "Nothing open" / "Choose a chat or ticket from the list to read and reply.", and the customer panel is not drawn: the open item takes its width (G49). If the list itself is empty, loading or failed to load, the card shows only the words "Nothing open", with no icon and no instruction, so one screen never carries two empty states.
 - **WS-UI-03.24** The composer is never covered: below 768 px it sits above the on-screen keyboard, and a focused element is never hidden behind it (the thread scrolls it into view).
 
 ### 04 Customer panel and the suggested match
 
-- **WS-UI-04.1** The panel is an `aside` named "Customer details", 300 px wide, made of cards: "Visitor" (or "Customer" once linked), "Earlier chats", "Tickets", and "Tickets from this chat" when there are any.
+- **WS-UI-04.1** The panel is an `aside` named "Customer details", 300 px wide, made of cards that sit on `background` one 16 px gap apart; the panel has no surface of its own (`color-surfaces-workspace`). The cards: "Visitor" (or "Customer" once linked), "Earlier chats", "Tickets", and "Tickets from this chat" when there are any. Each heading is `card-heading`.
 - **WS-UI-04.2** The first card shows Name (or "Visitor {number}"), Email (followed by "(typed in chat)" until the chat is linked), Phone if known, and "On page" with the address of the page the visitor is on, as text that wraps. For an ended chat the label is "Last page".
 - **WS-UI-04.3** With no email, the card reads "No email yet. This chat can’t continue by email." and offers "Add details".
 - **WS-UI-04.4** "Edit details" or "Add details" opens a form inside the card: Name and Email with labels above, "Save" and "Cancel". What the visitor already gave is filled in. An invalid email shows "Enter a valid email" under the field with `aria-invalid`. After saving, focus returns to "Edit details" and "Details saved" is announced politely.
-- **WS-UI-04.5** When the email belongs to an existing customer of this workspace, a prompt on `accent` sits at the top of the Visitor card with `role="group"` and the name "Suggested customer": "This email belongs to {name}. Link?", a primary "Link" button and an outline "Not the same person" button. It is announced politely once; focus does not move.
-- **WS-UI-04.6** "Link": the button is busy until done; then the card's heading is "Customer", a badge reads "Linked to customer" with a tick, the Tickets card fills, focus moves to the card's heading and "Linked to {name}" is announced. "Not the same person" removes the prompt for this chat and moves focus to "Edit details".
+- **WS-UI-04.5** When the email belongs to an existing customer of this workspace, a prompt in the colours of `components.alert-info` (neutral; G47) sits in the Visitor card with `role="group"` and the name "Suggested customer": "This email belongs to {name}. Link?", a primary "Link" button and an outline "Not the same person" button. It is announced politely once; focus does not move.
+- **WS-UI-04.6** "Link": the button is busy until done (`state-loading-action`), then reads "Linked" with a tick (`components.button-done`, `comp-completed-action`); the prompt then gives way to the card's heading "Customer" (there is no "Linked to customer" badge), the Tickets card fills, focus moves to the card's heading and "Linked to {name}" is announced. "Not the same person" removes the prompt for this chat and moves focus to "Edit details".
 - **WS-UI-04.7** If a colleague links the chat first, the prompt is replaced by the linked state without moving focus.
 - **WS-UI-04.8** "Earlier chats" shows "{n} earlier chats from this browser" and a list (date as a link, first line). A link opens that chat in a closable tab, where it can be linked. Once linked, the customer's earlier chats are listed. Five show, then an "All earlier chats" link. With none: "No earlier chats."
 - **WS-UI-04.9** "Tickets" reads "Link this chat to a customer to see their tickets." until linked; then "{n} open · {n} solved" and the five most recent (number as a link, subject).
-- **WS-UI-04.10** Below 1,276 px the panel opens from the "Customer" button as a side sheet (480 px from the end; full screen below 768 px). Esc closes it and focus returns to the button. If a suggested match exists while the panel is closed, an alert bar under the chat header reads "This email belongs to {name}. Link?" with a "Review" button that opens the sheet with focus on the prompt.
+- **WS-UI-04.10** Below 1,280 px the panel opens from the "Customer" button as a side sheet (`comp-side-sheet`: `sizes.side-sheet`, 480 px, from the end edge; full width below 768 px). The sheet's title is "Customer details". Esc closes it and focus returns to the button. If a suggested match exists while the panel is closed, an alert bar under the chat header reads "This email belongs to {name}. Link?" with a "Review" button that opens the sheet with focus on the prompt.
 - **WS-UI-04.11** While loading, each card shows three static skeleton lines. If it fails, the card reads "We couldn’t load customer details." with "Try again"; the chat stays usable.
+- **WS-UI-04.12** While the chat is open and its email is not verified, the first card shows the standing line "Not verified: don’t share account details" in `body-sm` directly under its heading, and the Tickets card shows the same line above the customer's ticket list, whether the chat is linked or only has a suggested match (ADR 0016 R13; G0 R5). The line goes when the email is verified or the chat ends. It is text, not an alert bar, and is not announced on its own: it is read in order with the card.
 
 ### 05 Chat offer and alerts
 
@@ -347,7 +348,7 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 - **WS-UI-05.5** After "Accept" both buttons are busy and the first reads "Accepting…". On success the bar closes, the chat opens as a pinned tab and focus moves to its reply box.
 - **WS-UI-05.6** If a colleague's acceptance won, the bar reads "This chat was taken" for 4 seconds and closes; it is announced politely; focus returns to where it was before the bar was used.
 - **WS-UI-05.7** "Decline" closes the bar at once. When the 30 seconds end it reads "The offer ended" for 4 seconds. If the visitor left it reads "The visitor left before the chat started" for 4 seconds.
-- **WS-UI-05.8** With more than one open offer the oldest shows, with a badge "+{n} more offered"; the next shows when the first is settled.
+- **WS-UI-05.8** Withdrawn on 18 Dec 2026. An agent holds one offer at a time (ADR 0015 item 2, accepted at G0), so the bar never shows "+{n} more offered". The ID is not reused.
 - **WS-UI-05.9** The bar is drawn from the agent's open offers as read from the server, and the seconds left come from the offer's end time (ADR 0012 section 9). After a reconnect it is redrawn from a new read.
 - **WS-UI-05.10** The offer bar is the in-app notification for "a chat is routed" (WS-06) and appears within 2 seconds.
 - **WS-UI-05.11** Sound and browser notification: not specified until D4 is answered.
@@ -355,10 +356,10 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 
 ### 06 Agent reminder
 
-- **WS-UI-06.1** When a visitor's message in the agent's chat has had no reply for 2 minutes, an amber alert bar with a clock icon shows in the notice slot: "{name} is waiting for your reply" followed by " · {n} min". It has `role="status"`, no dismiss control, and stays until the agent sends a reply (a note does not count).
+- **WS-UI-06.1** When a visitor's message in the agent's chat has had no reply for 2 minutes, a warning alert bar (`components.alert-warning`; amber is the colour of a running clock, decision 27) with a clock icon shows in the notice slot: "{name} is waiting for your reply" followed by " · {n} min". It has `role="status"`, no dismiss control, and stays until the agent sends a reply (a note does not count).
 - **WS-UI-06.2** If the waiting chat is not the one open, the bar shows in the notice slot of whatever is open (chat or ticket) with an "Open chat" button that opens it and puts focus in its reply box.
 - **WS-UI-06.3** If several are waiting, the bar names the one that has waited longest and adds a "{n} more waiting" button that opens the next. Alt+Shift+N opens the longest-waiting chat from anywhere.
-- **WS-UI-06.4** The chat's tab and list row show the amber badge of 03.2 and 02.8 for as long as the bar does.
+- **WS-UI-06.4** The chat's tab and list row show the warning badge of 03.2 and 02.8 for as long as the bar does. The badge never uses the word "Waiting", which belongs to a chat no agent has yet (G41).
 - **WS-UI-06.5** "{name} is waiting for your reply" is announced politely once when it starts, not each minute.
 - **WS-UI-06.6** The reminder ends nothing, makes no sound and does not move focus.
 
@@ -373,7 +374,7 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 
 ### 08 "Create ticket" entry point
 
-- **WS-UI-08.1** "Create ticket" is an outline button in the header of every chat the agent can open (assumption A3). Below 768 px it is the first item of the "More actions" menu.
+- **WS-UI-08.1** "Create ticket" is an outline button in the header of every chat the agent can open (assumption A3). Below 768 px it is the first item of the "More" menu.
 - **WS-UI-08.2** It opens the Create ticket dialog (CHT-11; not in this package) with the visitor's name and email already filled.
 - **WS-UI-08.3** After a ticket is created: the thread shows "{agent} created ticket #{n} from this chat · {time}"; the header fact Tickets lists it as a link; the panel shows it under "Tickets from this chat"; "Ticket {n} created" is announced politely; focus returns to "Create ticket"; the composer is unchanged.
 - **WS-UI-08.4** "Create ticket" stays enabled after a ticket exists.
@@ -381,8 +382,8 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 
 ### 09 Connection
 
-- **WS-UI-09.1** When the live connection is lost: the status row changes (02.21); the notice slot of an open chat shows an amber bar "Reconnecting… Messages you send will go when the connection is back."; and "Connection lost. Reconnecting." is announced assertively once.
-- **WS-UI-09.2** While it is down the composer stays enabled; messages show "Sending…" and, after the retries of ADR 0010 section 6 are used up, "Not sent" with "Retry".
+- **WS-UI-09.1** When the live connection is lost: the status row changes (02.21); the notice slot of an open chat shows a warning alert bar (`state-connection-lost`) "Reconnecting… Messages you send will go when the connection is back."; and "Connection lost. Reconnecting." is announced assertively once.
+- **WS-UI-09.2** While it is down the composer stays enabled; messages show "Sending…" and, after the retries of ADR 0010 section 6 are used up, "Not sent" with "Try again" (`state-message-send`).
 - **WS-UI-09.3** When the connection returns, both bars go and "Connection is back." is announced politely.
 - **WS-UI-09.4** Leaving the page with a message still "Sending…" or "Not sent" triggers the browser's own leave-page question.
 
@@ -394,17 +395,17 @@ Cells name what shows, the component, the copy key and the announcement. "—" m
 | --- | --- | --- | --- | --- |
 | Default, with data | Groups and rows (02.3 to 02.11); status row `inbox.status.waiting` | Thread, composer (03.6 to 03.16) | Cards (04.1, 04.2) | Hidden |
 | First-time empty | Empty state `inbox.empty.all.*`; if chat not installed `inbox.setup.*` (01.12) | Empty state `chat.none.*` | Not drawn | Hidden |
-| Empty because of a filter | Empty state `inbox.empty.chats.*`, `.tickets.*`, `.ended.*` | Unchanged | Unchanged | Unchanged |
-| Loading, first | 8 skeleton rows, `aria-busy`; `inbox.status.loading`; nothing announced | `chat.loading`, `aria-busy` | 3 skeleton lines per card | — |
+| Empty because of a filter (`state-empty-filter`) | Empty state `inbox.empty.chats.*`, `.tickets.*`, `.ended.*` with the action `inbox.empty.showAll`; the first line is announced politely once | Unchanged | Unchanged | Unchanged |
+| Loading, first (`state-loading-first`) | 8 skeleton rows, `aria-busy`; `inbox.status.loading`, announced politely once | Skeleton blocks, `aria-busy`; `chat.loading` announced politely once (03.22) | 3 skeleton lines per card | — |
 | Loading, refresh | Rows stay; `inbox.status.updating` | Thread stays | Cards stay | — |
-| Error, can retry | Alert bar (error) `inbox.error.load` + `common.tryAgain`; `role="alert"` | Alert bar (error) `chat.error.load`; a failed message: `chat.send.failed` + `chat.send.retry`, assertive `chat.send.failedAnnounce` | In the card: `customer.error.load` | Accept failed: bar reads `chat.offer.failed` "Couldn’t accept. Try again" with Accept enabled while time remains |
+| Error, can retry | Alert bar (error) `inbox.error.load` + `common.tryAgain`; `role="alert"` | Alert bar (error) `chat.error.load`; a failed message: `chat.send.failed` + `common.tryAgain`, assertive `chat.send.failedAnnounce` | In the card: `customer.error.load` | Accept failed: bar reads `chat.offer.failed` "Couldn’t accept. Try again" with Accept enabled while time remains |
 | Error, permanent | `inbox.error.load` stays until fixed | `chat.denied.*` (01.11) | — | — |
 | Reconnecting | Status row (warning) `inbox.status.reconnecting`; rows stay, marked "as of" | Alert bar (warning) `chat.connection.reconnecting`; assertive `chat.connection.lost`, then polite `chat.connection.back` | Cards stay | Stays until re-read (05.9) |
 | Permission denied | Rows outside scope never exist (02.24) | `chat.denied.*` | Not drawn | Never offered |
-| Many items | Counts "999+"; rail "99+"; 50 rows then `inbox.more`; `inbox.status.new*` + `inbox.status.show` | Tabs overflow into `chat.tabs.more` (03.3) | Earlier chats: 5, then "All earlier chats" link | `chat.offer.more` |
+| Many items | Counts "999+"; rail "99+"; 50 rows then `inbox.more`; `inbox.status.new*` + `inbox.status.show` | Tabs overflow into `chat.tabs.more` (03.3) | Earlier chats: 5, then "All earlier chats" link | One offer at a time (05.8 withdrawn) |
 | Long content | One line, ellipsis, full text in name and tooltip (02.22) | Wraps anywhere (03.10); name ellipsis in header and tab | Values wrap anywhere | Name one line; message 2 lines |
 | Slow send | — | `chat.send.sending` on the message | "Link" and "Save" show busy | `chat.offer.accepting` |
-| Failed send | — | `chat.send.failed`, Retry | Form stays open with `customer.error.save` | See error row |
+| Failed send | — | `chat.send.failed`, `common.tryAgain` | Form stays open with `customer.error.save` | See error row |
 | Concurrent change | Label changes in place (02.15); ended row removed, polite `inbox.announce.ended` (02.16) | Chat ended: `chat.ended.bar` (03.21); taken over by accept (07.6) | Linked by a colleague (04.7) | `chat.offer.taken` (05.6) |
 | Product not enabled | `inbox.setup.admin` / `inbox.setup.agent` under Chats | — | — | — |
 
@@ -433,7 +434,8 @@ No shortcut is a single character (WCAG 2.1.4). There is no keyboard trap (2.1.2
 | After | Focus lands on |
 | --- | --- |
 | Opening my chat (row, tab, link, Alt+Shift+N) | Its reply box |
-| Opening a colleague's, waiting or ended chat | The chat's `h1` |
+| Opening a colleague's, waiting or ended chat | The chat's title (its heading, 01.15) |
+| "Back to inbox" (below 1,024 px) | The row that was opened |
 | Accepting an offer | The new chat's reply box |
 | Declining, or the offer ending while focus was on it | Where focus was before the bar was used; the status row if unknown |
 | "Show" on the status row | The first new row |
@@ -456,7 +458,7 @@ No shortcut is a single character (WCAG 2.1.4). There is no keyboard trap (2.1.2
 | New visitor message in the open chat | polite | "{sender}: {first 120 characters}" | per message |
 | Typing | not announced | | |
 | Reminder | polite | "{name} is waiting for your reply" | once per waiting spell |
-| Message not sent | assertive | "Message not sent. Retry." | per failure |
+| Message not sent | assertive | "Message not sent. Try again." | per failure |
 | Connection lost / back | assertive / polite | "Connection lost. Reconnecting." / "Connection is back." | once each |
 | Chat ended (focused row or open chat) | polite | "Chat with {name} ended" | once |
 | Linked, details saved, ticket created, status changed | polite | "Linked to {name}", "Details saved", "Ticket {n} created", "Your status is now {status}" | once |
@@ -476,7 +478,7 @@ behaviour, for test-engineer to verify. Nothing in this section is claimed as te
 | Criterion | How the design meets it | Design IDs |
 | --- | --- | --- |
 | 1.3.1, 4.1.2 Structure, name, role, value | Landmarks `nav`, `main`, `aside`; lists; `tablist`; `log`; every control has a name from an i18n key | 01.2, 02.10, 03.8, section 10 |
-| 1.4.1 Use of colour | Every badge has words and an icon; unread also changes weight; selected also has a bar and `aria-current`; status has a word | 02.7, 02.9, 02.11, 01.6 |
+| 1.4.1 Use of colour | Every badge is a dot and words, and the dot is decoration (`aria-hidden`); an unread count is words; selected also has a bar and `aria-current`; status has a word | 02.7, 02.9, 02.11, 01.6 |
 | 1.4.3, 1.4.11 Contrast | Token pairs only; ratios computed below | table below |
 | 1.4.10, 1.4.12 Reflow, text spacing | Below-768 layout at 320 px; rows grow with text spacing (min-height, not fixed, in the build) | 01.14 |
 | 1.4.13 Content on hover or focus | Tooltips can be hovered, dismissed with Esc, and never hold the only copy of anything | 01.2, 02.22 |
@@ -497,36 +499,42 @@ Computed contrast (script: relative luminance per WCAG, from DESIGN.md's hex val
 | Foreground | Background | Ratio | Needs | Used for |
 | --- | --- | --- | --- | --- |
 | foreground #0F172A | card #FFFFFF | 17.85:1 | 4.5 | Text on cards |
-| foreground | background #F1F5F9 | 16.30:1 | 4.5 | Neutral badge |
 | foreground | muted #F8FAFC | 17.06:1 | 4.5 | Visitor message |
 | foreground | accent #ECFDF5 | 16.95:1 | 4.5 | Selected row, offer text |
 | foreground | note #FFFBEB | 17.22:1 | 4.5 | Note text |
-| foreground | note-border #FDE68A | 14.33:1 | 4.5 | "Internal note" badge |
 | muted-foreground #475569 | card | 7.58:1 | 4.5 | Secondary text |
 | muted-foreground | background | 6.92:1 | 4.5 | Tab labels |
 | muted-foreground | muted | 7.24:1 | 4.5 | Status row |
 | muted-foreground | accent | 7.19:1 | 4.5 | Preview on selected row |
 | muted-foreground | note | 7.31:1 | 4.5 | Hint in note box |
 | primary #047857 | card | 5.48:1 | 4.5 | Links, focus ring, selected bar |
-| white | primary | 5.48:1 | 4.5 | Send, unread count |
-| accent-foreground #065F46 | accent | 7.29:1 | 4.5 | Offer heading, selected tab |
-| warning-foreground #92400E | warning #FEF3C7 | 6.37:1 | 4.5 | Waiting, reminder, reconnecting |
+| primary-foreground #FFFFFF | primary | 5.48:1 | 4.5 | Send, Accept, Link, Add note |
+| accent-foreground #065F46 | accent | 7.29:1 | 4.5 | Offer heading, open item tab, current rail icon |
+| warning-foreground #92400E | warning #FEF3C7 | 6.37:1 | 4.5 | "No reply" and "Due in" badges, reminder, reconnecting |
+| waiting-foreground #701A75 | waiting #FAE8FF | 8.62:1 | 4.5 | "Waiting" badge |
+| waiting-dot #7E2998 | waiting | 6.79:1 | 3 | Dot of the "Waiting" badge |
+| warning-dot #D76F04 | warning | 3.06:1 | 3 | Dot of the "No reply" and "Due in" badges |
+| destructive | danger-soft | 5.30:1 | 3 | Dot of the "Overdue" badge |
 | danger-soft-foreground #991B1B | danger-soft #FEE2E2 | 6.80:1 | 4.5 | Error bar, Overdue |
 | destructive #B91C1C | card | 6.47:1 | 4.5 | "Not sent" |
-| input #7F8DA3 | card | 3.36:1 | 3 | Field and outline borders, hollow dot |
+| input #7F8DA3 | card | 3.36:1 | 3 | Field and outline borders, hollow dot; the outline of the selected filter tab against its own fill |
+| input | background | 3.07:1 | 3 | The outline of the selected filter tab against the track |
 | primary | accent | 5.21:1 | 3 | Selected bar on a selected row |
 | primary | background | 5.01:1 | 3 | Focus ring on the canvas |
-| selected-border #A7F3D0 | card | 1.28:1 | 3 | **Fails alone**; the 3 px `primary` bar carries the state (proposal 1) |
+| selected-border #A7F3D0 | card | 1.28:1 | 3 | **Fails alone**; the 3 px `primary` bar carries the state (`a11y-state-indicator`) |
 | accent | card | 1.05:1 | 3 | **Fails alone**; same |
 
-Known risk: the selected segmented tab (white on the `background` track) is 1.09:1. It also differs
-by text colour and `aria-selected`. Flagged in proposal 1 for axe and manual review.
+The selected filter tab is `card` on the `background` track (1.10:1), so its mark is the 1 px
+outline in `input` of `components.tabs`: 3.36:1 against the tab's own fill and 3.07:1 against the
+track (`a11y-state-indicator`). The closest pair on these screens to its floor is `warning-dot` on
+`warning`, 3.06:1 against a floor of 3. All ratios above were recomputed by script from the hex
+values in DESIGN.md's front matter on 18 Dec 2026 and agree with its contrast table (`color-pairs`).
 
 ### Screen-reader walk-through (script for test-engineer; not run)
 
 1. Page loads. Title: "(2) Inbox · Helpdesk". First Tab: "Skip to list, link".
 2. Rail: "Main, navigation. Inbox, 2 chats with unread messages, current page, link." … "Aisha Khan, your status: Online. Change status, menu button."
-3. List: "List: Unassigned in my group. Change list, menu button." "New ticket, button." "Search chats, tickets and customers." "Show, tab list. All, 16, tab, selected, 1 of 4."
+3. List: "Heading level 1. List: Unassigned in my group. Change list, menu button." "New ticket, button." "Search chats, tickets and customers, button." "Show, tab list. All, 16, tab, selected, 1 of 4."
 4. Status: "2 chats waiting, longest wait 2 min."
 5. Rows: "Chats, heading level 2." "Chat, Nadia Rahman, Waiting, Support, 2 min, last message 10:40, link." "Chat, Tom Baker, You, 3 unread messages, last message 10:42, link, current."
 6. A chat arrives while she reads row 3: after at most 10 s, "1 new chat waiting". Focus stays on row 3.
@@ -535,7 +543,7 @@ by text colour and `aria-selected`. Flagged in proposal 1 for axe and manual rev
 9. The panel prompt appears: "This email belongs to Tom Baker. Link?" Focus stays in the reply box.
 10. An offer arrives: "New chat offered from Nadia Rahman in Support. 30 seconds to accept." She presses Alt+Shift+A; focus is in "Reply to Nadia Rahman".
 11. Two minutes later: "Tom Baker is waiting for your reply." Alt+Shift+N; focus is in "Reply to Tom Baker".
-12. She opens Oliver's row (Lee's chat): "Oliver Grant, heading level 1." then "Lee has this chat. You can read it and add internal notes." Tab reaches "Internal note, edit" and "Add note, button"; there is no Send button.
+12. She opens Oliver's row (Lee's chat): "Oliver Grant, heading level 2." then "Lee has this chat. You can read it and add internal notes." Tab reaches "Internal note, edit" and "Add note, button"; there is no Send button.
 13. The connection drops: "Connection lost. Reconnecting." It returns: "Connection is back."
 
 ## 9. Copy table
@@ -555,7 +563,7 @@ length is for the English text. Strings fixed by PRD Gherkin are marked **PRD**.
 | `shell.skip.list` / `.open` / `.reply` | Skip to list / Skip to open chat or ticket / Skip to reply box | Skip links | | 30 |
 | `inbox.list.picker` | List: {list}. Change list | List picker name | list | 80 |
 | `inbox.newTicket` | New ticket | Button | | 12 |
-| `inbox.search.label` / `.placeholder` | Search chats, tickets and customers / Search | Search field | | 40 |
+| `inbox.search.label` / `.word` | Search chats, tickets and customers / Search | Search button: accessible name / visible word | | 40 |
 | `inbox.show.label` | Show | Filter tabs name | | 10 |
 | `inbox.show.all` / `.chats` / `.tickets` / `.ended` | All / Chats / Tickets / Ended (**PRD**) | Filter tabs | | 8 |
 | `inbox.group.chats` / `.tickets` | Chats / Tickets | Group headings | | 10 |
@@ -575,31 +583,35 @@ length is for the English text. Strings fixed by PRD Gherkin are marked **PRD**.
 | `inbox.row.ticket` | Ticket {number}, {subject}, {requester}, {channel}, {sla}, updated {time} | Row accessible name | as named | — |
 | `inbox.label.waiting` | Waiting · {queue} · {wait} (**PRD** "Waiting") | Chat label | queue, wait | 40 |
 | `inbox.label.you` | You | Chat label | | 4 |
-| `inbox.label.youWaiting` | You · waiting {wait} | Chat label | wait | 24 |
+| `inbox.label.noReply` / `.noReplyName` | No reply · {wait} / no reply for {wait} | Warning badge after the agent's name on a row / the same in the row's accessible name | wait | 24 |
 | `inbox.wait.underMinute` / `.minutes` / `.hours` | under 1 min / {n} min / {h} h {m} min | Wait times | n, h, m | 12 |
 | `inbox.unread` | {count, plural, one {# unread message} other {# unread messages}} | Accessible names | count | 22 |
+| `inbox.unreadShort` | {count} unread | The words on a row and a tab; `count` is the number, or "99+" above 99 | count | 12 |
 | `chat.visitor.unnamed` | Visitor {number} | Everywhere a name shows | number | 14 |
 | `inbox.empty.all.title` / `.body` | No chats or tickets here / New chats and tickets that match “{list}” appear here on their own. | Empty state | list | 90 |
 | `inbox.empty.chats.title` / `.body` | No chats here / New chats appear here as soon as a visitor writes. | Empty state | | 60 |
 | `inbox.empty.tickets.title` / `.body` | No tickets here (**PRD**) / Tickets that match “{list}” appear here on their own. | Empty state | list | 80 |
 | `inbox.empty.ended.title` / `.body` | No ended chats yet / Chats appear here after they end. | Empty state | | 40 |
+| `inbox.empty.showAll` | Show all | The one action of an empty Chats, Tickets or Ended filter | | 10 |
 | `inbox.setup.admin` / `.adminAction` / `.agent` | Chat is not on your website yet. / Set up chat / Ask an admin to add chat to your website. | Chats empty state | | 50 |
 | `inbox.error.load` | We couldn’t load your inbox. Check your connection, then try again. | Alert bar | | 80 |
 | `common.tryAgain` | Try again | Buttons | | 10 |
 | `inbox.more` | Show 50 more | After the last row | | 14 |
 | `inbox.ended.byYou` / `.byAgent` / `.byVisitor` / `.silence` / `.left` / `.leftUnanswered` / `.missed` / `.nobody` | Ended by you / Ended by {agent} / Ended by visitor / Ended after silence / Visitor left / Visitor left before an answer / Missed / Nobody answered | Ended rows, header fact | agent | 30 |
 | `chat.tabs.label` / `.yours` | Open chats and tickets / Your chats | Tab strip name; label at 375 | | 24 |
-| `chat.tab.name` | Chat, {name} | Tab accessible name (with `inbox.unread`, `chat.tab.waiting`) | name | — |
-| `chat.tab.waiting` | waiting {wait} for your reply | Tab accessible name | wait | 36 |
+| `chat.tab.name` | Chat, {name} | Tab accessible name (with `inbox.unread`, `chat.tab.noReply`) | name | — |
+| `chat.tab.noReply` | no reply for {wait} | Tab accessible name; the tab's badge shows `{wait}` alone | wait | 36 |
+| `chat.tabs.limit` | Close a chat you are reading to open another. | Notice slot, at the 20-chat limit (03.1) | | 50 |
 | `chat.tabs.more` | +{count} more | Overflow button | count | 10 |
 | `chat.header.with` / `.queue` / `.started` / `.visitor` / `.tickets` / `.ended` | With / Queue / Started / Visitor / Tickets / Ended | Fact labels | | 8 |
 | `chat.header.noTickets` | None yet | Tickets fact | | 10 |
 | `chat.visitor.online` / `.lost` | Online / Lost connection | Visitor fact | | 16 |
-| `chat.action.createTicket` / `.endChat` / `.transfer` / `.more` / `.customer` | Create ticket / End chat / Transfer / More actions / Customer | Header | | 14 |
-| `chat.back` / `.backUnread` | Back to inbox / Back to inbox, {count, plural, one {# unread chat} other {# unread chats}} | Phone header | count | 40 |
+| `chat.action.createTicket` / `.endChat` / `.transfer` / `.customer` | Create ticket / End chat / Transfer / Customer | Header | | 14 |
+| `chat.action.more` / `.moreWord` | More actions / More | Menu button: accessible name / visible word | | 14 |
+| `chat.back` / `.backUnread` / `.backWord` | Back to inbox / Back to inbox, {count, plural, one {# unread chat} other {# unread chats}} / Inbox | Back control: visible words from 768 to 1,023 px and accessible name at every width / accessible name with a count / visible word below 768 px | count | 40 |
 | `chat.thread.label` | Messages with {name} | Thread name | name | — |
 | `chat.message.name` / `chat.note.name` | {sender}, {time} / Internal note from {sender}, {time} | Message accessible names | sender, time | — |
-| `chat.note.badge` | Internal note | Note badge, mode tab | | 14 |
+| `chat.note.label` | Internal note | The words on a note, the mode tab, the note box's label | | 14 |
 | `chat.notice.joined` / `.ticketCreated` / `.ended` | {agent} joined the chat · {time} / {agent} created ticket #{number} from this chat · {time} / {who} ended the chat · {time} | Thread notices ("You" for self) | as named | 60 |
 | `chat.notice.lost` | {name} lost connection at {time}. The chat ends at {endTime} if they do not come back. | Thread notice | name, time, endTime | 100 |
 | `chat.typing` | {name} is typing… | Thread | name | 40 |
@@ -609,12 +621,13 @@ length is for the English text. Strings fixed by PRD Gherkin are marked **PRD**.
 | `chat.composer.replyLabel` / `.replyPlaceholder` | Reply to {name} / Reply to {firstName}… | Reply box | name | 40 |
 | `chat.composer.notePlaceholder` / `.noteHint` | Add an internal note. Only agents see it. / {firstName} does not see notes | Note box | firstName | 44 |
 | `chat.composer.send` / `.addNote` / `.hint` | Send / Add note / Enter to send | Composer | | 14 |
-| `chat.composer.macros` / `.articles` / `.attach` / `.attachLabel` | Macros / Articles / Attach / Attach file | Composer tools | | 12 |
+| `chat.composer.macros` / `.articles` / `.attach` | Macros / Articles / Attach file | Composer tools from 768 px | | 12 |
+| `chat.composer.add` / `.addLabel` | Add / Add a macro, an article or a file | Composer menu button below 768 px: visible word / accessible name | | 40 |
 | `chat.composer.counter` | {count} / 10,000 | Composer | count | 16 |
 | `chat.composer.tooLong` | Messages must be 10,000 characters or less (**PRD**) | Under the box | | 44 |
 | `chat.macro.ticketActions` | Ticket actions apply once this chat has a ticket (**PRD**) | Notice slot | | 50 |
-| `chat.send.sending` / `.sent` / `.failed` / `.retry` | Sending… / Sent / Not sent / Retry | Message | | 10 |
-| `chat.send.failedAnnounce` | Message not sent. Retry. | Announcement | | 26 |
+| `chat.send.sending` / `.sent` / `.failed` | Sending… / Sent / Not sent | Message. The button on a failed message is `common.tryAgain` | | 10 |
+| `chat.send.failedAnnounce` | Message not sent. Try again. | Announcement | | 30 |
 | `chat.connection.reconnecting` | Reconnecting… Messages you send will go when the connection is back. | Notice slot | | 70 |
 | `chat.connection.lost` / `.back` | Connection lost. Reconnecting. / Connection is back. | Announcements | | 30 |
 | `chat.ended.bar` | This chat ended at {time}. If {name} writes again, a new chat starts. | Notice slot | time, name | 100 |
@@ -623,7 +636,7 @@ length is for the English text. Strings fixed by PRD Gherkin are marked **PRD**.
 | `chat.readonly.nowYours` | You have this chat now | Announcement | | 24 |
 | `chat.none.title` / `.body` | Nothing open / Choose a chat or ticket from the list to read and reply. | Empty state | | 60 |
 | `chat.denied.title` / `.body` / `.back` | You can’t open this chat / It may be outside your groups or no longer exist. / Back to inbox | Chat area | | 50 |
-| `chat.loading` / `chat.error.load` | Loading… / We couldn’t load this chat. | Chat area | | 28 |
+| `chat.loading` / `chat.error.load` | Loading chat / We couldn’t load this chat. | Announcement while the skeleton shows / error alert bar | | 28 |
 | `chat.offer.region` | Chat offer | Bar name | | 12 |
 | `chat.offer.heading` | New chat · {queue} | Bar heading | queue | 36 |
 | `chat.offer.accept` / `.decline` / `.accepting` | Accept / Decline / Accepting… | Buttons | | 12 |
@@ -631,7 +644,6 @@ length is for the English text. Strings fixed by PRD Gherkin are marked **PRD**.
 | `chat.offer.announce` | New chat offered from {name} in {queue}. 30 seconds to accept. | Announcement | name, queue | — |
 | `chat.offer.taken` | This chat was taken (**PRD**) | Bar | | 20 |
 | `chat.offer.ended` / `.visitorLeft` / `.failed` | The offer ended / The visitor left before the chat started / Couldn’t accept. Try again | Bar | | 44 |
-| `chat.offer.more` | +{count} more offered | Badge | count | 18 |
 | `chat.reminder.bar` | {name} is waiting for your reply (**PRD**) | Notice slot, announcement | name | — |
 | `chat.reminder.open` / `.more` | Open chat / {count} more waiting | Bar buttons | count | 18 |
 | `customer.panel.label` | Customer details | Panel name | | 20 |
@@ -639,13 +651,14 @@ length is for the English text. Strings fixed by PRD Gherkin are marked **PRD**.
 | `customer.field.name` / `.email` / `.phone` / `.onPage` / `.lastPage` | Name / Email / Phone / On page / Last page | Field labels | | 10 |
 | `customer.email.typed` | (typed in chat) | After an unverified email | | 18 |
 | `customer.noEmail` | No email yet. This chat can’t continue by email. | Visitor card | | 50 |
+| `customer.notVerified` | Not verified: don’t share account details (ADR 0016 R13) | First card and Tickets card, while the chat is open and its email is not verified (04.12) | | 44 |
 | `customer.addDetails` / `.editDetails` / `.save` / `.cancel` / `.saved` | Add details / Edit details / Save / Cancel / Details saved | Card, form, announcement | | 14 |
 | `customer.email.invalid` | Enter a valid email (**PRD**) | Under the field | | 22 |
 | `customer.error.load` / `.save` | We couldn’t load customer details. / We couldn’t save. Try again. | Card | | 40 |
 | `chat.match.label` | Suggested customer | Prompt name | | 20 |
 | `chat.match.prompt` | This email belongs to {name}. Link? (**PRD**) | Prompt | name | — |
 | `chat.match.link` / `.notSame` / `.review` | Link / Not the same person / Review | Prompt buttons | | 20 |
-| `chat.match.linked` / `.linkedAnnounce` | Linked to customer / Linked to {name} | Badge, announcement | name | 24 |
+| `chat.match.linked` / `.linkedAnnounce` | Linked / Linked to {name} | The "Link" button once it has done its job / announcement | name | 24 |
 | `customer.earlier.title` | Earlier chats | Card heading | | 14 |
 | `customer.earlier.count` | {count, plural, one {# earlier chat from this browser} other {# earlier chats from this browser}} (**PRD**) | Card | count | 40 |
 | `customer.earlier.none` / `.all` | No earlier chats. / All earlier chats | Card | | 20 |
@@ -676,7 +689,11 @@ Roles and names first; a `data-testid` only where no stable role and name exists
 | Message | `listitem` | `chat.message.name` / `chat.note.name` | | `chat-message`; `data-kind="visitor\|agent\|note\|notice"`; `data-state="sending\|sent\|failed"` |
 | Typing line | | | | `chat-typing` |
 | Composer mode | `tablist` / `tab` | `chat.composer.mode` | `aria-selected` | |
-| Reply box | `textbox` | `chat.composer.replyLabel` / `chat.note.badge` | `aria-multiline`, `aria-invalid` | `chat-composer`; `data-state="reply\|note\|note-only"` |
+| Search | `button` | `inbox.search.label` | | |
+| Back to inbox | `link` | `chat.back` / `chat.backUnread` | | |
+| Badge | none; assert its text | the word alone; the dot has `aria-hidden="true"` | | `data-variant="waiting\|warning\|danger"` on the badge |
+| "Not verified" line | none; assert its text | `customer.notVerified` | | `customer-not-verified` |
+| Reply box | `textbox` | `chat.composer.replyLabel` / `chat.note.label` | `aria-multiline`, `aria-invalid` | `chat-composer`; `data-state="reply\|note\|note-only"` |
 | Send / Add note | `button` | `chat.composer.send` / `.addNote` | `disabled`, `aria-busy` | |
 | Reminder | `status` | `chat.reminder.bar` | | `chat-reminder` |
 | Connection bar | `alert` | `chat.connection.reconnecting` | | `chat-connection`; `data-state="reconnecting"` |
@@ -689,7 +706,8 @@ Roles and names first; a `data-testid` only where no stable role and name exists
 ### Assertions (Given, When, Then)
 
 - **Filter.** Given chat 7 is waiting and ticket 101 is unassigned in Aisha's group; when she selects the tab named "Chats"; then `getByTestId('inbox-row')` has 1 item with `data-type="chat"`, and none with `data-type="ticket"`.
-- **Label, waiting.** Given chat 7 has waited 2 minutes in Support; then the row whose name starts "Chat, " contains the text "Waiting · Support · 2 min" and has `data-state="waiting"`.
+- **Label, waiting.** Given chat 7 has waited 2 minutes in Support; then the row whose name starts "Chat, " contains the text "Waiting · Support · 2 min" inside a badge with `data-variant="waiting"` whose dot has `aria-hidden="true"`, and has `data-state="waiting"`.
+- **Folds.** Given Tom's chat is open; at 1280 × 900 the `complementary` region "Customer details" is visible and no button named "Customer" exists; at 1024 × 900 the button "Customer" exists and the region is absent until it is pressed, when it is a dialog titled "Customer details" and Esc returns focus to the button; at 1000 × 900 no `inbox-row` is visible and a link named "Back to inbox" is; when it is pressed, the rows are visible and Tom's row has focus; at 375 × 812 the same holds with the link named "Back to inbox" showing the word "Inbox", and no `navigation` named "Main" is drawn while the chat is open.
 - **Label, taken.** Given Lee accepts chat 7 in a second browser; then within 2 s the same row contains "Lee", does not contain "Waiting", and has `data-state="assigned"`.
 - **Ended.** Given chat 7 is in the list; when it ends; then within 2 s no row for chat 7 exists under "All"; when she selects "Ended"; then the first row is chat 7.
 - **Stable list.** Given the pointer is over the rows; when a new chat starts; then the count of rows is unchanged, `inbox-status` has `data-state="new"` and contains "1 new chat"; when "Show" is pressed; then the row exists and has focus.
@@ -700,9 +718,9 @@ Roles and names first; a `data-testid` only where no stable role and name exists
 - **Offer lost.** Given Lee's acceptance wins; then the region contains "This chat was taken" and is gone after 4 s.
 - **Reminder.** Given Tom's message is the last and 2 minutes pass; then `chat-reminder` contains "Tom is waiting for your reply"; when Aisha sends a reply; then `chat-reminder` has count 0; when she adds a note instead; then it remains.
 - **Unread.** Given chat 2 has 3 unread messages; then its tab's name contains "3 unread messages"; when she opens it; then the name no longer contains "unread".
-- **Match.** Given the prompt "This email belongs to Tom Baker. Link?" is visible; when she presses "Link"; then `chat-match` has `data-state="linked"`, "Linked to customer" is visible and the Tickets card no longer shows `customer.tickets.unlinked`.
+- **Match.** Given the prompt "This email belongs to Tom Baker. Link?" is visible; when she presses "Link"; then `chat-match` has `data-state="linked"`, the button reads "Linked", the card's heading becomes "Customer" and the Tickets card no longer shows `customer.tickets.unlinked`.
 - **Reconnecting.** Given the socket is closed; then `inbox-status` contains "Reconnecting" and `chat-connection` is visible; when it reopens; then both are back to rest without a page reload.
-- **Failed send.** Given sending fails five times; then the message has `data-state="failed"`, shows "Not sent" and a "Retry" button.
+- **Failed send.** Given sending fails five times; then the message has `data-state="failed"`, shows "Not sent" and a "Try again" button, and its text is unchanged.
 
 Suggested stress fixtures: 100 open chats and 120 tickets; a visitor name of 60 characters; a
 2,000-character message; an unbroken 300-character URL; emoji; 10 chats of the agent's own with 3
@@ -712,6 +730,12 @@ unnamed visitor with no email.
 ## 11. Traceability
 
 Type: P = Playwright, A = axe in Playwright, C = component test, I = integration (no UI), M = manual screen reader.
+
+Checked on 18 Dec 2026 against the scenario titles in `docs/prd/PRD.md` on `main`: WS-09 has 7
+scenarios, CHT-04 has 10 (the rows below keep the story split CHT-04a and CHT-04b), CHT-07 has 8
+and CHT-09 has 7. Every one has a row. Two rows point at something this package does not design:
+the sound of "Chat is offered to an available agent" (D4) and the four transfer scenarios of
+CHT-07 (entry point only). I compared titles, not the steps inside each scenario.
 
 | Scenario | Design IDs | State | Test |
 | --- | --- | --- | --- |
@@ -736,7 +760,7 @@ Type: P = Playwright, A = axe in Playwright, C = component test, I = integration
 | CHT-07 A chat ends (by agent, by visitor) | 02.16, 03.21, 03.7 (entry point only) | concurrent change | P |
 | CHT-07 A chat ends when the visitor stays silent | 02.16, 02.17, 03.21 | ended | P |
 | CHT-07 Visitor leaves | 03.14, 02.17 | busy, ended | P |
-| CHT-07 Transfer to a group; nobody available; security rows | 03.7 (entry point only). **The transfer dialog and "Nobody in Billing is available" are not designed in this package** | | |
+| CHT-07 Transfer to a group; Transfer to a group with nobody available; Only agents can transfer a chat; Transfer cannot target another workspace | 03.7 (entry point only: "Transfer" in the "More" menu, drawn only for the agent who has the chat). **The transfer dialog and "Nobody in Billing is available" are not designed in this package** (the story's scope is the entry points) | | none yet |
 | CHT-09 Chat panel (tabs, unread counts, earlier chats, tickets once linked, page URL) | 03.1, 03.2, 04.2, 04.8, 04.9 | default | P |
 | CHT-09 Macros and KB in chat | 03.17 | default | P |
 | CHT-09 Status control | 01.6 | default | P |
@@ -748,6 +772,7 @@ Type: P = Playwright, A = axe in Playwright, C = component test, I = integration
 | CHT-02b The agent adds or corrects a visitor's details | 04.3, 04.4 | default | P, A |
 | CHT-02b Earlier chats from the same browser are linked only by hand | 04.8 | default | P |
 | CHT-02a The agent sees that the chat cannot continue by email | 04.3 | default | P |
+| CHT-02b The standing line while the email is not verified (ADR 0016 R13; its scenario is still to be added to CHT-02b) | 04.12 | default | P |
 | CHT-11 Agent turns a chat into a ticket (links both ways; the chat continues) | 08.1, 08.3, 08.4, 08.5, 03.6 | default | P |
 | CHT-11 The customer's email is needed first | 08.2 (entry point; the dialog is not in this package) | | |
 | CHT-11 One conversation can make several tickets | 08.4, 03.6, 03.17 | default | P |
@@ -763,11 +788,19 @@ Type: P = Playwright, A = axe in Playwright, C = component test, I = integration
 | WS-05 Status control is accessible | 01.6 | default | A, M |
 | WS-06 Notification is delivered (a chat is routed) | 05.10 | offer | P |
 | WS-06 Notifications are announced politely | 05.3 | offer | C |
+| DESIGN.md `layout-fold-xl`, `-lg`, `-md`, `-sm` (no PRD scenario; CLAUDE.md asks for screenshot tests at 1280 and 375) | 01.7 to 01.10, 04.10 | default at 1280, 1024, 1000 and 375 | P (the Folds assertion), visual |
+| DESIGN.md `comp-badge`, `color-status-map`, `color-meaning` | 02.7, 02.8, 03.2, 06.4 | default, busy | C, A |
+| DESIGN.md `comp-words-over-icons`, `a11y-landmarks` | 01.15, 01.16 | every state | A, C |
 
 Designs with no acceptance criterion behind them (flagged, each a designer decision in
 `decisions.md`): the status row and "Show" bar (02.12, 02.13); the visitor's "Lost connection"
 notice (03.14); "Create ticket" on ended chats (08.1, assumption A3); the chat-not-installed empty
-state (01.12); the three Alt+Shift shortcuts.
+state (01.12); the three Alt+Shift shortcuts; "Show all" on an empty filter (02.18, from
+`state-empty-filter`); the message at the 20-chat limit (03.1, from the ADR 0009 amendment).
+
+Criteria with no design, or with a design that cannot be shown yet: the sound of CHT-04a (waits
+for D4); the transfer dialog of CHT-07 (out of this story's scope); the PNG renders of the redrawn
+mock-ups, which the story's third criterion asks for (see the notice at the top of this page).
 
 ## 12. Conflicts and open questions
 
@@ -776,26 +809,42 @@ Conflicts between sources. None was settled silently; each has a default.
 | # | Conflict | What the designs do | Who settles it |
 | --- | --- | --- | --- |
 | C1 | The designer's standing brief says chat has its own tab and a unified home page. Decisions 3a and 3b (10 Dec) and PRD WS-09 say shared inbox, no home | Follow the story and the PRD | Already settled by Mohsin; the agent brief needs updating |
-| C2 | DESIGN.md's two rail orders, and Home | Proposal 1 | Mohsin, D1 |
-| C3 | DESIGN.md "Open / Later / Done" against the PRD's filters | "All / Chats / Tickets / Ended" | Mohsin, D2 |
-| C4 | DESIGN.md's widths need 1,308 px at a 1,280 px desktop; nothing folds between 1,024 and 1,275 | 16 px gaps below 1,308; panel folds below 1,276 | Mohsin, D1 (proposal 1) |
-| C5 | DESIGN.md names colours with no token (red 50, blue 50, amber 50, #334155, slate 400) | Existing tokens only | Mohsin, D1 (proposal 1) |
-| C6 | PRD CHT-09 speaks of a "chat panel" with tabs, written before the shared inbox; WS-09 puts chats in the list | Both: list rows, plus pinned tabs as the "panel" | Orchestrator: one line in CHT-09's definitions |
+| C2 | DESIGN.md 0.1's two rail orders, and Home | `nav-rail-order`, `nav-landing` | **Settled**: decision 17 and DESIGN.md 1.0 |
+| C3 | DESIGN.md 0.1 "Open / Later / Done" against the PRD's filters | "All / Chats / Tickets / Ended" (`inbox-filters`) | **Settled**: DESIGN.md 1.0 |
+| C4 | DESIGN.md 0.1's widths needed 1,308 px at a 1,280 px desktop; nothing folded between 1,024 and 1,275 | 16 px gaps at every width; the panel folds below 1,280 px; one region below 1,024 px | **Settled**: decision 19; `layout-width-budget` and the four fold rules |
+| C5 | DESIGN.md 0.1 named colours with no token | Tokens only | **Settled**: `token-names-only`, `color-pairs` |
+| C6 | PRD CHT-09 speaks of a "chat panel" with tabs, written before the shared inbox; WS-09 puts chats in the list | Both: list rows, plus pinned tabs as the "panel" | **Settled** at G0 (O4, A): "panel" means the agent's own pinned tabs |
 | C7 | Glossary: the standing brief says "conversation" in the UI; PRD strings say "chat" | "Chat" in the UI | Recorded in `glossary.md` |
-| C8 | ADR 0009 to 0013 still treat a chat as a ticket (`ticket.assignee_id`, `GET /tickets/{id}/comments`) | Design is independent of the storage model | Architect (revision already planned) |
+| C8 | ADR 0009 to 0013 still treat a chat as a ticket (`ticket.assignee_id`, `GET /tickets/{id}/comments`) | Design is independent of the storage model | **Settled**: ADR 0014 to 0016 (ARCH-05), accepted at G0; ADR 0015 supersedes ADR 0012 |
+| C9 | DESIGN.md 1.0 `comp-alert-bar` gives an alert bar "one sentence" and "a dismiss button". `state-connection-lost` keeps its bar "for as long as it lasts", PRD CHT-07 keeps the reminder "until she replies", and PRD WS-09 fixes "Lee has this chat", which needs a second sentence to say what the agent can do | The reconnecting, reminder, read-only and ended bars have no dismiss button, and the read-only bar has two short sentences | Orchestrator (Q7): a clause in `comp-alert-bar` by proposal, or tell the designer to add the button |
 
 Open questions for the orchestrator (not for Mohsin unless they change behaviour):
 
 | # | Question | Default assumed |
 | --- | --- | --- |
 | Q1 | PRD WS-06 says notifications are announced politely. A 30-second offer may be heard late if a screen reader is mid-sentence. Should the offer alone be assertive? Needs a PRD line | Polite, as the PRD says. My recommendation is assertive for the offer only |
-| Q2 | Which chats does a ticket list (view) show? | All open chats in scope, in every list (A1, D3) |
-| Q3 | "Create ticket" on an ended chat and on a colleague's chat? | Yes (A3) |
-| Q4 | Notes on waiting chats and ended chats? | Waiting yes, ended no (A4) |
-| Q5 | Where does the WS-06 notification list open from? | A "Notifications" item at the bottom of the rail (proposal 1); the list itself is not designed |
-| Q6 | The offer bar shows the visitor's name and first message to the offered agent before acceptance. Is that inside what an agent may see? | Yes: the agent is in the chat's group. Security reviewer to confirm |
+| Q2 | Which chats does a ticket list (view) show? | All open chats in scope, in every list (A1). Consistent with G0 R9 and ADR 0015 section 11; the PRD WS-09 line is still to be written |
+| Q3 | "Create ticket" on an ended chat and on a colleague's chat? | **Answered, yes**: ADR 0014 item 6, accepted at G0 |
+| Q4 | Notes on waiting chats and ended chats? | **Answered**: waiting and active yes, ended no (ADR 0014 item 5, accepted at G0) |
+| Q5 | Where does the WS-06 notification list open from? | **Answered**: the Notifications item of `nav-rail-bottom`. The list itself is `gap-notification-list` and is not designed |
+| Q6 | The offer bar shows the visitor's name and first message to the offered agent before acceptance. Is that inside what an agent may see? | **Answered, yes**: G0 R10, the offer card is name, queue and first line, also for an agent limited to "assigned to me" |
+| Q7 | Conflict C9: may an alert bar that shows a state that is still true go without a dismiss button, and may the read-only bar keep two short sentences? | Yes to both, as drawn. If the answer is no, each of the four bars gains a dismiss button and comes back when the state is next read |
+| Q8 | Does a visitor's typing reach a colleague who is reading the chat? (section 13) | The line shows if the event arrives; the design does not depend on it |
+| Q9 | The wording and the place of the standing line of ADR 0016 R13 are the ADR's; PRD CHT-02b has no scenario for it yet | As 04.12 |
 
 ## 13. What the design needs from the architect
+
+Status, 18 Dec 2026. The architect answered this list in ADR 0014, 0015 and 0016 (ARCH-05), which
+Mohsin accepted at G0 on 11 Dec 2026. The list is kept as the record of what the design asked for.
+It was checked again against the story's fourth criterion and holds all three parts: data shown
+together (first table), live updates (second table), sort and paging (third table). The alignment
+with DESIGN.md 1.0 adds no read and no live update. Four things have changed since 10 Dec: an
+agent holds one offer at a time (ADR 0015 item 2), which answers the question in the "My open
+offers" row; an agent can keep up to 20 colleagues' chats open (ADR 0009 amendment); unread counts
+are kept per agent on the server (ADR 0014 item 7); and the panel reads the chat's `email_status`
+to show the "Not verified" line (ADR 0016 R13, no new field). One question is still open: whether
+a visitor's typing reaches a colleague who is reading (Q8). I did not re-read ADR 0014 to 0016 line
+by line against the three tables; a row here that an ADR words differently is settled by the ADR.
 
 ### Data shown together (one read per region, so a screen never shows half an answer)
 
@@ -806,7 +855,7 @@ Open questions for the orchestrator (not for Mohsin unless they change behaviour
 | Ended chats | id, visitor name or number, ended at, end reason, last agent or none | Newest first, 50 per page, for as long as retention keeps them |
 | One chat | Header facts; tickets made from it (number, subject); messages (sender, time, public or note, sequence); events with times (joined, transferred, ticket created, ended with reason, visitor connection lost); visitor connected and, if not, since when and when the chat will end; what I may do (reply, note, create ticket, end, transfer) | The "what I may do" flags let the UI hide controls instead of guessing from roles |
 | Customer panel | Visitor or customer details; whether the email is verified or typed; the page the visitor is on; suggested match (customer id and name) or none; earlier chats (count and list); the customer's ticket counts and five most recent; whether the chat can continue by email | Suggested match must never be sent for another workspace's customer (CHT-02b) |
-| My open offers | ADR 0012 lists `id`, `chat_session_id`, `ticket_id`, `group_id`, `queued_at`, `expires_at`. The bar also needs the queue name, the visitor's name or number and the first message (120 characters) | Can an agent hold more than one open offer (A7)? |
+| My open offers | ADR 0012 lists `id`, `chat_session_id`, `ticket_id`, `group_id`, `queued_at`, `expires_at`. The bar also needs the queue name, the visitor's name or number and the first message (120 characters) | Answered: one offer at a time (ADR 0015 item 2) |
 | My read position per chat | Unread counts must survive a reload and be per agent | New |
 | Workspace facts | Whether chat is installed on any site (01.12) | One boolean |
 
@@ -838,8 +887,8 @@ Open questions for the orchestrator (not for Mohsin unless they change behaviour
 | Earlier chats in the panel | Newest first | 5, then a link to all |
 
 Also for the architect: ADR 0009 allows a socket to watch 50 rooms. Each colleague's chat an agent
-keeps open as a tab is one watch; the design closes the watch when the tab closes and needs a cap
-(I suggest 20 closable tabs) or a different way to follow many chats.
+keeps open as a tab is one watch; the design closes the watch when the tab closes and needs a cap.
+Answered: 20 (ADR 0009 amendment, accepted at G0); 03.1 says what the agent sees at the limit.
 
 ## 14. Left out, and why
 
@@ -847,7 +896,8 @@ keeps open as a tab is one watch; the design closes the watch when the tab close
 | --- | --- |
 | Sound, browser notification, their settings | Privacy and a possible new dependency; decision D4 |
 | "Create ticket" dialog, transfer dialog, end-chat confirmation | Out of scope in the story; entry points only |
-| Notification list (WS-06) | Not in the acceptance criteria; a rail slot is reserved in proposal 1 |
+| Notification list (WS-06) | Not in the acceptance criteria; `gap-notification-list`. Its way in is the Notifications item of `nav-rail-bottom` |
+| Pictures of the chat-loading skeleton, of the message at the 20-chat limit, and of option B of D6 and D7 | Specified in words (03.22, 03.1); option B of both is what the 10 Dec pictures show |
 | The ticket view and the ticket's link back to its chat | Separate package; the tab strip and notice slot are designed to carry it |
 | Status menu, list picker menu, sort menu, "More actions" menu as pictures | Standard menus; specified in words (01.6, 02.1, 02.5, 03.7) to keep to the budget |
 | Customer side sheet, details form and ended state at 375 as pictures | Specified in words (04.4, 04.10); same components as the pictured screens |
@@ -873,16 +923,19 @@ tone is noticed more than one chime (D4, option A).
 
 | Where | Change | Owner |
 | --- | --- | --- |
-| `docs/design/DESIGN.md` | The edits in proposal 1, after D1 and D2; the variants in proposal 2, after D4. Version 0.2 | product-designer, in a separate commit after approval |
+| `docs/design/DESIGN.md` | Nothing from proposal 1 (superseded). After D4: remove `gap-chat-components` and add the offer bar and the chat form of `comp-item-tabs` from proposal 2. After this package is approved: retire `gap-phone-status` (01.10 answers it). If D6 is answered B: a count component. If Q7 is answered "a clause": `comp-alert-bar`. Each in a commit of its own that raises the version (`doc-change-process`) | product-designer, only after Mohsin's approval is recorded in `decisions.md` |
+| PRD CHT-02b | The scenario for the standing "Not verified" line (ADR 0016 R13; Q9) | orchestrator proposes, Mohsin approves |
+| `docs/architecture/repo-structure.md` | Its "one difference left open" about routes can be closed: this package now uses `/agent/inbox`, `/agent/conversations/<id>` and `/agent/tickets/<number>` | architect |
+| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the re-rendered pictures | docs-writer, orchestrator |
 | PRD WS-09 | Say which chats a list (view) shows (Q2); say whether notes can be added to waiting and ended chats (Q4) | orchestrator proposes, Mohsin approves |
 | PRD CHT-09 | Define "chat panel" as the tab strip of the shared inbox (C6) | same |
 | PRD CHT-04 | Say what "a sound" is: repeating or once, mute, default (D4) | same |
 | PRD WS-06 | Whether the chat offer is announced assertively (Q1); where the notification list opens (Q5) | same |
 | PRD CHT-11 | Whether an ended chat can still make a ticket (Q3) | same |
-| ADR 0010, 0012, 0013 | Section 13 above | architect |
+| ADR 0014, 0015, 0016 | Done (ARCH-05, accepted at G0). Still open: Q8 | architect |
 | `packages/i18n` | The keys in section 9 | frontend-dev |
 | `e2e/`, component tests | The hooks and assertions in section 10 | test-engineer |
-| `.claude/agents/product-designer.md` | The standing brief still describes a separate Chat tab and a home page (C1, C7) | Mohsin |
+| `.claude/agents/product-designer.md` | Done: the standing brief now describes the shared inbox and no home page (C1, C7) | none |
 
 ## How the mockups were rendered
 
@@ -891,3 +944,16 @@ each file with the installed Google Chrome in headless mode. The repository's Pl
 installed in this worktree and nothing was installed. Headless Chrome will not lay a page out
 narrower than 500 px, so each 375 px file is rendered inside a 375 × 812 frame. Inter is not
 installed on this machine; the screenshots use the system fallback font (assumption A9).
+
+**18 Dec 2026: HTML redrawn, PNG not rendered.** `build_mockups.py` was rewritten for DESIGN.md
+1.0 and writes 22 pages (9 at 1280, 1 at 1024, 2 at 1000, 10 at 375). `render.sh` could not run:
+inside the agent sandbox Chrome 159 is refused when it binds the socket of its process lock
+("Failed to bind() … SingletonSocket: Operation not permitted"), Playwright is not in
+`node_modules`, no other browser is installed, and nothing was installed. So the PNG files are the
+renders of 10 Dec, two new ones are missing, and the designer's review of the rendered screens
+(density, alignment, truncation, the fit of the item tabs in 464 px) has not been done. What was
+checked without a browser, by script: every page parses with no unclosed or mismatched tag and
+has exactly one `h1`; every class a page uses exists in `mockup.css`; `mockup.css` holds no hex
+value and uses only custom properties that `theme.css` defines; every badge has its dot; the
+contrast ratios in section 8. `render.sh` now puts its wrapper page under `TMPDIR`, renders the
+1,024 px file, and prints "NOT RENDERED" for a PNG it did not write.
