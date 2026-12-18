@@ -316,17 +316,24 @@ def more_tabs(n, unread):
             f'+{n} more<span class="unread">{unread} unread</span>{ic("down", True)}</button>')
 
 
+def own_chats_menu(n, unread):
+    """WS-UI-03.25: the phone's "Your chats" when the tabs do not all fit. Named by its label and its own words."""
+    return ('<button class="ctab" id="ycb" aria-haspopup="menu" aria-labelledby="yc ycb">'
+            f'{n} open<span class="unread">{unread} unread</span>{ic("down", True)}</button>')
+
+
 def ctabs(state, phone=False):
     """comp-item-tabs: above the open item, inside its region. Chat form: proposal 2."""
     if state in NOTHING:
         return ""
     if phone:
         # "Your chats" on the phone list screen: the agent's own chats only, none selected
+        label = '<span class="label muted" id="yc" style="margin-inline-end:4px;flex:none">Your chats</span>'
         if state == "busy":
-            inner = tab("Tom Baker", noreply="4 min", unread="3") + tab("Visitor 4821", noreply="2 min", unread="99+") + tab(LONG_NAME, unread="1")
-        else:
-            inner = tab("Tom Baker")
-        return ('<div class="ctabs"><span class="label muted" id="yc" style="margin-inline-end:4px;flex:none">Your chats</span>'
+            # Three busy tabs need about 600 px and the strip has 343, so no tab is shown (03.25, G57)
+            return f'<div class="ctabs">{label}{own_chats_menu(3, 3)}</div>'
+        inner = tab("Tom Baker")
+        return (f'<div class="ctabs">{label}'
                 f'<div role="tablist" aria-labelledby="yc" style="display:contents">{inner}</div></div>')
     if state == "busy":
         inner = tab("Tom Baker", True, noreply="4 min") + more_tabs(7, 2)
