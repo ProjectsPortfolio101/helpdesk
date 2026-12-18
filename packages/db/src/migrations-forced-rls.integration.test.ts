@@ -436,3 +436,76 @@ describe('@ARCH-01c Every tenant table is sealed again after the template runs',
     });
   });
 });
+
+describe('@INFRA-04 A migration that needs a superuser fails in CI', () => {
+  const SUPERUSER_ONLY_MIGRATION = '0015_superuser-only-backfill';
+
+  /** Plain SQL, no guard line: backfills ticket.locale, then makes the column NOT NULL. */
+  function readSuperuserOnlyFixture(): string {
+    return readFileSync(
+      fileURLToPath(
+        new URL('./__fixtures__/migrations/superuser-only/backfill-not-null.sql', import.meta.url),
+      ),
+      'utf8',
+    );
+  }
+
+  /** Whether ticket.locale accepts NULL, read as the superuser (read-back only). */
+  async function localeIsNullable(env: Env): Promise<boolean> {
+    return withClient(env.superUrl, async (c) => {
+      const { rows } = await c.query<{ is_nullable: string }>(
+        `SELECT is_nullable FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'ticket' AND column_name = 'locale'`,
+      );
+      return rows[0]?.is_nullable === 'YES';
+    });
+  }
+
+  /** Seeds both tenants and clears ticket.locale for all of them, so the backfill has rows to fill. */
+  async function seedTicketsWithoutLocale(env: Env): Promise<void> {
+    await migrateAndSeed(env);
+    await withClient(env.superUrl, async (c) => {
+      await c.query(`UPDATE public.ticket SET locale = NULL`);
+      // Guard against passing on empty tables.
+      const { rows } = await c.query<{ n: string }>(`SELECT count(*) AS n FROM public.ticket`);
+      expect(Number(rows[0]?.n)).toBeGreaterThan(0);
+    });
+  }
+
+  test('@INFRA-04 an unguarded backfill plus SET NOT NULL fails as the owner with 23502 and is not recorded', async () => {
+    const env = await newEnv();
+    await seedTicketsWithoutLocale(env);
+    const fixture = readSuperuserOnlyFixture();
+    expect(fixture).not.toMatch(/^\s*SET LOCAL row_security/m); // the file really has no guard line
+
+    let failure: unknown;
+    await withExtraMigration(SUPERUSER_ONLY_MIGRATION, fixture, async () => {
+      failure = await migrate(env.migratorUrl).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    });
+
+    expect(failure, 'the migration must fail').toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain(
+      `Migration ${SUPERUSER_ONLY_MIGRATION} failed and was rolled back`,
+    );
+    expect(((failure as Error).cause as { code?: string } | undefined)?.code).toBe('23502');
+    expect(await appliedMigrations(env)).not.toContain(SUPERUSER_ONLY_MIGRATION);
+    expect(await localeIsNullable(env)).toBe(true); // rolled back: the column is unchanged
+  });
+
+  // Not vacuous: shows the fixture is exactly the kind of file a superuser run lets through. Plain
+  // SQL as the container superuser, not migrate(), which refuses that login (INFRA-04 scenario 2).
+  test('@INFRA-04 control: the same file run directly as a superuser succeeds, which is how the bug stayed hidden', async () => {
+    const env = await newEnv();
+    await seedTicketsWithoutLocale(env);
+
+    await withClient(env.superUrl, async (c) => {
+      await c.query(readSuperuserOnlyFixture());
+      const { rows } = await c.query<{ locale: string | null }>(`SELECT locale FROM public.ticket`);
+      expect(rows.every((r) => r.locale === 'en')).toBe(true);
+    });
+    expect(await localeIsNullable(env)).toBe(false);
+  });
+});

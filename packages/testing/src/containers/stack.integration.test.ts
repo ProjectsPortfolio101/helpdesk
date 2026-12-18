@@ -1,6 +1,6 @@
 // Integration tests for the shared stack (containers/stack.ts): real Postgres 18 and Valkey 9 in
-// Testcontainers. Story: INFRA-03 ("start Postgres and Valkey once per worker, reset data between
-// tests"). Needs Docker.
+// Testcontainers. Stories: INFRA-03 ("start Postgres and Valkey once per worker, reset data between
+// tests") and INFRA-04 (the schema is migrated by a non-superuser owner, as in production). Needs Docker.
 import { connect } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
@@ -137,5 +137,40 @@ describe('@INFRA-03 containers/stack.ts: Postgres 18 and Valkey 9 for integratio
     await expect(seedTwoTenants(stack.adminUrl)).resolves.toMatchObject({
       tenantA: expect.any(String),
     });
+  });
+});
+
+describe('@INFRA-04 Database tests migrate as the production-shape owner', () => {
+  it('@INFRA-04 startStack migrates as a non-superuser owner without BYPASSRLS and the app connects as helpdesk_api', async () => {
+    // Whoever ran the migrations owns what they created, so the owners of the tables are the login
+    // that migrated. A superuser run would leave the container superuser here.
+    const owners = await query<{ rolname: string; rolsuper: boolean; rolbypassrls: boolean }>(
+      stack.adminUrl,
+      `SELECT DISTINCT r.rolname, r.rolsuper, r.rolbypassrls
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_roles r ON r.oid = c.relowner
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')`,
+    );
+    const tables = await query<{ relname: string }>(
+      stack.adminUrl,
+      `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')`,
+    );
+    // Guard against passing on an empty schema.
+    expect(tables.map((r) => r.relname)).toEqual(
+      expect.arrayContaining(['schema_migration', 'ticket']),
+    );
+
+    expect(owners).toEqual([
+      { rolname: 'helpdesk_migrator', rolsuper: false, rolbypassrls: false },
+    ]);
+    const [owner] = await query<{ who: string; rolsuper: boolean; rolbypassrls: boolean }>(
+      stack.ownerUrl,
+      `SELECT current_user AS who, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
+    );
+    expect(owner).toEqual({ who: 'helpdesk_migrator', rolsuper: false, rolbypassrls: false });
+    const [app] = await query<{ who: string }>(stack.appUrl, `SELECT current_user AS who`);
+    expect(app?.who).toBe('helpdesk_api');
   });
 });
