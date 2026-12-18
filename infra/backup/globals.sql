@@ -37,9 +37,12 @@ ORDER BY r.rolname;
 
 -- 2. Memberships between those roles (for example the migrator's admin right over the app roles, which
 --    PostgreSQL records when a CREATEROLE login creates a role). Written after all the roles exist.
+--    The three options are booleans, and format('%s') prints a boolean as t or f, which GRANT rejects
+--    (it accepts only OPTION, TRUE or FALSE). So they are written with upper(bool::text) = TRUE or FALSE.
 SELECT format(
   $stmt$DO $do$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = %1$L) AND EXISTS (SELECT FROM pg_roles WHERE rolname = %2$L) THEN GRANT %1$I TO %2$I WITH ADMIN %3$s, INHERIT %4$s, SET %5$s; END IF; END $do$;$stmt$,
-  g.rolname, m.rolname, am.admin_option, am.inherit_option, am.set_option)
+  g.rolname, m.rolname,
+  upper(am.admin_option::text), upper(am.inherit_option::text), upper(am.set_option::text))
 FROM pg_auth_members am
 JOIN pg_roles g ON g.oid = am.roleid
 JOIN pg_roles m ON m.oid = am.member
