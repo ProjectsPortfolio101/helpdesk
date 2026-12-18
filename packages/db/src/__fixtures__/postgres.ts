@@ -100,7 +100,7 @@ export async function startPostgres(): Promise<TestPostgres> {
   };
 }
 
-/** Runs `fn` with a connected superuser client, always closing it. */
+/** Runs `fn` with a client connected with `connectionString`, always closing it. */
 export async function withClient<T>(
   connectionString: string,
   fn: (client: pg.Client) => Promise<T>,

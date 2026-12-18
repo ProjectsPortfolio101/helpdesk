@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { seedTwoTenants } from '@helpdesk/db/seed';
-import { startStack, type TestStack } from './stack';
+import { OWNER_ROLE, startStack, type TestStack } from './stack';
 
 let stack: TestStack;
 
@@ -162,14 +162,12 @@ describe('@INFRA-04 Database tests migrate as the production-shape owner', () =>
       expect.arrayContaining(['schema_migration', 'ticket']),
     );
 
-    expect(owners).toEqual([
-      { rolname: 'helpdesk_migrator', rolsuper: false, rolbypassrls: false },
-    ]);
+    expect(owners).toEqual([{ rolname: OWNER_ROLE, rolsuper: false, rolbypassrls: false }]);
     const [owner] = await query<{ who: string; rolsuper: boolean; rolbypassrls: boolean }>(
       stack.ownerUrl,
       `SELECT current_user AS who, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
     );
-    expect(owner).toEqual({ who: 'helpdesk_migrator', rolsuper: false, rolbypassrls: false });
+    expect(owner).toEqual({ who: OWNER_ROLE, rolsuper: false, rolbypassrls: false });
     const [app] = await query<{ who: string }>(stack.appUrl, `SELECT current_user AS who`);
     expect(app?.who).toBe('helpdesk_api');
   });
