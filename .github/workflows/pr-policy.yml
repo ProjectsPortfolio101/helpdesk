@@ -1,7 +1,9 @@
 # PR policy (INFRA-14a, issue #262): checks the PR title and body against the merge gate's rules and adds
 # the `security` label when a CLAUDE.md rule 5 path changed. Logic: scripts/pr-policy.mjs. Data: .github/pr-policy.json.
-# Safety: plain `pull_request` (the variant that runs with a write token on untrusted code is not used), no secret except the per-run GITHUB_TOKEN,
-# and PR text reaches the script only through `env:`, never as `${{ }}` inside a `run:` block.
+# Safety: plain `pull_request` (the variant that runs with a write token on untrusted code is not used). The `pr-policy` job
+# has no token at all and runs main's script (INFRA-14f); the per-run GITHUB_TOKEN is on the `security-label` job only.
+# PR text reaches the script only through `env:`, never as `${{ }}` inside a `run:` block.
+# The workflow file itself still comes from the PR, so a change to it needs Mohsin's approval under CODEOWNERS.
 # The job id `pr-policy` is the status name; Mohsin can make it a required check (story open question 1).
 name: pr-policy
 
@@ -23,29 +25,45 @@ jobs:
   pr-policy:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # No token and no write right: this job reads PR-controlled data, so it gets contents: read and nothing else.
     permissions:
       contents: read
     steps:
+      # INFRA-14f: check out the BASE commit (main's tip when the event fired), so the script and the policy
+      # file that judge the PR are main's copy and a PR cannot change its own judge. The head commit is never
+      # checked out. fetch-depth 0 gives git the history it needs for the merge base below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      # INFRA-14e: the docs-only rule needs the PR's file list. The token is on this step only; the step that
-      # runs the script never sees it. One JSON object per API entry keeps a name with a line feed on one
-      # line, and a rename carries both names. A failed call fails the step, and so the job: no fallback.
-      - name: List the changed files
+      # The docs-only rule needs the names of the files the exact head commit changes. git supplies them, not
+      # the GitHub API (no token, no 3,000-file cap). Only objects are fetched; nothing is checked out, so no
+      # file of the head commit can run. -z writes each name followed by NUL (a name with a line feed stays one
+      # name), --no-renames lists a rename as two names (old and new), and the merge base keeps a later commit
+      # on main out of the list. If the fetched commit is not the head SHA, or any command fails, the step fails
+      # and so does the job: there is no fallback. The values come through env:, never `${{ }}` in the script.
+      # The `if:` must list the same prefixes as docsOnlyExempt.headPrefixes in .github/pr-policy.json
+      # (a static test compares them); other heads ignore the names file.
+      - name: List the changed names
+        if: startsWith(github.event.pull_request.head.ref, 'docs/') || startsWith(github.event.pull_request.head.ref, 'design/')
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
-            --jq '.[] | {name: .filename, previous: (.previous_filename // null)}' > "$RUNNER_TEMP/entries.jsonl"
+          set -euo pipefail
+          git fetch --no-tags origin "$HEAD_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          git diff -z --name-only --no-renames "$merge_base" "$HEAD_SHA" > "$RUNNER_TEMP/names.bin"
+      # Runs main's script from the base checkout. No `if:` on this step, so it cannot be skipped.
       - name: Check the PR against the policy
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_CHANGED_FILES_TOTAL: ${{ github.event.pull_request.changed_files }}
-          PR_CHANGED_ENTRIES_PATH: ${{ runner.temp }}/entries.jsonl
+          PR_CHANGED_NAMES_PATH: ${{ runner.temp }}/names.bin
         run: node scripts/pr-policy.mjs check
       # A fork's token is read-only, so security-label is skipped for forks; say so where people look.
       - name: Say why the security label is skipped for fork PRs
