@@ -4,7 +4,10 @@
 # Why: migrate() refuses a superuser or BYPASSRLS login, and the compose Postgres is created with a
 # superuser (POSTGRES_USER). Run this once after `pnpm stack:up`, then migrate as helpdesk_migrator:
 #   pnpm db:setup
-#   MIGRATION_DATABASE_URL=postgres://helpdesk_migrator:<password>@127.0.0.1:5432/<db> pnpm --filter @helpdesk/db db:migrate
+#   read -rs POSTGRES_MIGRATOR_PASSWORD && export POSTGRES_MIGRATOR_PASSWORD   # prompt: nothing typed into history
+#   MIGRATION_DATABASE_URL="postgres://helpdesk_migrator:${POSTGRES_MIGRATOR_PASSWORD}@127.0.0.1:5432/<db>" pnpm --filter @helpdesk/db db:migrate
+# (The shell fills in the password when the command runs, so history keeps only the variable name. A password
+# with characters such as @ or / must be URL-encoded inside that URL.)
 # Safe to run twice: it only creates what is missing and only changes an owner that differs; it deletes
 # nothing and drops nothing. The whole change is one transaction, so a failure leaves the database as it was.
 # The password is POSTGRES_MIGRATOR_PASSWORD from the environment or, when that is unset, from .env (only
@@ -42,6 +45,16 @@ export MIGRATOR_PASSWORD=$password
 docker compose exec -T -e MIGRATOR_PASSWORD postgres sh -c \
   'exec psql -X -q -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' <<'SQL'
 \getenv mpw MIGRATOR_PASSWORD
+
+-- Keep the password out of the server log. psql puts it into the ALTER ROLE below as a plain string, so the
+-- server would write the statement to its log if statement logging were on (log_statement), if the statement
+-- were slow (log_min_duration_statement) or if it failed (log_min_error_statement). The three settings
+-- need a superuser, which this login is. SET LOCAL lasts only to the end of this transaction, and it
+-- comes first so that nothing below can be logged. If one of these were refused, ON_ERROR_STOP would end
+-- the run before the password is sent.
+SET LOCAL log_statement = 'none';
+SET LOCAL log_min_duration_statement = -1;
+SET LOCAL log_min_error_statement = 'panic';
 
 -- The login. NOSUPERUSER NOBYPASSRLS is the point of the script; CREATEROLE because migration 0001 creates
 -- the two app roles; NOCREATEDB because it never needs to. The ALTER runs every time, so a role that
