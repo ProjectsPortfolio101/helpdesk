@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Smoke test for INFRA-14f (throwaway, never merged).
 - INFRA-02a Start the shared infrastructure with one command. Developers run `pnpm stack:up` to start
   Postgres, Valkey, object storage, email testing, Ollama and observability, and Postgres is backed up
   every night as an encrypted file. (Issue #10, PR #143)
