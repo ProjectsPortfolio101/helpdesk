@@ -1,20 +1,25 @@
 # WS-09 Shared inbox and agent chat screens
 
 Design package for ARCH-03 (issue #337, which replaces #207). Status: **ready for Mohsin's
-review; not yet ready to build** (three decisions open, one proposal awaiting approval, and one
-picture of 22 to render once more). Author: product-designer, 10 Dec 2026. Aligned with
+review; not yet ready to build** (three decisions open, one proposal awaiting approval, and three
+pictures of 22 to render once more). Author: product-designer, 10 Dec 2026. Aligned with
 DESIGN.md 1.0 on 18 Dec 2026: the rule IDs in backticks below are DESIGN.md's, and where this page
 and DESIGN.md differ, DESIGN.md is right (`doc-sources`).
 
-> **Twenty-one of the 22 pictures are current. One, `busy-375` (the busy list on a phone), is
-> held back.** Mohsin rendered the mock-ups twice on 18 Dec 2026 and the designer looked at every
-> picture. In `busy-375` the rows passed, but the "Your chats" line cut a tab off at the edge of
-> the screen. The page is fixed (WS-UI-03.25) and its new picture has not been made, so
-> `mockups/busy-375.png` is still the render of 10 Dec 2026 and shows the **old design**: do not
-> review that one picture; open [busy-375.html](mockups/busy-375.html). To finish, run
+> **Nineteen of the 22 pictures are current. Three are held back: `busy-375` (the busy list on a
+> phone) and the default list at 375 and 1,000 px (`default-375`, `default-1000`).** Mohsin
+> rendered the mock-ups three times on 18 Dec 2026 and the designer looked at every picture. The
+> third render showed that the fix to "Your chats" in `busy-375` is right: one button that reads
+> "3 open" and "3 unread", nothing cut off at the edge (WS-UI-03.25). It also showed a fault the
+> earlier looks missed. On these three screens the list is alone and no chat is open, yet Tom's
+> row was drawn with the green mark of the open chat. The three pages are fixed (WS-UI-02.11,
+> G58) and their new pictures have not been made. `mockups/busy-375.png` is still the render of
+> 10 Dec 2026 and shows the **old design**: do not review it; open
+> [busy-375.html](mockups/busy-375.html). `default-375.png` and `default-1000.png` are right
+> except for the green mark on Tom's row. To finish, run
 > `sh docs/design/specs/WS/WS-09-shared-inbox/mockups/render.sh` outside the agent sandbox
-> (headless Chrome cannot start inside it); the designer then looks at `busy-375.png` before it is
-> committed. No decision below depends on it.
+> (headless Chrome cannot start inside it); the designer then looks at the three pictures before
+> they are committed. No decision below depends on them.
 
 ## For Mohsin
 
@@ -43,6 +48,10 @@ the reply box.
 | List | Open chat | Offer while in a chat | Colleague's chat |
 | --- | --- | --- | --- |
 | ![](mockups/default-375.png) | ![](mockups/default-chat-375.png) | ![](mockups/offer-chat-375.png) | ![](mockups/readonly-chat-375.png) |
+
+In the "List" picture Tom's row still has the green mark of an open chat. On a phone list no chat
+is open, and the page no longer draws that mark; its picture waits for one more render (see the
+note at the top).
 
 Empty, loading, error and reconnecting are shown in "Screens and states" below.
 
@@ -186,7 +195,7 @@ not in this package) opens with the name and email already filled. 3. On success
 
 | State | 1280 px | 375 px |
 | --- | --- | --- |
-| Default | [default-1280](mockups/default-1280.png) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.png) · 1,000 px, one region at a time: [list](mockups/default-1000.png), [chat](mockups/default-chat-1000.png) | [list](mockups/default-375.png) · [chat](mockups/default-chat-375.png) |
+| Default | [default-1280](mockups/default-1280.png) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.png) · 1,000 px, one region at a time: [list](mockups/default-1000.html) (HTML; waits for the render), [chat](mockups/default-chat-1000.png) | [list](mockups/default-375.html) (HTML; waits for the render) · [chat](mockups/default-chat-375.png) |
 | Empty | [empty-1280](mockups/empty-1280.png) | [empty-375](mockups/empty-375.png) |
 | Loading | [loading-1280](mockups/loading-1280.png) | [loading-375](mockups/loading-375.png) |
 | Error | [error-1280](mockups/error-1280.png) | [error-375](mockups/error-375.png) |
@@ -197,8 +206,9 @@ not in this package) opens with the name and email already filled. 3. On success
 | Ended | [ended-1280](mockups/ended-1280.png) | not drawn (same list and chat screens) |
 
 HTML beside each PNG; [index](mockups/index.html). The mockups are throwaway documents, not code to copy.
-Every picture linked here is the 18 Dec render of the page as it is now. The one link marked
-"waits for the render" goes back to its PNG when `busy-375` has been rendered and looked at.
+Every picture linked here is the 18 Dec render of the page as it is now. The three links marked
+"waits for the render" go back to their PNGs when `busy-375`, `default-375` and `default-1000`
+have been rendered and looked at.
 
 ![Empty](mockups/empty-1280.png)
 ![Error](mockups/error-1280.png)
@@ -290,7 +300,7 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 - **WS-UI-02.8** When a visitor has waited 2 minutes or more for the agent's reply, the warning badge (`components.badge-warning`) follows that agent's name: its dot, then "No reply · {n} min" (see 06). The row's accessible name says "no reply for {n} min".
 - **WS-UI-02.9** An unread count shows only on the agent's own chats, at the end of line 2: the words "{n} unread" in `caption`, "99+ unread" above 99. It is not a badge and the name's weight does not change. It clears when the chat is open and its newest message is in view.
 - **WS-UI-02.10** Each row is a link whose accessible name reads, in order: type, name or subject, label, unread count, time. Examples: "Chat, Nadia Rahman, Waiting, Support, 2 min, last message 10:40"; "Chat, Tom Baker, You, 3 unread messages, last message 10:42"; "Ticket 101, Refund for order 5521 not received, Maya Lindqvist, Email, Due in 40 min, updated 10:31".
-- **WS-UI-02.11** Rows sit in a list (`role="list"`). The open one has `aria-current="true"`, the `accent` background, `selected-border` and a 3 px `primary` start bar. Enter opens a row; Up and Down move between rows while focus is on a row.
+- **WS-UI-02.11** Rows sit in a list (`role="list"`). The open one has `aria-current="true"`, the `accent` background, `selected-border` and a 3 px `primary` start bar. Where the list is the only region on screen (below 1,024 px: 01.9, 01.10) nothing is open, so no row has `aria-current` or that styling; on the way back the row that was opened gets focus and nothing else (G58). Enter opens a row; Up and Down move between rows while focus is on a row.
 - **WS-UI-02.12** A status row, 40 px high, is always present between the tabs and the rows, with `role="status"`. At rest it reads "{n} chats waiting · longest wait {t}" or "No chats waiting".
 - **WS-UI-02.13** While the pointer is over the rows or keyboard focus is inside them, new rows are not inserted. The status row changes to "{n} new chats", "{n} new tickets" or "{n} new chats and tickets" with a "Show" button. "Show" inserts them in order and moves focus to the first new row. When neither pointer nor focus is in the rows, new rows are inserted at once.
 - **WS-UI-02.14** New arrivals are announced through one polite live region at most once every 10 seconds, as a count: "2 new chats waiting"; for tickets "1 new ticket". Focus does not move.
@@ -718,7 +728,7 @@ Roles and names first; a `data-testid` only where no stable role and name exists
 
 - **Filter.** Given chat 7 is waiting and ticket 101 is unassigned in Aisha's group; when she selects the tab named "Chats"; then `getByTestId('inbox-row')` has 1 item with `data-type="chat"`, and none with `data-type="ticket"`.
 - **Label, waiting.** Given chat 7 has waited 2 minutes in Support; then the row whose name starts "Chat, " contains the text "Waiting · Support · 2 min" inside a badge with `data-variant="waiting"` whose dot has `aria-hidden="true"`, and has `data-state="waiting"`.
-- **Folds.** Given Tom's chat is open; at 1280 × 900 the `complementary` region "Customer details" is visible and no button named "Customer" exists; at 1024 × 900 the button "Customer" exists and the region is absent until it is pressed, when it is a dialog titled "Customer details" and Esc returns focus to the button; at 1000 × 900 no `inbox-row` is visible and a link named "Back to inbox" is; when it is pressed, the rows are visible and Tom's row has focus; at 375 × 812 the same holds with the link named "Back to inbox" showing the word "Inbox", and no `navigation` named "Main" is drawn while the chat is open.
+- **Folds.** Given Tom's chat is open; at 1280 × 900 the `complementary` region "Customer details" is visible and no button named "Customer" exists; at 1024 × 900 the button "Customer" exists and the region is absent until it is pressed, when it is a dialog titled "Customer details" and Esc returns focus to the button; at 1000 × 900 no `inbox-row` is visible and a link named "Back to inbox" is; when it is pressed, the rows are visible, Tom's row has focus and no `inbox-row` has `aria-current` (02.11); at 375 × 812 the same holds with the link named "Back to inbox" showing the word "Inbox", and no `navigation` named "Main" is drawn while the chat is open.
 - **Label, taken.** Given Lee accepts chat 7 in a second browser; then within 2 s the same row contains "Lee", does not contain "Waiting", and has `data-state="assigned"`.
 - **Ended.** Given chat 7 is in the list; when it ends; then within 2 s no row for chat 7 exists under "All"; when she selects "Ended"; then the first row is chat 7.
 - **Stable list.** Given the pointer is over the rows; when a new chat starts; then the count of rows is unchanged, `inbox-status` has `data-state="new"` and contains "1 new chat"; when "Show" is pressed; then the row exists and has focus.
@@ -938,7 +948,7 @@ tone is noticed more than one chime (D4, option A).
 | `docs/design/DESIGN.md` | Nothing from proposal 1 (superseded). After D4: remove `gap-chat-components` and add the offer bar and the chat form of `comp-item-tabs` from proposal 2. After this package is approved: retire `gap-phone-status` (01.10 answers it). If D6 is answered B: a count component. If Q7 is answered "a clause": `comp-alert-bar`. Each in a commit of its own that raises the version (`doc-change-process`) | product-designer, only after Mohsin's approval is recorded in `decisions.md` |
 | PRD CHT-02b | The scenario for the standing "Not verified" line (ADR 0016 R13; Q9) | orchestrator proposes, Mohsin approves |
 | `docs/architecture/repo-structure.md` | Its "one difference left open" about routes can be closed: this package now uses `/agent/inbox`, `/agent/conversations/<id>` and `/agent/tickets/<number>` | architect |
-| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the pictures of 18 Dec; nine of them wait for one more run of `render.sh` | docs-writer, orchestrator |
+| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the pictures of 18 Dec; three of them wait for one more run of `render.sh` | docs-writer, orchestrator |
 | PRD WS-09 | Say which chats a list (view) shows (Q2); say whether notes can be added to waiting and ended chats (Q4) | orchestrator proposes, Mohsin approves |
 | PRD CHT-09 | Define "chat panel" as the tab strip of the shared inbox (C6) | same |
 | PRD CHT-04 | Say what "a sound" is: repeating or once, mute, default (D4) | same |
@@ -957,7 +967,7 @@ installed in this worktree and nothing was installed. Headless Chrome will not l
 narrower than 500 px, so each 375 px file is rendered inside a 375 × 812 frame. Inter is not
 installed on this machine; the screenshots use the system fallback font (assumption A9).
 
-**18 Dec 2026: HTML redrawn; rendered by Mohsin twice; reviewed; 21 pictures current, one waiting.**
+**18 Dec 2026: HTML redrawn; rendered by Mohsin three times; reviewed; 19 pictures current, three waiting.**
 `build_mockups.py` was rewritten for DESIGN.md 1.0 and writes 22 pages (9 at 1280, 1 at 1024, 2 at
 1000, 10 at 375). `render.sh` cannot run inside the agent sandbox: Chrome 159 is refused when it
 binds the socket of its process lock ("Failed to bind() … SingletonSocket: Operation not
@@ -1011,8 +1021,26 @@ What the pictures showed (measured on them, in the fallback font):
   were changed by hand and in step; the generator was not run in that session, so the comparison
   of its output with all 22 pages is to be repeated before "ready to build". The picture is not
   committed.
-- **Still not checked by eye:** `busy-375` after that fix: that "Your chats", "3 open",
-  "3 unread" and the arrow sit on one line inside 343 px, and that the button is 44 px high.
+- **Third render, 02:20, of `busy-375`: the strip passed and one more fault was seen.** "Your
+  chats", "3 open", "3 unread" and the arrow sit on one line, from 16 to about 233 of the 375 px,
+  and nothing is cut off at the end edge (03.25). The button is 44 px high in `mockup.css` and
+  about that on the picture. The rows are as the second render showed them: an ellipsis on the
+  long name and on the URL, no sender in a preview, "3 unread", "99+ unread" and "1 unread". The
+  fault: Tom's row was drawn as the open row (`accent`, `selected-border`, the 3 px bar,
+  `aria-current`) on a screen where the list is alone and nothing is open, and with "3 unread" on
+  it, which the row of an open chat never has (02.9). Under the offer bar, which has the same
+  colours, it read as part of the offer. The default list at 1,000 and 375 px had the same mark
+  on Tom's row, and the first look passed it. 02.11 now says the rule in words (G58). The three
+  pages and the generator were changed by hand and in step. No picture is committed from this
+  render: `busy-375.png` is still the 10 Dec render, and `default-375.png` and `default-1000.png`
+  are the 01:33 render, with the mark.
+- **Generator against pages, by reading.** The generator writes beside itself and has no option
+  for another folder, so it was not run. Read in full against it, before and after this change:
+  `busy-375`, `default-375` and `default-1000`. Each has the elements, attributes and words the
+  generator writes, in its order. The other 19 pages were not compared in this pass. A byte
+  comparison of all 22 is still to be done before "ready to build".
+- **Still not checked by eye:** `busy-375`, `default-375` and `default-1000` after this change:
+  that no row carries the open-row mark and nothing else moved.
 
 What was checked without a browser, by script: every page parses with no unclosed or mismatched tag and
 has exactly one `h1`; every class a page uses exists in `mockup.css`; `mockup.css` holds no hex
