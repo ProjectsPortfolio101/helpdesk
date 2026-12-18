@@ -7,8 +7,8 @@
 # to that frame. The mockup then really is laid out at 375 px.
 cd "$(dirname "$0")" || exit 1
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-TMP="$(mktemp -d)"
-for f in *-1280.html *-1000.html *-375.html; do
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/ws09-render.XXXXXX")" || exit 1
+for f in *-1280.html *-1024.html *-1000.html *-375.html; do
   [ -f "$f" ] || continue
   w="${f##*-}"; w="${w%.html}"
   h=900; url="file://$PWD/$f"
@@ -19,6 +19,6 @@ for f in *-1280.html *-1000.html *-375.html; do
   fi
   "$CHROME" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
     --allow-file-access-from-files --screenshot="$PWD/${f%.html}.png" --window-size="$w,$h" "$url" >/dev/null 2>&1
-  echo "rendered ${f%.html}.png"
+  if [ "${f%.html}.png" -nt "$f" ]; then echo "rendered ${f%.html}.png"; else echo "NOT RENDERED ${f%.html}.png"; fi
 done
 rm -rf "$TMP"

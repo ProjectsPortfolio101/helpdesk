@@ -4,6 +4,11 @@
 Run: python3 build_mockups.py            writes <state>-<viewport>.html beside this file
 Then render each file with headless Chrome (see README.md, "How the mockups were rendered").
 Uses only the Python standard library. Example people are synthetic.
+
+Aligned with DESIGN.md 1.0 on 18 Dec 2026: the four regions and three folds (layout-regions,
+layout-fold-xl, -lg, -md, -sm), badges as a dot and a word (comp-badge), the outline of the
+selected filter tab (components.tabs), counts as words, and a visible word on every control
+outside the four places comp-words-over-icons allows.
 """
 import os
 
@@ -28,7 +33,6 @@ ICONS = {
     "sync": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
     "clip": '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
     "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-    "more": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     "eye": '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
     "menu": '<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
@@ -36,10 +40,22 @@ ICONS = {
     "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
 }
 
+LONG_NAME = "Maximiliana Konstantinopoulou-Featherstonehaugh de la Fontaine"
+NOTHING = ("empty", "loading", "error")
+
 
 def ic(name, small=False):
     cls = "i s16" if small else "i"
     return f'<svg class="{cls}" viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>'
+
+
+def badge(kind, text):
+    """comp-badge: a dot, then a word. kind is one of the six variants of color-status-map."""
+    return f'<span class="badge {kind}"><span class="bd" aria-hidden="true"></span><span class="ell">{text}</span></span>'
+
+
+def unread_words(n):
+    return f'<span class="unread">{n} unread</span>' if n else ""
 
 
 def page(title, body, state, vp):
@@ -67,16 +83,16 @@ def page(title, body, state, vp):
 
 # ---------- shell ----------
 
-def rail(badge="2", status="Online"):
-    def item(icon, name, cur=False, b=None):
+def rail(count="2", status="Online"):
+    def item(icon, name, cur=False, n=None):
         c = ' aria-current="page"' if cur else ""
-        bd = f'<span class="badge count rail-badge" aria-hidden="true">{b}</span>' if b else ""
-        nm = name if not b else f"{name}, {b} chats with unread messages"
-        return f'<li><a class="rail-item" href="#" aria-label="{nm}"{c}>{ic(icon)}{bd}</a></li>'
+        cnt = f'<span class="rail-count" aria-hidden="true">{n}</span>' if n else ""
+        nm = name if not n else f"{name}, {n} chats with unread messages"
+        return f'<li><a class="rail-item" href="#" aria-label="{nm}"{c}>{ic(icon)}{cnt}</a></li>'
     dot = '<span class="dot"></span>' if status == "Online" else '<span class="dot off"></span>'
     return f"""<nav class="rail" aria-label="Main">
 <ul style="display:flex;flex-direction:column;gap:8px;align-items:center">
-{item("inbox", "Inbox", True, badge)}
+{item("inbox", "Inbox", True, count)}
 {item("users", "Customers")}
 {item("book", "Knowledge base")}
 {item("chart", "Reports")}
@@ -84,7 +100,7 @@ def rail(badge="2", status="Online"):
 </ul>
 <span class="sp"></span>
 <a class="rail-item" href="#" aria-label="Notifications">{ic("bell")}</a>
-<button class="me" style="border:0;background:none" aria-haspopup="menu" aria-label="Aisha Khan, your status: {status}. Change status">
+<button class="me" aria-haspopup="menu" aria-label="Aisha Khan, your status: {status}. Change status">
 <span class="avatar">AK{dot}</span><span class="caption">{status}</span></button>
 </nav>"""
 
@@ -94,38 +110,45 @@ def tabs(sel="All", counts=("16", "4", "12")):
     out = ['<div class="tabs" role="tablist" aria-label="Show">']
     for n, c in names:
         s = "true" if n == sel else "false"
-        cnt = f' <span class="n">{c}</span>' if c else ""
+        cnt = f" {c}" if c else ""
         out.append(f'<button class="tab" role="tab" aria-selected="{s}" aria-controls="inbox-list">{n}{cnt}</button>')
     out.append("</div>")
     return "".join(out)
 
 
 def status_row(kind="quiet", text=None, action=None):
-    cls = {"quiet": "", "new": " new", "warn": " warn", "busy": ""}[kind]
+    cls = " warn" if kind == "warn" else ""
     icon = {"quiet": "clock", "new": "chat", "warn": "sync", "busy": "sync"}[kind]
     act = f'<button class="btn link">{action}</button>' if action else ""
     return (f'<div class="status-row{cls}" role="status" data-testid="inbox-status" data-state="{kind}">'
             f'{ic(icon, True)}<span class="grow ell">{text}</span>{act}</div>')
 
 
-def chat_row(name, label, lkind, pre, time, unread=None, cur=False, state="assigned", bold=False):
-    aria_unread = f", {unread} unread messages" if unread else ""
-    lab_aria = label.replace(" · ", ", ")
+def chat_row(name, pre, time, waiting=None, who=None, noreply=None, unread=None, cur=False):
+    """A chat row says who has the chat: the Waiting badge, or the agent's name as words."""
     c = ' aria-current="true"' if cur else ""
-    u = f'<span class="badge count" aria-hidden="true">{unread}</span>' if unread else ""
-    cls = "row unread" if (unread or bold) else "row"
-    lico = ic("clock", True) if lkind == "warn" else ic("user", True)
-    lcls = "badge warn" if lkind == "warn" else "badge"
-    return (f'<li><a class="{cls}" href="#" data-testid="inbox-row" data-type="chat" data-state="{state}"{c} '
-            f'aria-label="Chat, {name}, {lab_aria}{aria_unread}, last message {time}">'
+    if waiting:
+        lab = badge("waiting", f"Waiting · {waiting}")
+        lab_aria = "Waiting, " + waiting.replace(" · ", ", ")
+        state = "waiting"
+    else:
+        lab = f'<span class="who">{ic("user", True)}{who}</span>'
+        lab_aria = who
+        state = "assigned"
+        if noreply:
+            lab += badge("warning", f"No reply · {noreply}")
+            lab_aria += f", no reply for {noreply}"
+    au = f", {unread} unread messages" if unread else ""
+    return (f'<li><a class="row" href="#" data-testid="inbox-row" data-type="chat" data-state="{state}"{c} '
+            f'aria-label="Chat, {name}, {lab_aria}{au}, last message {time}">'
             f'<span class="l1"><span class="ti">{ic("chat", True)}</span><span class="name ell">{name}</span><span class="time">{time}</span></span>'
-            f'<span class="l2"><span class="{lcls}">{lico}{label}</span><span class="pre ell">{pre}</span>{u}</span></a></li>')
+            f'<span class="l2">{lab}<span class="pre ell">{pre}</span>{unread_words(unread)}</span></a></li>')
 
 
-def ticket_row(num, subj, who, time, badge=None, bkind="", cur=False):
+def ticket_row(num, subj, who, time, sla=None, kind=None, cur=False):
     c = ' aria-current="true"' if cur else ""
-    b = f'<span class="badge {bkind}">{badge}</span>' if badge else ""
-    ba = f", {badge}" if badge else ""
+    b = badge(kind, sla) if sla else ""
+    ba = f", {sla}" if sla else ""
     return (f'<li><a class="row" href="#" data-testid="inbox-row" data-type="ticket"{c} '
             f'aria-label="Ticket {num}, {subj}, {who}{ba}, updated {time}">'
             f'<span class="l1"><span class="ti">{ic("ticket", True)}</span><span class="name ell">{subj}</span><span class="time">{time}</span></span>'
@@ -146,89 +169,82 @@ def group(title, extra=""):
 
 SORT = f'<button class="btn link" aria-haspopup="listbox" aria-label="Sort tickets by: Updated">Sort: Updated {ic("down", True)}</button>'
 
+# SLA badges follow color-status-map: Due soon is the warning badge, Overdue the danger badge.
 T_ROWS = [
-    ("101", "Refund for order 5521 not received", "Maya Lindqvist · Email", "10:31", "Due in 40 min", "warn"),
+    ("101", "Refund for order 5521 not received", "Maya Lindqvist · Email", "10:31", "Due in 40 min", "warning"),
     ("98", "Cannot sign in after password reset", "Daniel Osei · Web form", "10:12", "Overdue 2 h", "danger"),
-    ("97", "Change delivery address for order 5498", "Hana Suzuki · Email", "09:57", None, ""),
-    ("95", "Invoice shows the wrong VAT number", "Northwind Ltd · Email", "09:40", "Due in 3 h", ""),
-    ("93", "Do you ship to Norway?", "Erik Hansen · Chat", "09:22", None, ""),
-    ("90", "Damaged item, photos attached", "Lucia Romano · Email", "Yesterday", None, ""),
-    ("88", "Discount code SPRING not working", "Ben Carter · Web form", "Yesterday", None, ""),
+    ("97", "Change delivery address for order 5498", "Hana Suzuki · Email", "09:57", None, None),
+    ("95", "Invoice shows the wrong VAT number", "Northwind Ltd · Email", "09:40", None, None),
+    ("93", "Do you ship to Norway?", "Erik Hansen · Chat", "09:22", None, None),
+    ("90", "Damaged item, photos attached", "Lucia Romano · Email", "Yesterday", None, None),
+    ("88", "Discount code SPRING not working", "Ben Carter · Web form", "Yesterday", None, None),
 ]
 
 
-def rows_default(open_who="Tom Baker", unread_tom=None, n_tickets=7):
+def rows_default(open_who="Tom Baker"):
     r = ['<ul id="inbox-list" role="list" aria-label="Chats and tickets">']
     r.append(group("Chats"))
-    r.append(chat_row("Nadia Rahman", "Waiting · Support · 2 min", "warn", "Hi, my parcel says delivered but…", "10:40", state="waiting"))
-    r.append(chat_row("Visitor 4821", "Waiting · Billing · under 1 min", "warn", "Is there a student discount?", "10:42", state="waiting"))
-    r.append(chat_row("Tom Baker", "You", "", "Where is my order?", "10:42", unread=unread_tom, cur=(open_who == "Tom Baker")))
-    r.append(chat_row("Oliver Grant", "Lee", "", "Thanks, that worked.", "10:39", cur=(open_who == "Oliver Grant")))
+    r.append(chat_row("Nadia Rahman", "Hi, my parcel says delivered but…", "10:40", waiting="Support · 2 min"))
+    r.append(chat_row("Visitor 4821", "Is there a student discount?", "10:42", waiting="Billing · under 1 min"))
+    r.append(chat_row("Tom Baker", "Where is my order?", "10:42", who="You", cur=(open_who == "Tom Baker")))
+    r.append(chat_row("Oliver Grant", "Thanks, that worked.", "10:39", who="Lee", cur=(open_who == "Oliver Grant")))
     r.append(group("Tickets", SORT))
-    for t in T_ROWS[:n_tickets]:
+    for t in T_ROWS:
         r.append(ticket_row(*t))
     r.append("</ul>")
     return "".join(r)
 
 
-def list_head(view="Unassigned in my group", sel="All", counts=("16", "4", "12")):
-    return f"""<div class="list-head">
-<div class="title-row">
-<button class="view-btn" aria-haspopup="menu" aria-label="List: {view}. Change list"><span class="ell">{view}</span>{ic("down", True)}</button>
-<button class="btn outline sm">New ticket</button>
-</div>
-<div class="input" role="search"><span class="vh">Search chats, tickets and customers</span>{ic("search", True)}Search<span class="kbd">Ctrl K</span></div>
-{tabs(sel, counts)}
-</div>"""
+def search_button():
+    # Opens search (nav-search). A button with its word visible, not a field with a placeholder.
+    return f'<button class="input" aria-label="Search chats, tickets and customers">{ic("search", True)}Search<span class="kbd">Ctrl K</span></button>'
 
 
-def offer(name="Nadia Rahman", queue="Support", q="Hi, my parcel says delivered but nothing has arrived. Can you check where it is?", left="24", more=None):
-    m = f'<span class="badge accent">+{more} more offered</span>' if more else ""
+def offer(name="Nadia Rahman", queue="Support", q="Hi, my parcel says delivered but nothing has arrived. Can you check where it is?", left="24"):
     return f"""<section class="offer" role="region" aria-label="Chat offer" data-testid="chat-offer" data-state="open">
-<h2>{ic("chat", True)}New chat · {queue}{m}</h2>
-<p class="who ell">{name}</p>
+<h2>{ic("chat", True)}New chat · {queue}</h2>
+<p class="ell">{name}</p>
 <p class="q">{q}</p>
 <div class="acts"><button class="btn primary sm">Accept</button><button class="btn outline sm">Decline</button><span class="left">Offer ends in {left} s</span></div>
 </section>"""
 
 
-def list_card(state):
-    head = list_head()
-    over = ""
-    if state in ("default", "readonly", "offer", "w1000"):
-        sr = status_row("quiet", "2 chats waiting · longest wait 2 min")
-        who = "Oliver Grant" if state == "readonly" else "Tom Baker"
-        body = rows_default(who)
+def list_parts(state):
+    """Returns the pieces of the inbox list for one state: filter tabs, status row, overlay, rows."""
+    p = {"tabs": tabs(), "over": ""}
+    if state in ("default", "readonly", "offer"):
+        p["sr"] = status_row("quiet", "2 chats waiting · longest wait 2 min")
+        p["body"] = rows_default("Oliver Grant" if state == "readonly" else "Tom Baker")
         if state == "offer":
-            over = offer()
+            p["over"] = offer()
     elif state == "empty":
-        head = list_head(counts=("0", "0", "0"))
-        sr = status_row("quiet", "No chats waiting")
-        body = f"""<div class="empty" data-testid="inbox-empty">
+        p["tabs"] = tabs(counts=("0", "0", "0"))
+        p["sr"] = status_row("quiet", "No chats waiting")
+        p["body"] = f"""<div class="empty" data-testid="inbox-empty">
 <span class="circle">{ic("inbox")}</span>
-<p class="why">No chats or tickets here</p>
+<p>No chats or tickets here</p>
 <p class="what">New chats and tickets that match “Unassigned in my group” appear here on their own.</p>
 </div>"""
     elif state == "loading":
-        head = list_head(counts=("–", "–", "–"))
-        sr = status_row("busy", "Loading your inbox…")
+        p["tabs"] = tabs(counts=("–", "–", "–"))
+        p["sr"] = status_row("busy", "Loading your inbox…")
         sk = "".join(
             f'<li class="row" aria-hidden="true"><span class="l1"><span class="skel" style="width:{w}px"></span></span>'
             f'<span class="l2"><span class="skel" style="width:{w2}px"></span></span></li>'
             for w, w2 in [(180, 260), (140, 220), (200, 280), (160, 200), (190, 250), (150, 230), (170, 270), (130, 210)])
-        body = f'<ul id="inbox-list" role="list" aria-label="Chats and tickets" aria-busy="true">{sk}</ul>'
+        p["body"] = f'<ul id="inbox-list" role="list" aria-label="Chats and tickets" aria-busy="true">{sk}</ul>'
     elif state == "error":
-        head = list_head(counts=("–", "–", "–"))
-        sr = status_row("quiet", "Not loaded")
-        body = f"""<div style="padding:16px"><div class="alert error" role="alert" data-testid="inbox-error">{ic("warn", True)}
+        p["tabs"] = tabs(counts=("–", "–", "–"))
+        p["sr"] = status_row("quiet", "Not loaded")
+        p["body"] = f"""<div style="padding:16px"><div class="alert error" role="alert" data-testid="inbox-error">{ic("warn", True)}
 <span class="grow">We couldn’t load your inbox. Check your connection, then try again.</span>
 <button class="btn outline sm">Try again</button></div></div>"""
     elif state == "reconnecting":
-        sr = status_row("warn", "Reconnecting… List as of 10:42")
-        body = rows_default("Tom Baker")
+        p["sr"] = status_row("warn", "Reconnecting… List as of 10:42")
+        p["body"] = rows_default("Tom Baker")
     elif state == "ended":
-        head = list_head(sel="Ended")
-        sr = status_row("quiet", "Ended chats, newest first")
+        p["tabs"] = tabs(sel="Ended")
+        p["sr"] = status_row("quiet", "Ended chats, newest first")
         r = ['<ul id="inbox-list" role="list" aria-label="Ended chats">']
         r.append(ended_row("Erik Hansen", "You", "Ended by you", "10:20", cur=True))
         r.append(ended_row("Visitor 4790", "Lee", "Ended after silence", "10:02"))
@@ -237,64 +253,90 @@ def list_card(state):
         r.append(ended_row("Jonas Weber", "You", "Visitor left", "Yesterday"))
         r.append(ended_row("Amelia Clarke", "Lee", "Ended by Lee", "Yesterday"))
         r.append("</ul>")
-        body = "".join(r)
+        p["body"] = "".join(r)
     elif state == "busy":
-        head = list_head(counts=("143", "23", "120"))
-        sr = status_row("new", "3 new chats · 9 waiting", "Show")
+        p["tabs"] = tabs(counts=("143", "23", "120"))
+        p["sr"] = status_row("new", "3 new chats · 9 waiting", "Show")
         r = ['<ul id="inbox-list" role="list" aria-label="Chats and tickets">']
         r.append(group("Chats"))
-        r.append(chat_row("Nadia Rahman", "Waiting · Support · 6 min", "warn", "Hi, my parcel says delivered but…", "10:36", state="waiting"))
-        r.append(chat_row("Maximiliana Konstantinopoulou-Featherstonehaugh de la Fontaine", "Waiting · Billing · 4 min", "warn", "https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter", "10:38", state="waiting"))
-        r.append(chat_row("Tom Baker", "You · waiting 4 min", "warn", "Hello? Are you still there?", "10:38", unread="3", cur=True))
-        r.append(chat_row("Visitor 4821", "You · waiting 2 min", "warn", "ok 👍 and the second one?", "10:40", unread="99+"))
-        r.append(chat_row("Sofia Marin", "You", "", "You: I’ve sent the return label.", "10:41"))
-        r.append(chat_row("Oliver Grant", "Lee", "", "Thanks, that worked.", "10:39"))
-        r.append(chat_row("Ravi Patel", "Sam", "", "Sam: One moment while I check.", "10:37"))
+        r.append(chat_row("Nadia Rahman", "Hi, my parcel says delivered but…", "10:36", waiting="Support · 6 min"))
+        r.append(chat_row(LONG_NAME, "https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter", "10:38", waiting="Billing · 4 min"))
+        r.append(chat_row("Tom Baker", "Hello? Are you still there?", "10:38", who="You", noreply="4 min", unread="3", cur=True))
+        r.append(chat_row("Visitor 4821", "ok 👍 and the second one?", "10:40", who="You", noreply="2 min", unread="99+"))
+        r.append(chat_row("Sofia Marin", "You: I’ve sent the return label.", "10:41", who="You"))
+        r.append(chat_row("Oliver Grant", "Thanks, that worked.", "10:39", who="Lee"))
+        r.append(chat_row("Ravi Patel", "Sam: One moment while I check.", "10:37", who="Sam"))
         r.append(group("Tickets", SORT))
         for t in T_ROWS[:3]:
             r.append(ticket_row(*t))
         r.append("</ul>")
-        body = "".join(r)
-        over = offer(name="Visitor 4830", queue="Support", q="Hello, I was charged twice for the same order and I need this sorted today please", left="11", more="1")
+        p["body"] = "".join(r)
+        p["over"] = offer(name="Visitor 4830", queue="Support", q="Hello, I was charged twice for the same order and I need this sorted today please", left="11")
+    return p
+
+
+def list_card(state, view="Unassigned in my group"):
+    p = list_parts(state)
     return f"""<section class="card list-card" aria-label="Inbox list">
-{head}
-{sr}
-<div class="rows">{over}{body}</div>
+<div class="list-head">
+<div class="title-row">
+<h1 class="list-title"><button class="view-btn" aria-haspopup="menu" aria-label="List: {view}. Change list"><span class="ell">{view}</span>{ic("down", True)}</button></h1>
+<button class="btn outline sm">New ticket</button>
+</div>
+{search_button()}
+{p["tabs"]}
+</div>
+{p["sr"]}
+<div class="rows">{p["over"]}{p["body"]}</div>
 </section>"""
 
 
-# ---------- conversation ----------
+# ---------- open item ----------
 
-def ctabs(state):
-    def t(name, sel=False, unread=None, warn=None, ticket=False, close=False):
-        s = "true" if sel else "false"
-        u = f'<span class="badge count" aria-hidden="true">{unread}</span>' if unread else ""
-        w = f'<span class="badge warn" aria-hidden="true">{ic("clock", True)}{warn}</span>' if warn else ""
-        x = f'<span class="muted" aria-hidden="true">{ic("x", True)}</span>' if close else ""
-        an = f"Chat, {name}" if not ticket else f"Ticket {name}"
-        if unread:
-            an += f", {unread} unread messages"
-        if warn:
-            an += f", waiting {warn} for your reply"
-        i = ic("ticket", True) if ticket else ic("chat", True)
-        return f'<button class="ctab" role="tab" aria-selected="{s}" aria-label="{an}">{i}<span class="ell">{name}</span>{w}{u}{x}</button>'
-    if state == "busy":
-        inner = (t("Tom Baker", True, None, "4 min") + t("Visitor 4821", False, "99+", "2 min") + t("Maximiliana Konstantinopoulou-Featherstonehaugh de la Fontaine", False, "1")
-                 + f'<button class="ctab more" aria-haspopup="menu" aria-label="5 more open chats and tickets, 1 with unread messages">+5 more<span class="badge count" aria-hidden="true">1</span>{ic("down", True)}</button>')
-    elif state == "readonly":
-        inner = t("Tom Baker", False, "1") + t("Oliver Grant", True, close=True)
-    elif state == "ended":
-        inner = t("Tom Baker", False) + t("Erik Hansen", True, close=True)
-    elif state in ("empty", "loading", "error"):
+def tab(name, sel=False, unread=None, noreply=None, ticket=False, close=False):
+    s = "true" if sel else "false"
+    an = f"Ticket {name}" if ticket else f"Chat, {name}"
+    if unread:
+        an += f", {unread} unread messages"
+    if noreply:
+        an += f", no reply for {noreply}"
+    w = badge("warning", noreply) if noreply else ""
+    x = f'<span class="muted" aria-hidden="true">{ic("x", True)}</span>' if close else ""
+    i = ic("ticket", True) if ticket else ic("chat", True)
+    return f'<button class="ctab" role="tab" aria-selected="{s}" aria-label="{an}">{i}<span class="ell">{name}</span>{w}{unread_words(unread)}{x}</button>'
+
+
+def more_tabs(n, unread):
+    return (f'<button class="ctab" aria-haspopup="menu" aria-label="{n} more open chats and tickets, {unread} with unread messages">'
+            f'+{n} more<span class="unread">{unread} unread</span>{ic("down", True)}</button>')
+
+
+def ctabs(state, phone=False):
+    """comp-item-tabs: above the open item, inside its region. Chat form: proposal 2."""
+    if state in NOTHING:
         return ""
+    if phone:
+        # "Your chats" on the phone list screen: the agent's own chats only, none selected
+        if state == "busy":
+            inner = tab("Tom Baker", noreply="4 min", unread="3") + tab("Visitor 4821", noreply="2 min", unread="99+") + tab(LONG_NAME, unread="1")
+        else:
+            inner = tab("Tom Baker")
+        return ('<div class="ctabs"><span class="label muted" id="yc" style="margin-inline-end:4px;flex:none">Your chats</span>'
+                f'<div role="tablist" aria-labelledby="yc" style="display:contents">{inner}</div></div>')
+    if state == "busy":
+        inner = tab("Tom Baker", True, noreply="4 min") + more_tabs(7, 2)
+    elif state == "readonly":
+        inner = tab("Tom Baker", unread="1") + tab("Oliver Grant", True, close=True)
+    elif state == "ended":
+        inner = tab("Tom Baker") + tab("Erik Hansen", True, close=True)
     else:
-        inner = t("Tom Baker", True) + t("#97 Change delivery address…", False, ticket=True, close=True)
+        inner = tab("Tom Baker", True) + tab("#97 Change delivery address…", ticket=True, close=True)
     return f'<div class="ctabs" role="tablist" aria-label="Open chats and tickets">{inner}</div>'
 
 
 def msg(kind, who, time, text, st=None):
     cls = {"visitor": "msg", "agent": "msg agent", "note": "msg note"}[kind]
-    lab = '<span class="badge" style="background:var(--note-border);color:var(--foreground)">' + ic("lock", True) + "Internal note</span>" if kind == "note" else ""
+    lab = f'<span class="notelab">{ic("lock", True)}Internal note</span>' if kind == "note" else ""
     s = ""
     state = "sent"
     if st == "sent":
@@ -303,34 +345,36 @@ def msg(kind, who, time, text, st=None):
         s = f'<span class="st">{ic("clock", True)}Sending…</span>'
         state = "sending"
     elif st == "failed":
-        s = f'<span class="st fail">{ic("warn", True)}Not sent<button class="btn link">Retry</button></span>'
+        s = f'<span class="st fail">{ic("warn", True)}Not sent<button class="btn link">Try again</button></span>'
         state = "failed"
     an = f"{'Internal note from ' if kind == 'note' else ''}{who}, {time}"
     return (f'<li class="{cls}" data-testid="chat-message" data-kind="{kind}" data-state="{state}" aria-label="{an}">'
-            f'<div class="meta"><b>{who}</b><span class="num">{time}</span>{lab}{s}</div><p>{text}</p></li>')
+            f'<div class="meta"><span class="from">{who}</span><span class="num">{time}</span>{lab}{s}</div><p>{text}</p></li>')
 
 
 def notice(text):
     return f'<li class="notice" data-testid="chat-message" data-kind="notice">{text}</li>'
 
 
-def composer(mode="reply", text=None, readonly=False, mobile=False):
+def composer(text=None, readonly=False, phone=False):
     if readonly:
-        return f"""<div class="composer note-mode" data-testid="chat-composer" data-state="note-only">
+        return """<div class="composer note-mode" data-testid="chat-composer" data-state="note-only">
 <label class="vh" for="c">Internal note</label>
 <div class="ta" id="c" role="textbox" aria-multiline="true">Add an internal note. Only agents see it.</div>
 <div class="tools"><span class="sp"></span><span class="hint">Oliver does not see notes</span><button class="btn primary sm">Add note</button></div>
 </div>"""
     ph = text or "Reply to Tom…"
     filled = " filled" if text else ""
-    tools = "" if mobile else f'<button class="btn ghost sm">Macros</button><button class="btn ghost sm">Articles</button>'
-    more = f'<button class="btn ghost icon" aria-label="Macros, articles and more">{ic("plus")}</button>' if mobile else ""
-    hint = "" if mobile else '<span class="hint">Enter to send</span>'
+    if phone:
+        tools = f'<button class="btn ghost sm" aria-haspopup="menu" aria-label="Add a macro, an article or a file">{ic("plus", True)}Add</button><span class="sp"></span>'
+    else:
+        tools = (f'<button class="btn ghost sm">Macros</button><button class="btn ghost sm">Articles</button>'
+                 f'<button class="btn ghost sm">{ic("clip", True)}Attach file</button><span class="sp"></span><span class="hint">Enter to send</span>')
     return f"""<div class="composer" data-testid="chat-composer" data-state="reply">
 <div class="mode" role="tablist" aria-label="Message type"><button class="tab" role="tab" aria-selected="true">Reply</button><button class="tab" role="tab" aria-selected="false">Internal note</button></div>
 <label class="vh" for="c">Reply to Tom Baker</label>
 <div class="ta{filled}" id="c" role="textbox" aria-multiline="true">{ph}</div>
-<div class="tools">{more}{tools}<button class="btn ghost sm" aria-label="Attach file">{ic("clip", True)}{'' if mobile else 'Attach'}</button><span class="sp"></span>{hint}<button class="btn primary sm">Send</button></div>
+<div class="tools">{tools}<button class="btn primary sm">Send</button></div>
 </div>"""
 
 
@@ -340,24 +384,13 @@ def facts(pairs):
 
 ONLINE = '<span class="dot"></span> Online'
 GONE = '<span class="dot off"></span> Lost connection'
+MORE = f'<button class="btn outline sm" aria-haspopup="menu" aria-label="More actions">More{ic("down", True)}</button>'
+CUSTOMER = '<button class="btn outline sm" aria-haspopup="dialog">Customer</button>'
 
 
-def conv_card(state, mobile=False, cust_btn=False):
-    cb = '<button class="btn outline sm">Customer</button>' if cust_btn else ""
-    more_btn = f'<button class="btn outline sm icon" style="width:36px;height:36px" aria-label="More actions: Transfer">{ic("more", True)}</button>'
-    if state in ("empty", "loading", "error"):
-        if state == "loading":
-            inner = '<div class="empty" aria-busy="true"><p class="what">Loading…</p></div>'
-        elif state in ("empty", "error"):
-            inner = '<div class="empty"><p class="what">Nothing open</p></div>'
-        else:
-            inner = f"""<div class="empty"><span class="circle">{ic("chat")}</span>
-<p class="why">Nothing open</p><p class="what">Choose a chat or ticket from the list to read and reply.</p></div>"""
-        return f'<section class="card conv-card" aria-label="Open chat or ticket">{inner}</section>'
-
+def chat_content(state):
+    """Returns (name, fact pairs, thread, notice slot, typing line, kind of composer) for one open chat."""
     if state == "readonly":
-        head = f"""<header class="conv-head"><div class="tr"><h1 class="ell">Oliver Grant</h1>{cb}<button class="btn outline sm">Create ticket</button></div>
-{facts([("With", "Lee"), ("Queue", "Support"), ("Started", "10:21"), ("Visitor", ONLINE)])}</header>"""
         thread = "".join([
             notice("Lee joined the chat · 10:22"),
             msg("visitor", "Oliver Grant", "10:33", "I reset my password but the link in the email says it has expired."),
@@ -365,13 +398,10 @@ def conv_card(state, mobile=False, cust_btn=False):
             msg("note", "Aisha (you)", "10:36", "Same problem as ticket #98. Reset emails are delayed about 10 minutes today."),
             msg("visitor", "Oliver Grant", "10:39", "Thanks, that worked."),
         ])
-        slot = f"""<div class="slot"><div class="alert" role="status" data-testid="chat-readonly">{ic("eye", True)}<span class="grow"><b style="font-weight:600">Lee has this chat.</b> You can read it and add internal notes.</span></div></div>"""
-        typing = '<p class="typing" data-testid="chat-typing">Oliver is typing…</p>'
-        comp = composer(readonly=True)
-        name = "Oliver Grant"
-    elif state == "ended":
-        head = f"""<header class="conv-head"><div class="tr"><h1 class="ell">Erik Hansen</h1>{cb}<button class="btn outline sm">Create ticket</button></div>
-{facts([("With", "You"), ("Queue", "Support"), ("Started", "10:05"), ("Ended", "10:20 · by you"), ("Tickets", '<a href="#">#93</a>')])}</header>"""
+        slot = f'<div class="slot"><div class="alert" role="status" data-testid="chat-readonly">{ic("eye", True)}<span class="grow">Lee has this chat. You can read it and add internal notes.</span></div></div>'
+        return ("Oliver Grant", [("With", "Lee"), ("Queue", "Support"), ("Started", "10:21"), ("Visitor", ONLINE)],
+                thread, slot, "Oliver is typing…", "note-only")
+    if state == "ended":
         thread = "".join([
             msg("visitor", "Erik Hansen", "10:05", "Do you ship to Norway?"),
             notice("You joined the chat · 10:06"),
@@ -381,174 +411,213 @@ def conv_card(state, mobile=False, cust_btn=False):
             msg("agent", "You", "10:15", "Done. I’ve opened ticket #93 and will email the details today.", "sent"),
             notice("You ended the chat · 10:20"),
         ])
-        slot = f"""<div class="slot"><div class="alert" role="status" data-testid="chat-ended">{ic("info", True)}<span class="grow">This chat ended at 10:20. If Erik writes again, a new chat starts.</span></div></div>"""
+        slot = f'<div class="slot"><div class="alert" role="status" data-testid="chat-ended">{ic("info", True)}<span class="grow">This chat ended at 10:20. If Erik writes again, a new chat starts.</span></div></div>'
+        return ("Erik Hansen", [("With", "You"), ("Queue", "Support"), ("Started", "10:05"), ("Ended", "10:20 · by you"), ("Tickets", '<a href="#">#93</a>')],
+                thread, slot, "", None)
+    vis = GONE if state == "busy" else ONLINE
+    pairs = [("With", "You"), ("Queue", "Support"), ("Started", "10:38"), ("Visitor", vis), ("Tickets", "None yet")]
+    base = [
+        msg("visitor", "Tom Baker", "10:38", "Where is my order? It was due on Monday."),
+        notice("You joined the chat · 10:39"),
+        msg("agent", "You", "10:40", "Hi Tom, I’m Aisha. Let me check that for you. What is the order number?", "sent"),
+        msg("visitor", "Tom Baker", "10:42", "5521. My email is tom@example.com if you need it."),
+    ]
+    slot = ""
+    typing = "Tom is typing…"
+    kind = "reply"
+    if state == "reconnecting":
+        base.append(msg("agent", "You", "10:43", "Thanks. I can see it left the warehouse yesterday.", "sending"))
+        slot = f'<div class="slot"><div class="alert warn" role="alert" data-testid="chat-connection" data-state="reconnecting">{ic("sync", True)}<span class="grow">Reconnecting… Messages you send will go when the connection is back.</span></div></div>'
         typing = ""
-        comp = ""
-        name = "Erik Hansen"
-    else:
-        name = "Tom Baker"
-        acts = f'{cb}<button class="btn outline sm">Create ticket</button>' + ("" if mobile else '<button class="btn outline sm">End chat</button>') + more_btn
-        vis = GONE if state == "busy" else ONLINE
-        head = f"""<header class="conv-head"><div class="tr"><h1 class="ell">Tom Baker</h1>{acts}</div>
-{facts([("With", "You"), ("Queue", "Support"), ("Started", "10:38"), ("Visitor", vis), ("Tickets", "None yet")])}</header>"""
+    if state == "busy":
         base = [
-            msg("visitor", "Tom Baker", "10:38", "Where is my order? It was due on Monday."),
-            notice("You joined the chat · 10:39"),
-            msg("agent", "You", "10:40", "Hi Tom, I’m Aisha. Let me check that for you. What is the order number?", "sent"),
-            msg("visitor", "Tom Baker", "10:42", "5521. My email is tom@example.com if you need it."),
+            msg("visitor", "Tom Baker", "10:33", "Here is the tracking page: https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter&utm_campaign=december-dispatch-update"),
+            msg("agent", "You", "10:34", "Thanks. It left the warehouse yesterday and should reach you tomorrow.", "failed"),
+            msg("visitor", "Tom Baker", "10:36", "ok 👍 and the second parcel?"),
+            msg("visitor", "Tom Baker", "10:38", "Hello? Are you still there?"),
+            notice("Tom lost connection at 10:39. The chat ends at 10:49 if they do not come back."),
         ]
-        slot = ""
-        typing = '<p class="typing" data-testid="chat-typing">Tom is typing…</p>'
-        comp = composer(mobile=mobile)
-        if state == "reconnecting":
-            base.append(msg("agent", "You", "10:43", "Thanks. I can see it left the warehouse yesterday.", "sending"))
-            slot = f"""<div class="slot"><div class="alert warn" role="alert" data-testid="chat-connection" data-state="reconnecting">{ic("sync", True)}<span class="grow">Reconnecting… Messages you send will go when the connection is back.</span></div></div>"""
-            typing = '<p class="typing"></p>'
-        if state == "busy":
-            base = [
-                msg("visitor", "Tom Baker", "10:33", "Here is the tracking page: https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter&utm_campaign=december-dispatch-update"),
-                msg("agent", "You", "10:34", "Thanks. It left the warehouse yesterday and should reach you tomorrow.", "failed"),
-                msg("visitor", "Tom Baker", "10:36", "ok 👍 and the second parcel?"),
-                msg("visitor", "Tom Baker", "10:38", "Hello? Are you still there?"),
-                notice("Tom lost connection at 10:39. The chat ends at 10:49 if they do not come back."),
-            ]
-            typing = ""
-            slot = f"""<div class="slot"><div class="alert warn" role="status" data-testid="chat-reminder">{ic("clock", True)}<span class="grow"><b style="font-weight:600">Tom is waiting for your reply</b> · 4 min</span><button class="btn link">1 more waiting</button></div></div>"""
-            comp = composer(text="Sorry for the wait, Tom. The second parcel ", mobile=mobile)
-        thread = "".join(base)
+        typing = ""
+        slot = f'<div class="slot"><div class="alert warn" role="status" data-testid="chat-reminder">{ic("clock", True)}<span class="grow">Tom is waiting for your reply · 4 min</span><button class="btn link">1 more waiting</button></div></div>'
+        kind = "reply-filled"
+    return ("Tom Baker", pairs, "".join(base), slot, typing, kind)
 
-    newmsg = ""
-    return f"""<section class="card conv-card" aria-label="Chat with {name}" data-testid="chat-open" data-state="{state}">
-{head}
-<ol class="thread" role="log" aria-label="Messages with {name}">{thread}{('<li>' + typing + '</li>') if typing else ''}{newmsg}</ol>
+
+def chat_body(state, phone=False):
+    name, pairs, thread, slot, typing, kind = chat_content(state)
+    t = f'<li><p class="typing" data-testid="chat-typing">{typing}</p></li>' if typing else ""
+    if kind == "note-only":
+        comp = composer(readonly=True)
+    elif kind == "reply-filled":
+        comp = composer(text="Sorry for the wait, Tom. The second parcel ", phone=phone)
+    elif kind == "reply":
+        comp = composer(phone=phone)
+    else:
+        comp = ""
+    return f"""<ol class="thread" role="log" aria-label="Messages with {name}">{thread}{t}</ol>
 {slot}
-{comp}
+{comp}"""
+
+
+def conv_card(state, fold="xl", htag="h2"):
+    """The open item: one card. fold is xl, lg or md (which buttons its header carries)."""
+    if state in NOTHING:
+        # one screen never carries two empty states: the open item says two words and no more
+        busy = ' aria-busy="true"' if state == "loading" else ""
+        return f'<section class="card conv-card" aria-label="Open chat or ticket"{busy}><div class="empty"><p class="what">Nothing open</p></div></section>'
+    name, pairs, _, _, _, kind = chat_content(state)
+    cb = CUSTOMER if fold in ("lg", "md") else ""
+    if kind in ("note-only", None):
+        acts = f'{cb}<button class="btn outline sm">Create ticket</button>'
+    else:
+        end = "" if fold == "lg" else '<button class="btn outline sm">End chat</button>'
+        acts = f'{cb}<button class="btn outline sm">Create ticket</button>{end}{MORE}'
+    return f"""<section class="card conv-card" aria-label="Chat with {name}" data-testid="chat-open" data-state="{state}">
+<header class="conv-head"><div class="tr"><{htag} class="t ell">{name}</{htag}>{acts}</div>
+{facts(pairs)}</header>
+{chat_body(state)}
 </section>"""
 
 
 # ---------- customer panel ----------
 
 def panel(state):
-    if state in ("empty", "loading", "error"):
+    if state in NOTHING:
         return ""
     if state == "readonly":
-        return f"""<aside class="panel" aria-label="Customer details">
-<section class="card pcard"><h2>Customer</h2>
-<dl class="kv"><dt>Name</dt><dd>Oliver Grant</dd><dt>Email</dt><dd>oliver.grant@example.com</dd><dt>Phone</dt><dd>+44 7700 900142</dd><dt>On page</dt><dd>shop.example.com/account/reset</dd></dl>
-<span class="badge accent" style="align-self:flex-start">{ic("check", True)}Linked to customer</span></section>
-<section class="card pcard"><h2>Tickets</h2><p class="sec muted">1 open · 4 solved</p>
+        return """<aside class="panel" aria-label="Customer details">
+<section class="card pcard"><h3>Customer</h3>
+<dl class="kv"><dt>Name</dt><dd>Oliver Grant</dd><dt>Email</dt><dd>oliver.grant@example.com</dd><dt>Phone</dt><dd>+44 7700 900142</dd><dt>On page</dt><dd>shop.example.com/account/reset</dd></dl></section>
+<section class="card pcard"><h3>Tickets</h3><p class="sec muted">1 open · 4 solved</p>
 <ul class="plist"><li><a href="#">#98</a><span class="ell">Cannot sign in after password reset</span></li><li><a href="#">#61</a><span class="ell">Where is my invoice?</span></li></ul></section>
-<section class="card pcard"><h2>Earlier chats</h2>
+<section class="card pcard"><h3>Earlier chats</h3>
 <ul class="plist"><li><a href="#">2 Dec</a><span class="ell">Delivery to a new address</span></li><li><a href="#">14 Nov</a><span class="ell">Gift card balance</span></li></ul></section>
 </aside>"""
     if state == "ended":
-        return f"""<aside class="panel" aria-label="Customer details">
-<section class="card pcard"><h2>Customer</h2>
-<dl class="kv"><dt>Name</dt><dd>Erik Hansen</dd><dt>Email</dt><dd>erik.hansen@example.com</dd><dt>Last page</dt><dd>shop.example.com/delivery</dd></dl>
-<span class="badge accent" style="align-self:flex-start">{ic("check", True)}Linked to customer</span></section>
-<section class="card pcard"><h2>Tickets from this chat</h2>
+        return """<aside class="panel" aria-label="Customer details">
+<section class="card pcard"><h3>Customer</h3>
+<dl class="kv"><dt>Name</dt><dd>Erik Hansen</dd><dt>Email</dt><dd>erik.hansen@example.com</dd><dt>Last page</dt><dd>shop.example.com/delivery</dd></dl></section>
+<section class="card pcard"><h3>Tickets from this chat</h3>
 <ul class="plist"><li><a href="#">#93</a><span class="ell">Do you ship to Norway?</span></li></ul></section>
-<section class="card pcard"><h2>Earlier chats</h2><p class="sec muted">No earlier chats.</p></section>
+<section class="card pcard"><h3>Earlier chats</h3><p class="sec muted">No earlier chats.</p></section>
 </aside>"""
-    return f"""<aside class="panel" aria-label="Customer details">
-<section class="card pcard"><h2>Visitor</h2>
+    return """<aside class="panel" aria-label="Customer details">
+<section class="card pcard"><h3>Visitor</h3>
 <div class="prompt" role="group" aria-label="Suggested customer" data-testid="chat-match" data-state="suggested">
-<p>This email belongs to <b style="font-weight:600">Tom Baker</b>. Link?</p>
+<p>This email belongs to Tom Baker. Link?</p>
 <div class="acts"><button class="btn primary sm">Link</button><button class="btn outline sm">Not the same person</button></div>
 </div>
 <dl class="kv"><dt>Name</dt><dd>Tom Baker</dd><dt>Email</dt><dd>tom@example.com <span class="muted">(typed in chat)</span></dd><dt>On page</dt><dd>shop.example.com/orders/5521</dd></dl>
-<button class="btn link" style="align-self:flex-start">Edit details</button></section>
-<section class="card pcard"><h2>Earlier chats</h2>
+<button class="btn outline sm" style="align-self:flex-start">Edit details</button></section>
+<section class="card pcard"><h3>Earlier chats</h3>
 <p class="sec">2 earlier chats from this browser</p>
 <ul class="plist"><li><a href="#">28 Nov</a><span class="ell">Is the blue one in stock?</span></li><li><a href="#">3 Nov</a><span class="ell">Discount code</span></li></ul></section>
-<section class="card pcard"><h2>Tickets</h2><p class="sec muted">Link this chat to a customer to see their tickets.</p></section>
+<section class="card pcard"><h3>Tickets</h3><p class="sec muted">Link this chat to a customer to see their tickets.</p></section>
 </aside>"""
 
 
 # ---------- pages ----------
 
-def desktop(state, two=False):
-    badge = "99+" if state == "busy" else ("2" if state not in ("empty", "loading", "error") else None)
-    p = "" if two else panel(state)
-    cls = "split one" if (two or not p) else "split"
-    return f"""<a class="vh" href="#inbox-list">Skip to list</a><a class="vh" href="#open">Skip to open chat or ticket</a><a class="vh" href="#c">Skip to reply box</a>
+SKIPS = '<a class="vh" href="#inbox-list">Skip to list</a><a class="vh" href="#open">Skip to open chat or ticket</a><a class="vh" href="#c">Skip to reply box</a>'
+
+
+def rail_count(state):
+    return "99+" if state == "busy" else ("2" if state not in NOTHING else None)
+
+
+def desktop(state, fold="xl"):
+    """layout-fold-xl (four regions) or layout-fold-lg (three; the panel behind "Customer")."""
+    inner = "default" if state == "offer" else state
+    p = panel(inner) if fold == "xl" else ""
+    cls = "xl" if p else "lg"
+    return f"""{SKIPS}
 <div class="app">
-{rail(badge)}
-<main class="work">
-{list_card("default" if state == "w1000" else state)}
-<div class="conv-col" id="open">{ctabs("default" if state in ("offer", "w1000") else state)}
-<div class="{cls}">{conv_card("default" if state in ("offer", "w1000") else state, cust_btn=two)}{p}</div>
-</div>
+{rail(rail_count(state))}
+<main class="work {cls}">
+{list_card(state)}
+<div class="open-col" id="open">{ctabs(inner)}
+{conv_card(inner, fold=fold)}</div>
+{p}
 </main>
 </div>"""
 
 
-def bbar(badge="2"):
-    def a(icon, name, cur=False, b=None):
+def md_list(state):
+    """layout-fold-md: the rail and one region. Here the region is the inbox list."""
+    return f"""<a class="vh" href="#inbox-list">Skip to list</a>
+<div class="app">
+{rail(rail_count(state))}
+<main class="work md">
+{list_card(state)}
+</main>
+</div>"""
+
+
+def md_chat(state):
+    """layout-fold-md: the rail and one region. Here the region is the open item, with "Back to inbox"."""
+    return f"""<a class="vh" href="#open">Skip to open chat or ticket</a><a class="vh" href="#c">Skip to reply box</a>
+<div class="app">
+{rail(rail_count(state))}
+<main class="work md">
+<div class="open-col" id="open"><div class="toprow"><a class="btn outline sm" href="#">{ic("left", True)}Back to inbox</a>{ctabs(state)}</div>
+{conv_card(state, fold="md", htag="h1")}</div>
+</main>
+</div>"""
+
+
+def bbar(count="2"):
+    def a(icon, name, cur=False, n=None):
         c = ' aria-current="page"' if cur else ""
-        bd = f'<span class="badge count" aria-hidden="true">{b}</span>' if b else ""
-        return f'<a href="#"{c}><span class="ic">{ic(icon)}{bd}</span>{name}</a>'
-    return f'<nav class="bbar" aria-label="Main">{a("inbox", "Inbox", True, badge)}{a("users", "Customers")}{a("bell", "Notifications")}{a("menu", "More")}</nav>'
+        cnt = f' <span class="num" aria-hidden="true">· {n}</span>' if n else ""
+        al = f' aria-label="{name}, {n} chats with unread messages"' if n else ""
+        return f'<a href="#"{c}{al}>{ic(icon)}<span>{name}{cnt}</span></a>'
+    return f'<nav class="bbar" aria-label="Main">{a("inbox", "Inbox", True, count)}{a("users", "Customers")}{a("bell", "Notifications")}{a("menu", "More")}</nav>'
 
 
-def m_list(state):
-    lc = list_card(state)
-    # reuse the list card's inner parts without the card frame
-    inner = lc.split("\n", 1)[1].rsplit("</section>", 1)[0]
-    inner = inner.replace('<div class="list-head">', '<div class="m-sub">', 1)
-    # mobile header replaces the title row
-    start = inner.index('<div class="title-row">')
-    end = inner.index("</div>", inner.index("New ticket")) + len("</div>")
-    inner = inner[:start] + inner[end:]
-    tabs_strip = ""
-    if state in ("default", "busy", "reconnecting", "offer"):
-        tabs_strip = ctabs("busy" if state == "busy" else "default").replace('aria-selected="true"', 'aria-selected="false"')
-        tabs_strip = tabs_strip.replace('<button class="ctab" role="tab" aria-selected="false" aria-label="Ticket', '<button class="ctab" style="display:none" aria-label="Ticket')
-    if tabs_strip:
-        tabs_strip = tabs_strip.replace('<div class="ctabs" role="tablist" aria-label="Open chats and tickets">', '<div class="ctabs"><span class="label muted" id="yc" style="align-self:center;margin-inline-end:4px">Your chats</span><div role="tablist" aria-labelledby="yc" style="display:contents">', 1) + "</div>"
-    inner = inner.replace('<div class="rows">', tabs_strip + '<div class="rows">', 1)
-    badge = "99+" if state == "busy" else ("2" if state not in ("empty", "loading", "error") else None)
+def m_list(state, view="Unassigned in my group"):
+    """layout-fold-sm: the list fills the width; the rail is the bottom bar."""
+    p = list_parts(state)
+    strip = ctabs("busy" if state == "busy" else "default", phone=True) if state in ("default", "busy", "reconnecting", "offer") else ""
     return f"""<a class="vh" href="#inbox-list">Skip to list</a>
 <div class="m">
 <header class="m-head">
-<button class="view-btn" aria-haspopup="menu" aria-label="List: Unassigned in my group. Change list"><span class="ell">Unassigned in my group</span>{ic("down", True)}</button>
-<button class="btn ghost icon" aria-label="New ticket">{ic("plus")}</button>
-<button class="me" style="border:0;background:none;width:52px" aria-haspopup="menu" aria-label="Aisha Khan, your status: Online. Change status"><span class="avatar sm">AK<span class="dot"></span></span><span class="caption">Online</span></button>
+<h1 class="list-title"><button class="view-btn" aria-haspopup="menu" aria-label="List: {view}. Change list"><span class="ell">{view}</span>{ic("down", True)}</button></h1>
+<button class="btn outline sm">New ticket</button>
+<button class="me" style="width:52px" aria-haspopup="menu" aria-label="Aisha Khan, your status: Online. Change status"><span class="avatar sm">AK<span class="dot"></span></span><span class="caption">Online</span></button>
 </header>
 <main style="display:flex;flex-direction:column;flex:1;min-height:0">
-{inner}
+<div class="m-sub">{search_button()}{p["tabs"]}</div>
+{p["sr"]}
+{strip}<div class="rows">{p["over"]}{p["body"]}</div>
 </main>
-{bbar(badge)}
+{bbar(rail_count(state))}
 </div>"""
 
 
 def m_conv(state):
-    cc = conv_card("default" if state == "offer" else state, mobile=True)
-    inner = cc.split("\n", 1)[1].rsplit("</section>", 1)[0]
-    # drop the desktop header; the mobile header carries name, facts and actions
-    hs = inner.index("<header")
-    he = inner.index("</header>") + len("</header>")
-    inner = inner[:hs] + inner[he:]
-    who, sub, back = {
-        "readonly": ("Oliver Grant", f'{ic("user", True)}With Lee · Support', "Back to inbox, 1 unread chat"),
-        "busy": ("Tom Baker", '<span class="dot off"></span>Lost connection · Support', "Back to inbox, 2 unread chats"),
-    }.get(state, ("Tom Baker", '<span class="dot"></span>Online · With you · Support', "Back to inbox"))
-    bb = '<span class="badge count" aria-hidden="true">1</span>' if state == "readonly" else ('<span class="badge count" aria-hidden="true">2</span>' if state == "busy" else "")
+    """layout-fold-sm: the open item fills the width; no bottom bar while a chat is open."""
+    inner = "default" if state == "offer" else state
+    who, sub, back, n = {
+        "readonly": ("Oliver Grant", f'{ic("user", True)}With Lee · Support', "Back to inbox, 1 unread chat", "1"),
+        "busy": ("Tom Baker", '<span class="dot off"></span>Lost connection · With you · Support', "Back to inbox, 2 unread chats", "2"),
+    }.get(inner, ("Tom Baker", '<span class="dot"></span>Online · With you · Support', "Back to inbox", None))
+    cnt = f' <span class="num" aria-hidden="true">· {n}</span>' if n else ""
     match = ""
     if state in ("default", "offer"):
-        match = f"""<div class="slot" style="padding-top:8px"><div class="alert ok" role="group" aria-label="Suggested customer" data-testid="chat-match">{ic("user", True)}<span class="grow">This email belongs to <b style="font-weight:600">Tom Baker</b>. Link?</span><button class="btn link">Review</button></div></div>"""
+        match = f"""<div class="slot" style="padding-top:8px"><div class="alert" role="group" aria-label="Suggested customer" data-testid="chat-match">{ic("user", True)}<span class="grow">This email belongs to Tom Baker. Link?</span><button class="btn link">Review</button></div></div>"""
     off = offer() if state == "offer" else ""
     return f"""<a class="vh" href="#c">Skip to reply box</a>
 <div class="m">
 <header class="m-head back">
-<a class="btn ghost icon" href="#" aria-label="{back}" style="width:auto;padding:0 8px;gap:2px">{ic("left")}{bb}</a>
-<div class="ttl"><b class="ell">{who}</b><span class="ell">{sub}</span></div>
-<button class="btn ghost sm" style="padding:0 8px">Customer</button>
-<button class="btn ghost icon" aria-haspopup="menu" aria-label="More actions: Create ticket, Transfer, End chat">{ic("more")}</button>
+<a class="btn ghost sm" href="#" aria-label="{back}" style="padding:0 8px;gap:2px">{ic("left")}Inbox{cnt}</a>
+<span class="sp"></span>
+<button class="btn ghost sm" aria-haspopup="dialog" style="padding:0 8px">Customer</button>
+<button class="btn ghost sm" aria-haspopup="menu" aria-label="More actions" style="padding:0 8px">More{ic("down", True)}</button>
 </header>
+<div class="m-title"><h1 class="ell">{who}</h1><p class="sub">{sub}</p></div>
 {off}{match}
 <main style="display:flex;flex-direction:column;flex:1;min-height:0" aria-label="Chat with {who}">
-{inner}
+{chat_body(inner, phone=True)}
 </main>
 </div>"""
 
@@ -563,7 +632,9 @@ PAGES = [
     ("offer", 1280, lambda: desktop("offer")),
     ("readonly", 1280, lambda: desktop("readonly")),
     ("ended", 1280, lambda: desktop("ended")),
-    ("default", 1000, lambda: desktop("w1000", two=True)),
+    ("default", 1024, lambda: desktop("default", fold="lg")),
+    ("default", 1000, lambda: md_list("default")),
+    ("default-chat", 1000, lambda: md_chat("default")),
     ("default", 375, lambda: m_list("default")),
     ("default-chat", 375, lambda: m_conv("default")),
     ("empty", 375, lambda: m_list("empty")),
@@ -583,7 +654,7 @@ if __name__ == "__main__":
         with open(os.path.join(HERE, name), "w", encoding="utf-8") as f:
             f.write(page(state.replace("-", " ").capitalize(), fn(), state, vp))
         links.append(f'<li><a href="{name}" style="color:var(--primary);text-decoration:underline">{state} at {vp} px</a> · <a href="{state}-{vp}.png" style="color:var(--primary);text-decoration:underline">PNG</a></li>')
-    idx = ('<main style="max-width:720px;margin:48px auto;padding:0 24px"><h1 style="font-size:24px;font-weight:600;margin-bottom:8px">WS-09 shared inbox mockups</h1>'
+    idx = ('<main style="max-width:720px;margin:48px auto;padding:0 24px"><h1 style="font-size:24px;line-height:1.25;font-weight:600;margin-bottom:8px">WS-09 shared inbox mockups</h1>'
            '<p class="muted" style="margin-bottom:16px">Throwaway review documents, not code to copy. Open a state:</p>'
            '<ul style="display:flex;flex-direction:column;gap:8px">' + "".join(links) + "</ul></main>")
     with open(os.path.join(HERE, "index.html"), "w", encoding="utf-8") as f:
