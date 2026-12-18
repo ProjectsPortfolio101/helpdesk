@@ -44,7 +44,13 @@ async function readMigrations(): Promise<Migration[]> {
  * runners, each migration runs in its own transaction, and applied migrations are skipped.
  *
  * Connect as the migrator (the role that will own the tables), never as an app role.
- * @throws if the connection is an app role, or if an applied migration file was edited afterwards.
+ * The login must also be neither a superuser nor BYPASSRLS (INFRA-04, ADR 0002): such a login skips
+ * row security even on forced tables, so a migration that only works for it would pass here and fail on
+ * the first real tenant. There is deliberately no option, argument or environment variable that turns
+ * this off; a test fixture that drifts back to a superuser simply cannot migrate.
+ * @throws if the connection is an app role, if it is a superuser or has BYPASSRLS (message starts
+ *   "Migration login must not bypass row-level security"; nothing has been created at that point),
+ *   or if an applied migration file was edited afterwards.
  */
 export async function migrate(connectionString: string): Promise<void> {
   const migrations = await readMigrations();
@@ -56,6 +62,23 @@ export async function migrate(connectionString: string): Promise<void> {
     if (currentUser === ROLES.api || currentUser === ROLES.worker) {
       throw new Error(
         `Refusing to migrate as ${currentUser}: the app roles must never own a table (ADR 0002).`,
+      );
+    }
+    // Refuse before the advisory lock and before `schema_migration` exists, so a refused run applies
+    // nothing and leaves nothing behind. Both flags come from the catalog row of the session's own login.
+    const privileges = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      'SELECT rolsuper, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = current_user',
+    );
+    const login = privileges.rows[0];
+    if (!login || login.rolsuper || login.rolbypassrls) {
+      const reason = !login
+        ? 'its role was not found in pg_roles'
+        : login.rolsuper
+          ? 'it is a superuser'
+          : 'it has BYPASSRLS';
+      throw new Error(
+        `Migration login must not bypass row-level security: ${currentUser} is refused because ${reason}. ` +
+          'Connect as the owner login (NOSUPERUSER NOBYPASSRLS), see ADR 0002.',
       );
     }
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
