@@ -429,18 +429,14 @@ function prPolicyProblems(text) {
   if (!policyJob) problems.push('no job with the id "pr-policy" (the status name)');
   if (!labelJob) problems.push('no job with the id "security-label"');
   if (policyJob) {
-    // INFRA-14e: the job lists the PR's files, so `pull-requests: read` may sit next to `contents: read`.
-    // Anything else, above all a write permission, is still refused.
+    // INFRA-14f: the job holds no token and calls no API, so its permissions are `contents: read` and nothing
+    // else. The 14e allowance for `pull-requests: read` is gone; any other key, above all a write, is refused.
     const perms = permissionsOf(policyJob, 4);
     const permsOk =
-      perms !== null &&
-      perms.contents === 'read' &&
-      Object.keys(perms).every(
-        (k) => k === 'contents' || (k === 'pull-requests' && perms[k] === 'read'),
-      );
+      perms !== null && JSON.stringify(perms) === JSON.stringify({ contents: 'read' });
     if (!permsOk) {
       problems.push(
-        `job pr-policy must declare permissions { contents: read }, optionally plus { pull-requests: read }, got ${JSON.stringify(perms)}`,
+        `job pr-policy must declare permissions { contents: read } and nothing else, got ${JSON.stringify(perms)}`,
       );
     }
     const name = inlineValue(policyJob, 'name', 4);
@@ -575,6 +571,28 @@ describe('@INFRA-14a The workflow checker accepts a good sample and reports ever
       /no step in a read-only job writes the fork notice/,
     ]) {
       assert.match(problems, expected, `checker missed: ${expected}\nreported:\n${problems}`);
+    }
+  });
+
+  test('@INFRA-14a the pr-policy job may declare contents: read and nothing else (INFRA-14f removes the pull-requests: read allowance)', () => {
+    const good = fixture('good-pr-policy.yml');
+    const withExtra = (extra) =>
+      good.replace(
+        '    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - name: Check',
+        `    permissions:\n      contents: read\n${extra}    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - name: Check`,
+      );
+    for (const extra of [
+      '      pull-requests: read\n',
+      '      pull-requests: write\n',
+      '      issues: read\n',
+    ]) {
+      const text = withExtra(extra);
+      assert.notEqual(text, good, `the mutation changed nothing: ${extra.trim()}`);
+      assert.match(
+        prPolicyProblems(text).join('\n'),
+        /job pr-policy must declare permissions \{ contents: read \} and nothing else/,
+        extra.trim(),
+      );
     }
   });
 
