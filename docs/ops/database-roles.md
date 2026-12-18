@@ -8,6 +8,25 @@ The application connects to Postgres as one of two roles, never as the owner of 
 Both roles are created by migration `0001_roles-and-extensions.sql`. Why they are built this way is
 in [ADR 0002](../adr/0002-tenancy-and-rls.md).
 
+## The migration login
+
+Migrations run as a separate login, `helpdesk_migrator` on the local stack. It owns the tables. This login
+must not be a superuser or have `BYPASSRLS`. The migration runner checks this before it creates anything,
+and it refuses to run if either is true. There is no setting, option or environment variable that turns
+this check off.
+
+On the local stack, run `pnpm db:setup` once after `pnpm stack:up`. The script creates `helpdesk_migrator`
+with the password from `POSTGRES_MIGRATOR_PASSWORD`. It reads that one key from `.env` when the variable is
+not set. Run it again to change the password, because each run sets the password again. Then migrate as
+the new login:
+
+```text
+MIGRATION_DATABASE_URL=postgres://helpdesk_migrator:<password>@127.0.0.1:5432/<database> pnpm --filter @helpdesk/db db:migrate
+```
+
+`db:migrate` reads only `MIGRATION_DATABASE_URL`. It does not load `.env`, and it does not fall back to
+`DATABASE_URL`.
+
 ## What the roles must look like
 
 Neither role may be a superuser, have `BYPASSRLS`, own a table, or be a member of any other role.
