@@ -1,7 +1,6 @@
 // ARCH-01a list-coverage check: TENANT_TABLES plus GLOBAL_TABLES name every public table exactly once,
 // so a new table cannot dodge the lint or the leak test by being left off the lists.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { migrate } from '@helpdesk/db/migrate';
 import { GLOBAL_TABLES, TENANT_TABLES } from '@helpdesk/db/tables';
 import { startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
 
@@ -17,7 +16,7 @@ afterAll(async () => {
 describe('@ARCH-01a Table lists match the migrated schema', () => {
   test('@ARCH-01a TENANT_TABLES plus GLOBAL_TABLES equal the public tables, each exactly once', async () => {
     const url = await pgc.createDatabase();
-    await migrate(url);
+    await pgc.migrateDatabase(url);
 
     const catalog = await withClient(url, async (c) => {
       const { rows } = await c.query<{ tablename: string }>(

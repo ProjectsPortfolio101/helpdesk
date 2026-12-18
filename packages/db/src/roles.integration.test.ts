@@ -11,7 +11,7 @@ let url: string;
 beforeAll(async () => {
   pgc = await startPostgres();
   url = await pgc.createDatabase();
-  await migrate(url);
+  await pgc.migrateDatabase(url);
 }, 180_000);
 afterAll(async () => {
   await pgc?.stop();
@@ -112,7 +112,7 @@ describe('@ARCH-01a The application role cannot bypass RLS: role membership', ()
     try {
       // Guard: the setup really created the dangerous state.
       expect(await grantsTo(fresh, ROLES.api)).toContain(bypass);
-      await migrate(fresh);
+      await migrate(pgc.ownerUrl(fresh));
       for (const role of [ROLES.api, ROLES.worker]) {
         expect(await grantsTo(fresh, role), `${role} is still a member after migrate()`).toEqual(
           [],

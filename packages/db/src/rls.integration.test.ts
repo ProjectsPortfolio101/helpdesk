@@ -21,15 +21,15 @@ afterAll(async () => {
 describe('@ARCH-01a Every tenant-owned table is isolated', () => {
   test('@ARCH-01a lint returns no problems on the migrated schema', async () => {
     const url = await pgc.createDatabase();
-    await migrate(url);
+    await pgc.migrateDatabase(url);
 
     expect(await lintRls(url)).toEqual([]);
   });
 
   test('@ARCH-01a migrate is safe to run twice', async () => {
     const url = await pgc.createDatabase();
-    await migrate(url);
-    await migrate(url);
+    await pgc.migrateDatabase(url);
+    await migrate(pgc.ownerUrl(url));
 
     expect(await lintRls(url)).toEqual([]);
   });
@@ -39,7 +39,7 @@ describe('@ARCH-01a Every tenant-owned table is isolated', () => {
     '@ARCH-01a lint names %s',
     async (name, sql) => {
       const url = await pgc.createDatabase();
-      await migrate(url);
+      await pgc.migrateDatabase(url);
       await withClient(url, (c) => c.query(sql));
 
       const problems = await lintRls(url);
@@ -51,7 +51,7 @@ describe('@ARCH-01a Every tenant-owned table is isolated', () => {
 
   test('@ARCH-01a the lint:rls command fails the build and names the table', async () => {
     const url = await pgc.createDatabase();
-    await migrate(url);
+    await pgc.migrateDatabase(url);
     const broken = LEAKY_TABLES[0]!;
     await withClient(url, (c) => c.query(broken.sql));
 

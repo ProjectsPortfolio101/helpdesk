@@ -54,30 +54,22 @@ import { seedTwoTenants } from '@helpdesk/db/seed';
 import { TENANT_TABLES } from '@helpdesk/db/tables';
 import { sql } from 'drizzle-orm';
 import { withTenant } from '@helpdesk/db/tenant';
-import { startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
+import { OWNER_ROLE, startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
 const TEMPLATE_DIR = fileURLToPath(new URL('./__fixtures__/migrations/template/', import.meta.url));
 const FK_MIGRATION = '0015_template-add-foreign-key';
 const BACKFILL_MIGRATION = '0016_template-backfill';
 
-const MIGRATOR = 'arch01c_migrator';
-const MIGRATOR_PASSWORD = 'arch01c-test-only';
 const API_PASSWORD = 'arch01c-api-test-only';
 const BACKFILL_VALUE = 'en';
 
 let pgc: TestPostgres;
 
 beforeAll(async () => {
+  // INFRA-04: the fixture creates the production-shape owner (NOSUPERUSER NOBYPASSRLS CREATEROLE)
+  // that this file used to build by hand, and every database it hands out is owned by it.
   pgc = await startPostgres();
-  const probe = await pgc.createDatabase();
-  await withClient(probe, async (c) => {
-    // The shape of the migrator on managed Postgres (ADR 0002): it can create roles and owns the
-    // tables, but it is not a superuser and does not bypass RLS.
-    await c.query(
-      `CREATE ROLE ${MIGRATOR} LOGIN PASSWORD '${MIGRATOR_PASSWORD}' NOSUPERUSER NOBYPASSRLS CREATEROLE`,
-    );
-  });
 }, 180_000);
 afterAll(async () => {
   await closeDatabase();
@@ -99,14 +91,10 @@ interface Env {
   readonly migratorUrl: string;
 }
 
-/** A new empty database owned by the non-superuser migrator. */
+/** A new empty database owned by the non-superuser migrator (made by the INFRA-04 fixture). */
 async function newEnv(): Promise<Env> {
   const superUrl = await pgc.createDatabase();
-  const dbName = new URL(superUrl).pathname.slice(1);
-  await withClient(superUrl, async (c) => {
-    await c.query(`ALTER DATABASE ${dbName} OWNER TO ${MIGRATOR}`);
-  });
-  return { superUrl, migratorUrl: urlAs(superUrl, MIGRATOR, MIGRATOR_PASSWORD) };
+  return { superUrl, migratorUrl: pgc.ownerUrl(superUrl) };
 }
 
 /** Migrates the 14 frozen migrations as the migrator and seeds tenants A and B. */
@@ -186,7 +174,7 @@ describe('@ARCH-01c Control: the gap exists without the template', () => {
       const owners = await c.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'`,
       );
-      expect(owners.rows.map((r) => r.tableowner)).toEqual([MIGRATOR]);
+      expect(owners.rows.map((r) => r.tableowner)).toEqual([OWNER_ROLE]);
     });
   });
 
