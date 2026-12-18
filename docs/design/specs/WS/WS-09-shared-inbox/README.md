@@ -976,7 +976,8 @@ What the pictures showed (measured on them, in the fallback font):
 - **Widths.** At 1,280 px the rail, list, open item and panel are 72, 380, 464 and 300 px with
   16 px after each; at 1,024 px the open item is 524 px and the panel is behind "Customer"; at
   1,000 px one region is 896 px wide; at 375 px one region fills the width above a 64 px bottom
-  bar. Nothing scrolls sideways at any of the four.
+  bar. At none of the four is anything cut off at the end edge. `render.sh` hides scrollbars, so
+  "no sideways scrolling" itself is not proved by a picture; it is for test-engineer to assert.
 - **Thirteen pictures passed** with no fault: default at 1000 (list) and 375, the chat at 375
   (default, busy, offer, colleague's chat, reconnecting), and empty, loading and error at 1280
   and 375.
