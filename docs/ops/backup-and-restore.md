@@ -57,8 +57,12 @@ run in either of these cases:
 
 The restore script reads the roles file beside the backup file, which has the same name with
 `.globals.sql.age` in place of `.dump.age`. It creates only the roles that are missing. It never changes a role
-that already exists. Then it restores the data with its owners and grants. The restore runs in one
-transaction, so a failure leaves nothing half restored.
+that already exists. Then it restores the data with its owners and grants. The roles are applied in their own
+transaction, before the data. The data restore runs in one transaction, so a failure leaves no half-restored
+data, but the roles that were created stay.
+
+If the data restore fails, fix the cause and run the same restore again on the same new, empty database. The
+roles that already exist are skipped.
 
 If the roles file is not beside the backup, the script prints a warning. The roles that the backup
 needs must then already exist on the target server. Create them by hand first.

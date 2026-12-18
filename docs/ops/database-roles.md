@@ -11,18 +11,26 @@ in [ADR 0002](../adr/0002-tenancy-and-rls.md).
 ## The migration login
 
 Migrations run as a separate login, `helpdesk_migrator` on the local stack. It owns the tables. This login
-must not be a superuser or have `BYPASSRLS`. The migration runner checks this before it creates anything,
-and it refuses to run if either is true. There is no setting, option or environment variable that turns
-this check off.
+must not be a superuser or have `BYPASSRLS`, and it must not be able to switch into a role that is one of
+these. The migration runner checks the login that signed in before it creates anything. It refuses to run
+if that login is a superuser or has `BYPASSRLS`, or if it can switch into such a role. There is no setting,
+option or environment variable that turns this check off.
 
 On the local stack, run `pnpm db:setup` once after `pnpm stack:up`. The script creates `helpdesk_migrator`
 with the password from `POSTGRES_MIGRATOR_PASSWORD`. It reads that one key from `.env` when the variable is
 not set. Run it again to change the password, because each run sets the password again. Then migrate as
 the new login:
 
+Enter the password at the prompt, so that it stays out of the shell history. Then migrate with the variable,
+replacing `<database>` with your database name:
+
 ```text
-MIGRATION_DATABASE_URL=postgres://helpdesk_migrator:<password>@127.0.0.1:5432/<database> pnpm --filter @helpdesk/db db:migrate
+read -rs POSTGRES_MIGRATOR_PASSWORD && export POSTGRES_MIGRATOR_PASSWORD
+MIGRATION_DATABASE_URL="postgres://helpdesk_migrator:${POSTGRES_MIGRATOR_PASSWORD}@127.0.0.1:5432/<database>" pnpm --filter @helpdesk/db db:migrate
 ```
+
+The shell fills in the password when the command runs. A password with characters such as `@` or `/` must be
+URL-encoded inside the URL.
 
 `db:migrate` reads only `MIGRATION_DATABASE_URL`. It does not load `.env`, and it does not fall back to
 `DATABASE_URL`.
