@@ -34,7 +34,7 @@ function environmentReads(source) {
 /** Source files of the runner: packages/db/src/migrate*.ts, without the tests that exercise it. */
 function runnerFiles() {
   return readdirSync(DB_SRC)
-    .filter((f) => /^migrate.*\.ts$/.test(f) && !/\.test\.ts$/.test(f))
+    .filter((f) => /^migrate.*\.ts$/.test(f) && !f.endsWith('.test.ts'))
     .sort();
 }
 

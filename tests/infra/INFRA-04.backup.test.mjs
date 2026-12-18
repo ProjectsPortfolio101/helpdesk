@@ -12,13 +12,21 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs
 import { dirname, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { migrate } from '../../packages/db/src/migrate.ts';
-import {
-  expectNoCrossTenantRows,
-  twoTenants,
-} from '../../packages/testing/src/tenancy/two-tenants.ts';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
+
+// The two helpers are TypeScript sources. They are loaded with a computed specifier on purpose: a
+// literal `import ... from '....ts'` makes type-aware oxlint (tsgolint) pull this file into the
+// TypeScript project, after which it type-checks every other tests/infra/*.mjs file too and reports
+// ~500 "Promises must be awaited" errors for `node:test` calls that were never type-checked before.
+// Node 26 strips the types natively, so the runtime behaviour is unchanged.
+const loadTs = (relative) => import(pathToFileURL(resolve(ROOT, relative)).href);
+const { migrate } = await loadTs('packages/db/src/migrate.ts');
+const { expectNoCrossTenantRows, twoTenants } = await loadTs(
+  'packages/testing/src/tenancy/two-tenants.ts',
+);
+
 if (existsSync(resolve(ROOT, '.env'))) process.loadEnvFile(resolve(ROOT, '.env'));
 
 const APP_ROLES = ['helpdesk_api', 'helpdesk_worker'];
