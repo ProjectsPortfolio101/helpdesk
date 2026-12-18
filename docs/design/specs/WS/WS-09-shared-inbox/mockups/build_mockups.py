@@ -181,14 +181,15 @@ T_ROWS = [
 ]
 
 
-def rows_default(open_who="Tom Baker"):
+def rows_default(open_who="Tom Baker", alone=False):
+    """alone: the list is the only region on screen (below 1,024 px). Nothing is open there, so no row is marked (WS-UI-02.11, G58)."""
     r = ['<ul id="inbox-list" role="list" aria-label="Chats and tickets">']
     r.append(group("Chats"))
     r.append(chat_row("Nadia Rahman", "Hi, my parcel says delivered but…", "10:40", waiting="Support · 2 min"))
     r.append(chat_row("Visitor 4821", "Is there a student discount?", "10:42", waiting="Billing · under 1 min"))
     # The row and the tab of a chat always show the same unread count (WS-UI-02.9, 03.2); none while it is open
-    r.append(chat_row("Tom Baker", "Where is my order?", "10:42", who="You", unread=(None if open_who == "Tom Baker" else "1"), cur=(open_who == "Tom Baker")))
-    r.append(chat_row("Oliver Grant", "Thanks, that worked.", "10:39", who="Lee", cur=(open_who == "Oliver Grant")))
+    r.append(chat_row("Tom Baker", "Where is my order?", "10:42", who="You", unread=(None if open_who == "Tom Baker" else "1"), cur=(open_who == "Tom Baker" and not alone)))
+    r.append(chat_row("Oliver Grant", "Thanks, that worked.", "10:39", who="Lee", cur=(open_who == "Oliver Grant" and not alone)))
     r.append(group("Tickets", SORT))
     for t in T_ROWS:
         r.append(ticket_row(*t))
@@ -210,12 +211,16 @@ def offer(name="Nadia Rahman", queue="Support", q="Hi, my parcel says delivered 
 </section>"""
 
 
-def list_parts(state, phone=False):
-    """Returns the pieces of the inbox list for one state: filter tabs, status row, overlay, rows."""
+def list_parts(state, phone=False, alone=False):
+    """Returns the pieces of the inbox list for one state: filter tabs, status row, overlay, rows.
+
+    alone: the list is the only region on screen (below 1,024 px; always so on a phone). Nothing is
+    open there, so no row carries aria-current (WS-UI-02.11, G58)."""
+    alone = alone or phone
     p = {"tabs": tabs(), "over": ""}
     if state in ("default", "readonly", "offer"):
         p["sr"] = status_row("quiet", "2 chats waiting · longest wait 2 min")
-        p["body"] = rows_default("Oliver Grant" if state == "readonly" else "Tom Baker")
+        p["body"] = rows_default("Oliver Grant" if state == "readonly" else "Tom Baker", alone=alone)
         if state == "offer":
             p["over"] = offer()
     elif state == "empty":
@@ -242,7 +247,7 @@ def list_parts(state, phone=False):
 <button class="btn outline sm">Try again</button></div></div>"""
     elif state == "reconnecting":
         p["sr"] = status_row("warn", "Reconnecting… List as of 10:42")
-        p["body"] = rows_default("Tom Baker")
+        p["body"] = rows_default("Tom Baker", alone=alone)
     elif state == "ended":
         p["tabs"] = tabs(sel="Ended")
         p["sr"] = status_row("quiet", "Ended chats, newest first")
@@ -262,9 +267,9 @@ def list_parts(state, phone=False):
         r.append(group("Chats"))
         r.append(chat_row("Nadia Rahman", "Hi, my parcel says delivered but…", "10:36", waiting="Support · 6 min"))
         r.append(chat_row("Sofia Marin", "Is the blue one in stock?", "10:38", waiting="Billing · 4 min"))
-        # Tom's chat is open beside the list from 768 px, so its count has cleared there (WS-UI-02.9);
-        # on the phone list screen nothing is open and the count shows
-        r.append(chat_row("Tom Baker", "Hello? Are you still there?", "10:38", who="You", noreply="4 min", unread=("3" if phone else None), cur=True))
+        # Tom's chat is open beside the list from 1,024 px, so its row is marked and its count has cleared there
+        # (WS-UI-02.9, 02.11); where the list is alone on screen nothing is open: no mark, and the count shows (G58)
+        r.append(chat_row("Tom Baker", "Hello? Are you still there?", "10:38", who="You", noreply="4 min", unread=("3" if alone else None), cur=not alone))
         r.append(chat_row("Visitor 4821", "ok 👍 and the second one?", "10:40", who="You", noreply="2 min", unread="99+"))
         # The long name and the unbroken URL sit on a row the offer bar does not cover, so the picture shows the ellipsis
         r.append(chat_row(LONG_NAME, "https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter", "10:41", who="You", unread="1"))
@@ -280,8 +285,8 @@ def list_parts(state, phone=False):
     return p
 
 
-def list_card(state, view="Unassigned in my group"):
-    p = list_parts(state)
+def list_card(state, view="Unassigned in my group", alone=False):
+    p = list_parts(state, alone=alone)
     return f"""<section class="card list-card" aria-label="Inbox list">
 <div class="list-head">
 <div class="title-row">
@@ -568,7 +573,7 @@ def md_list(state):
 <div class="app">
 {rail(rail_count(state))}
 <main class="work md">
-{list_card(state)}
+{list_card(state, alone=True)}
 </main>
 </div>"""
 
