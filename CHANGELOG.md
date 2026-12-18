@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- INFRA-01 Check every pull request with CI on a monorepo skeleton. Every pull request now gets one
+  required `verify` check that covers lint, typecheck, unit, integration, end-to-end, accessibility,
+  bundle size and vulnerable dependencies, secrets are blocked at commit and in CI, and Renovate
+  opens dependency update pull requests.
 - INFRA-02a Start the shared infrastructure with one command. Developers run `pnpm stack:up` to start
   Postgres, Valkey, object storage, email testing, Ollama and observability, and Postgres is backed up
   every night as an encrypted file. (Issue #10, PR #143)
