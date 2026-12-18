@@ -106,17 +106,36 @@ const GRANTS_SQL = `select grantee || ' ' || table_name || ' ' || privilege_type
   where table_schema = 'public' and grantee in ('helpdesk_api', 'helpdesk_worker')
   order by 1`;
 
+/**
+ * Memberships between non-superuser, non-built-in roles, one sorted line per grant with its three options
+ * (the grantor is not part of the roles file). These are the rows the roles file writes as GRANT statements.
+ */
+const MEMBERSHIPS_SQL = `select g.rolname || ' <- ' || m.rolname || ' admin=' || am.admin_option
+    || ' inherit=' || am.inherit_option || ' set=' || am.set_option
+  from pg_auth_members am
+  join pg_roles g on g.oid = am.roleid
+  join pg_roles m on m.oid = am.member
+  where not g.rolsuper and not m.rolsuper and g.rolname !~ '^pg_' and m.rolname !~ '^pg_'
+  order by g.rolname, m.rolname`;
+
+/** A NOLOGIN role this test creates on the live server when no membership exists, and drops afterwards. */
+const PROBE_ROLE = 'infra04_probe';
+
 describe('@INFRA-04 @worker A backup restores with its roles and grants', () => {
   const suffix = randomBytes(4).toString('hex');
   const restoreDb = `infra04_restore_${suffix}`;
   const away = { name: `infra04-away-${suffix}`, password: randomBytes(12).toString('hex') };
   const cleanups = [];
   let backupFile;
+  let live;
+  let probeCreated = false;
 
   after(async () => {
     for (const cleanup of cleanups.reverse()) await cleanup();
     run('docker', ['rm', '-f', '-v', away.name]);
     if (backupFile) rmSync(backupFile, { force: true });
+    // The probe role lives in the live server's catalog, which a backup carries: never leave it behind.
+    if (probeCreated) liveSql(live, `drop role if exists ${PROBE_ROLE}`);
   });
 
   /** Starts the second Postgres on the compose network and waits until it accepts TCP connections. */
@@ -189,7 +208,7 @@ describe('@INFRA-04 @worker A backup restores with its roles and grants', () => 
       })();
       const printenv = (name) =>
         run('docker', ['compose', 'exec', '-T', service.Service, 'printenv', name]).out.trim();
-      const live = {
+      live = {
         service: service.Service,
         containerId: service.ID,
         user: printenv('POSTGRES_USER'),
@@ -235,6 +254,21 @@ describe('@INFRA-04 @worker A backup restores with its roles and grants', () => 
           `source: ${role} has no table grant, so a grants comparison would prove nothing`,
         );
       }
+
+      // The roles file writes every membership as a GRANT with options. A source with no membership
+      // between non-superusers would pass whatever that file wrote, so make sure one exists. PostgreSQL 16+
+      // records the migrator's admin right over the app roles it created, so normally nothing is added;
+      // the probe covers a server where that row is missing. It is granted to the migrator, never to an app role.
+      if (liveSql(live, MEMBERSHIPS_SQL) === '') {
+        probeCreated = true;
+        liveSql(live, `create role ${PROBE_ROLE} nologin`);
+        liveSql(live, `grant ${PROBE_ROLE} to ${MIGRATOR} with admin true`);
+      }
+      const sourceMemberships = liveSql(live, MEMBERSHIPS_SQL).split('\n').filter(Boolean);
+      assert.ok(
+        sourceMemberships.length >= 1,
+        'source: no membership between non-superuser roles, so a memberships comparison would prove nothing',
+      );
 
       // --- Given a backup taken by scripts/backup.sh.
       const startedAt = Date.now() - 1000;
@@ -292,6 +326,16 @@ describe('@INFRA-04 @worker A backup restores with its roles and grants', () => 
         restoredGrants,
         sourceGrants,
         'the restored table grants differ from the source',
+      );
+
+      // --- And the same memberships between those roles exist, with the same options.
+      const restoredMemberships = awaySql(away, restoreDb, MEMBERSHIPS_SQL)
+        .split('\n')
+        .filter(Boolean);
+      assert.deepEqual(
+        restoredMemberships,
+        sourceMemberships,
+        'the restored role memberships differ from the source',
       );
 
       // --- And helpdesk_migrator owns the restored tables and migrate() has nothing to apply.
