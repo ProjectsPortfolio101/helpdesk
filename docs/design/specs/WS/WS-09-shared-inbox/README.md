@@ -1,20 +1,25 @@
 # WS-09 Shared inbox and agent chat screens
 
 Design package for ARCH-03 (issue #337, which replaces #207). Status: **ready for Mohsin's review
-once the pictures are re-rendered; not yet ready to build** (three decisions open, one proposal
+once nine pictures are rendered again; not yet ready to build** (three decisions open, one proposal
 awaiting approval). Author: product-designer, 10 Dec 2026. Aligned with DESIGN.md 1.0 on
 18 Dec 2026: the rule IDs in backticks below are DESIGN.md's, and where this page and DESIGN.md
 differ, DESIGN.md is right (`doc-sources`).
 
-> **The pictures on this page are out of date.** The mock-ups were redrawn on 18 Dec 2026 as HTML
-> (`mockups/*.html`), but they could not be rendered to PNG: headless Chrome cannot start inside
-> the agent sandbox, no other browser is installed, and nothing was installed. Every PNG in
-> `mockups/` is still the render of 10 Dec 2026 and shows the old design (amber "Waiting" badges,
-> green count pills, tabs running over the customer panel, the 1,000 px screen with two regions).
-> `default-1024.png` and `default-chat-1000.png` do not exist yet. To replace them, run
-> `sh docs/design/specs/WS/WS-09-shared-inbox/mockups/render.sh` outside the sandbox and commit the
-> PNGs. Until then, open the HTML files, and treat nothing here as checked by eye: the designer's
-> own review of the rendered screens has not happened.
+> **Nine of the 22 pictures are waiting for one more render.** On 18 Dec 2026 Mohsin rendered all
+> 22 mock-ups and the designer looked at each one. Thirteen passed and are the pictures in
+> `mockups/` now. The other nine showed faults that have since been fixed in the HTML (listed
+> under "How the mockups were rendered"), so their pictures no longer match their pages and were
+> not committed:
+>
+> | Page | What `mockups/` holds for it today |
+> | --- | --- |
+> | `default-1280`, `busy-1280`, `busy-375`, `offer-1280`, `readonly-1280`, `reconnecting-1280`, `ended-1280` | The render of 10 Dec 2026, which shows the **old design** (amber "Waiting" badges, green count pills, tabs running over the customer panel). Do not review these seven pictures |
+> | `default-1024`, `default-chat-1000` | No picture yet |
+>
+> To finish, run `sh docs/design/specs/WS/WS-09-shared-inbox/mockups/render.sh` outside the agent
+> sandbox (headless Chrome cannot start inside it) and commit the nine PNGs. Until then, open the
+> HTML of those nine pages. The two pictures at the top of "For Mohsin" below are among the nine.
 
 ## For Mohsin
 
@@ -31,12 +36,16 @@ is one click or one key.
 
 ![Default, 1280 px](mockups/default-1280.png)
 
+*Waiting for the render: this picture is still the one of 10 Dec and shows the old design. The page as designed now is [default-1280.html](mockups/default-1280.html).*
+
 **A bad Monday.** 143 items, an offer running out, a message that failed to send, a visitor whose
 connection dropped, and a customer who has waited four minutes. Nothing moves under the pointer:
 new chats wait behind "3 new chats · Show", the offer floats over the list, the reminder sits above
 the reply box.
 
 ![Busy, 1280 px](mockups/busy-1280.png)
+
+*Waiting for the render: this picture is still the one of 10 Dec and shows the old design. The page as designed now is [busy-1280.html](mockups/busy-1280.html).*
 
 **On a phone.** The list and the chat are separate screens; the rail becomes a bottom bar.
 
@@ -73,19 +82,25 @@ DESIGN.md 1.0 lists the offer bar and the pinned chat tabs as "do not build" unt
 On 10 Dec the count was a small green pill with a number. DESIGN.md 1.0 has six badges, each one a
 status with a dot and a word, and gives the green no job as the background of a number.
 Why it matters: the count is how an agent sees which of her chats has something new.
-- A (recommended): words. "3 unread" at the end of the chat's row and on its tab, the number under the Inbox icon in the rail. Cost: quieter than a pill; nothing to add to DESIGN.md.
+- A (recommended): words. "3 unread" at the end of the chat's row and on its tab, the number under the Inbox icon in the rail. Cost: quieter than a pill, and wider; nothing to add to DESIGN.md.
 - B: keep a pill. Cost: a proposal for a seventh, count-only badge and a colour role for it; DESIGN.md changes before CHT-09 can be built.
-- Picture: A is in `mockups/busy-1280.html` (rows "Tom Baker" and "Visitor 4821"). No picture of B was drawn; the 10 Dec `busy-1280.png` shows it.
+- What the 18 Dec render showed (A, at 1,280 and 375 px): the words are readable and cannot be mistaken for a status. They are the same size as the time above them, so the eye goes to the amber "No reply" badge first and to the count second; that is the right order, because "No reply" is the chat that needs her now. The words take about 50 px ("3 unread") to 68 px ("99+ unread") of a row's second line, where a pill took about 24 to 34. On a row that also has a "No reply" badge that leaves 9 to 14 characters of the message at both widths. On a tab the words add about 56 px, which is part of why D7 matters.
+- Picture: A is in `mockups/busy-1280.html` (rows "Visitor 4821" and the long name) and in [busy-375](mockups/busy-375.html); both wait for the render. No picture of B was drawn.
 - Default: A.
 
 **D7. Where the tabs of open chats and tickets sit at 1,280 px. New.**
 On 10 Dec the tabs ran across the open chat and the customer panel (780 px). DESIGN.md 1.0 puts
 them above the open chat only, with the customer panel as a region of its own beside it (464 px).
-Why it matters: on a 1,280 px screen about two chat tabs now fit before the rest go into
-"+7 more"; a wider screen shows more.
-- A (recommended): follow DESIGN.md 1.0. The next chat that needs a reply is still one step away: Alt+Shift+N, or "1 more waiting" on the reminder. Cost: fewer tabs in view at 1,280 px.
-- B: let the tabs run over the customer panel from 1,280 px. Cost: a proposal to change `color-surfaces-workspace`; the panel no longer lines up with the list at the top.
-- Picture: A is in `mockups/busy-1280.html`; the 10 Dec `busy-1280.png` shows B. I estimated the fit from character widths and could not check it in a browser.
+Why it matters: how many of her chats an agent can see as tabs on a 1,280 px screen. Measured on
+the 18 Dec render, in the fallback font (Inter is a little wider, so read these as the best case):
+on a quiet morning the open chat (112 px) and one ticket (205 px) fit with room for one more short
+name; on a bad Monday the open chat with its "4 min" badge (178 px) and "+7 more · 2 unread"
+(155 px) are all that fit, because the next chat needs about 270 px and 123 are left. So at
+1,280 px, when it is busy, the strip names the open chat and holds a menu; it is not where she
+switches chats. The list beside it is: her chats are there with "You", "No reply" and the count.
+- A (recommended): follow DESIGN.md 1.0. The next chat that needs a reply is still one step away: Alt+Shift+N, "1 more waiting" on the reminder, or its row in the list. Cost: one chat tab in view at 1,280 px when it is busy, two or three when it is quiet.
+- B: let the tabs run over the customer panel from 1,280 px (780 px). About three busy chat tabs would fit, of the eight in the busy picture. Cost: a proposal to change `color-surfaces-workspace`; the panel no longer lines up with the list at the top; and the menu is still needed.
+- Picture: A is in `mockups/busy-1280.html` (waits for the render). No picture of B exists now.
 - Default: A.
 
 ---
@@ -180,17 +195,20 @@ not in this package) opens with the name and email already filled. 3. On success
 
 | State | 1280 px | 375 px |
 | --- | --- | --- |
-| Default | [default-1280](mockups/default-1280.png) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.html) (HTML; no PNG yet) · 1,000 px, one region at a time: [list](mockups/default-1000.html), [chat](mockups/default-chat-1000.html) (HTML; the PNG of the list is the old two-region picture, the PNG of the chat does not exist yet) | [list](mockups/default-375.png) · [chat](mockups/default-chat-375.png) |
+| Default | [default-1280](mockups/default-1280.html) (HTML; waits for the render) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.html) (HTML; waits for the render) · 1,000 px, one region at a time: [list](mockups/default-1000.png), [chat](mockups/default-chat-1000.html) (HTML; waits for the render) | [list](mockups/default-375.png) · [chat](mockups/default-chat-375.png) |
 | Empty | [empty-1280](mockups/empty-1280.png) | [empty-375](mockups/empty-375.png) |
 | Loading | [loading-1280](mockups/loading-1280.png) | [loading-375](mockups/loading-375.png) |
 | Error | [error-1280](mockups/error-1280.png) | [error-375](mockups/error-375.png) |
-| Reconnecting | [reconnecting-1280](mockups/reconnecting-1280.png) | [chat](mockups/reconnecting-chat-375.png) |
-| Busy (offer, reminder, failed send, 99+, long names) | [busy-1280](mockups/busy-1280.png) | [list](mockups/busy-375.png) · [chat](mockups/busy-chat-375.png) |
-| Offer | [offer-1280](mockups/offer-1280.png) | [offer-chat-375](mockups/offer-chat-375.png) |
-| Colleague's chat | [readonly-1280](mockups/readonly-1280.png) | [readonly-chat-375](mockups/readonly-chat-375.png) |
-| Ended | [ended-1280](mockups/ended-1280.png) | not rendered (same list and chat screens) |
+| Reconnecting | [reconnecting-1280](mockups/reconnecting-1280.html) (HTML; waits for the render) | [chat](mockups/reconnecting-chat-375.png) |
+| Busy (offer, reminder, failed send, 99+, long names) | [busy-1280](mockups/busy-1280.html) (HTML; waits for the render) | [list](mockups/busy-375.html) (HTML; waits for the render) · [chat](mockups/busy-chat-375.png) |
+| Offer | [offer-1280](mockups/offer-1280.html) (HTML; waits for the render) | [offer-chat-375](mockups/offer-chat-375.png) |
+| Colleague's chat | [readonly-1280](mockups/readonly-1280.html) (HTML; waits for the render) | [readonly-chat-375](mockups/readonly-chat-375.png) |
+| Ended | [ended-1280](mockups/ended-1280.html) (HTML; waits for the render) | not drawn (same list and chat screens) |
 
 HTML beside each PNG; [index](mockups/index.html). The mockups are throwaway documents, not code to copy.
+When the nine pictures are rendered, point the links marked "waits for the render" back at the PNG.
+Of the three pictures below, "Empty" and "Error" are the 18 Dec render; "Colleague's chat" still
+shows the 10 Dec render and the old design.
 
 ![Empty](mockups/empty-1280.png)
 ![Error](mockups/error-1280.png)
@@ -277,7 +295,7 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 - **WS-UI-02.3** "All" shows a "Chats" group then a "Tickets" group, each under a heading. "Chats" shows only chat rows, "Tickets" only ticket rows, "Ended" only ended chats.
 - **WS-UI-02.4** The Chats group holds every chat that is waiting or with an agent and inside the agent's scope, whichever ticket list is chosen (assumption A1). Order: waiting chats, longest wait first; then the agent's own, longest-unanswered visitor message first; then colleagues', by agent name.
 - **WS-UI-02.5** The Tickets group holds the tickets of the chosen list, 50 at a time, with a "Sort: {column}" control in its heading (WS-01's columns) and a "Show 50 more" button after the last row.
-- **WS-UI-02.6** A chat row is 76 px high. Line 1: chat icon, the visitor's name (or "Visitor {number}"), time of the last message. Line 2: the chat label, one line of the last message, the unread count.
+- **WS-UI-02.6** A chat row is 76 px high. Line 1: chat icon, the visitor's name (or "Visitor {number}"), time of the last message. Line 2: the chat label, one line of the last message, the unread count. The message is shown with no sender in front of it ("One moment while I check.", never "Sam: One moment while I check."): the label already names who has the chat, and beside "You" a "You:" reads twice (G54).
 - **WS-UI-02.7** The chat label of a waiting chat is the waiting badge (`components.badge-waiting`): its dot, then "Waiting · {queue} · {wait}". Wait reads "under 1 min", "{n} min" or "{h} h {m} min" and is refreshed at least every 60 s. The label of a chat an agent has is not a badge: a 16 px person icon and the agent's first name, or "You", in `body-sm`. No other label exists, and a waiting chat is never drawn in the warning colours (`color-meaning`).
 - **WS-UI-02.8** When a visitor has waited 2 minutes or more for the agent's reply, the warning badge (`components.badge-warning`) follows that agent's name: its dot, then "No reply · {n} min" (see 06). The row's accessible name says "no reply for {n} min".
 - **WS-UI-02.9** An unread count shows only on the agent's own chats, at the end of line 2: the words "{n} unread" in `caption`, "99+ unread" above 99. It is not a badge and the name's weight does not change. It clears when the chat is open and its newest message is in view.
@@ -314,7 +332,7 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 - **WS-UI-03.13** "{first name} is typing…" shows as `label` text in a line reserved at the end of the thread, with no animation, and goes 5 seconds after typing stops.
 - **WS-UI-03.14** When the visitor's connection drops, the Visitor fact reads "Lost connection" and the thread shows "{name} lost connection at {time}. The chat ends at {time + 10 min} if they do not come back." Both go when the visitor returns.
 - **WS-UI-03.15** The composer has a mode switch (`tablist` "Message type": Reply, Internal note). In note mode the composer is on `note`, the text box is labelled "Internal note", the button reads "Add note" and a hint reads "{first name} does not see notes". After a note is added the mode returns to Reply.
-- **WS-UI-03.16** Enter sends, Shift+Enter starts a new line, and "Enter to send" is written beside the Send button. Send is disabled while the box is empty. The box grows from 2 to 8 lines, then scrolls. Unsent text is kept per chat when the agent switches tabs.
+- **WS-UI-03.16** Enter sends, Shift+Enter starts a new line. From 768 px the hint "Enter to send" (in note mode, 03.15's "{first name} does not see notes") is written at the end of the line that holds the mode switch, above the text box; it is one line and never wraps, it is never on the line of "Macros", "Articles", "Attach file" and "Send", and the text box is described by it (`aria-describedby`). In a colleague's chat, which has no mode switch, the hint is beside "Add note". Below 768 px the reply hint is not shown (G53). Send is disabled while the box is empty. The box grows from 2 to 8 lines, then scrolls. Unsent text is kept per chat when the agent switches tabs.
 - **WS-UI-03.17** "Macros" and "Articles" place text in the box at the cursor, return focus to the box and send nothing. If a macro has ticket actions and the chat has no ticket, the notice slot shows "Ticket actions apply once this chat has a ticket". If the chat has more than one ticket, a menu asks which.
 - **WS-UI-03.18** The agent's message shows, at the end of its sender line, "Sending…" with a clock icon, then "Sent" with a tick, or "Not sent" with a warning icon in `destructive` and a "Try again" button (`state-message-send`). A failure is announced assertively: "Message not sent. Try again." The message keeps its place and its text.
 - **WS-UI-03.19** From 9,000 characters a counter "{n} / 10,000" shows. Over 10,000, Send is disabled, the box has `aria-invalid="true"` and the text below reads "Messages must be 10,000 characters or less".
@@ -327,7 +345,7 @@ IDs are `WS-UI-<screen>.<n>`. Each is one testable statement.
 ### 04 Customer panel and the suggested match
 
 - **WS-UI-04.1** The panel is an `aside` named "Customer details", 300 px wide, made of cards that sit on `background` one 16 px gap apart; the panel has no surface of its own (`color-surfaces-workspace`). The cards: "Visitor" (or "Customer" once linked), "Earlier chats", "Tickets", and "Tickets from this chat" when there are any. Each heading is `card-heading`.
-- **WS-UI-04.2** The first card shows Name (or "Visitor {number}"), Email (followed by "(typed in chat)" until the chat is linked), Phone if known, and "On page" with the address of the page the visitor is on, as text that wraps. For an ended chat the label is "Last page".
+- **WS-UI-04.2** The first card shows Name (or "Visitor {number}"), Email (followed by "(typed in chat)" until the chat is linked), Phone if known, and "On page" with the address of the page the visitor is on, as text that wraps. The address breaks after a "/" before it breaks inside a word (a break opportunity after each "/"), so a short last part is never left as one letter on a line of its own (G55). For an ended chat the label is "Last page".
 - **WS-UI-04.3** With no email, the card reads "No email yet. This chat can’t continue by email." and offers "Add details".
 - **WS-UI-04.4** "Edit details" or "Add details" opens a form inside the card: Name and Email with labels above, "Save" and "Cancel". What the visitor already gave is filled in. An invalid email shows "Enter a valid email" under the field with `aria-invalid`. After saving, focus returns to "Edit details" and "Details saved" is announced politely.
 - **WS-UI-04.5** When the email belongs to an existing customer of this workspace, a prompt in the colours of `components.alert-info` (neutral; G47) sits in the Visitor card with `role="group"` and the name "Suggested customer": "This email belongs to {name}. Link?", a primary "Link" button and an outline "Not the same person" button. It is announced politely once; focus does not move.
@@ -799,8 +817,9 @@ state (01.12); the three Alt+Shift shortcuts; "Show all" on an empty filter (02.
 `state-empty-filter`); the message at the 20-chat limit (03.1, from the ADR 0009 amendment).
 
 Criteria with no design, or with a design that cannot be shown yet: the sound of CHT-04a (waits
-for D4); the transfer dialog of CHT-07 (out of this story's scope); the PNG renders of the redrawn
-mock-ups, which the story's third criterion asks for (see the notice at the top of this page).
+for D4); the transfer dialog of CHT-07 (out of this story's scope); nine of the 22 PNG renders
+of the redrawn mock-ups, which the story's third criterion asks for (see the notice at the top of
+this page; thirteen are in place).
 
 ## 12. Conflicts and open questions
 
@@ -897,7 +916,7 @@ Answered: 20 (ADR 0009 amendment, accepted at G0); 03.1 says what the agent sees
 | Sound, browser notification, their settings | Privacy and a possible new dependency; decision D4 |
 | "Create ticket" dialog, transfer dialog, end-chat confirmation | Out of scope in the story; entry points only |
 | Notification list (WS-06) | Not in the acceptance criteria; `gap-notification-list`. Its way in is the Notifications item of `nav-rail-bottom` |
-| Pictures of the chat-loading skeleton, of the message at the 20-chat limit, and of option B of D6 and D7 | Specified in words (03.22, 03.1); option B of both is what the 10 Dec pictures show |
+| Pictures of the chat-loading skeleton, of the message at the 20-chat limit, and of option B of D6 and D7 | Specified in words (03.22, 03.1). Option B of both was what the 10 Dec pictures showed; those pictures are being replaced, so B has no picture. One is drawn only if Mohsin asks to see B |
 | The ticket view and the ticket's link back to its chat | Separate package; the tab strip and notice slot are designed to carry it |
 | Status menu, list picker menu, sort menu, "More actions" menu as pictures | Standard menus; specified in words (01.6, 02.1, 02.5, 03.7) to keep to the budget |
 | Customer side sheet, details form and ended state at 375 as pictures | Specified in words (04.4, 04.10); same components as the pictured screens |
@@ -926,7 +945,7 @@ tone is noticed more than one chime (D4, option A).
 | `docs/design/DESIGN.md` | Nothing from proposal 1 (superseded). After D4: remove `gap-chat-components` and add the offer bar and the chat form of `comp-item-tabs` from proposal 2. After this package is approved: retire `gap-phone-status` (01.10 answers it). If D6 is answered B: a count component. If Q7 is answered "a clause": `comp-alert-bar`. Each in a commit of its own that raises the version (`doc-change-process`) | product-designer, only after Mohsin's approval is recorded in `decisions.md` |
 | PRD CHT-02b | The scenario for the standing "Not verified" line (ADR 0016 R13; Q9) | orchestrator proposes, Mohsin approves |
 | `docs/architecture/repo-structure.md` | Its "one difference left open" about routes can be closed: this package now uses `/agent/inbox`, `/agent/conversations/<id>` and `/agent/tickets/<number>` | architect |
-| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the re-rendered pictures | docs-writer, orchestrator |
+| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the pictures of 18 Dec; nine of them wait for one more run of `render.sh` | docs-writer, orchestrator |
 | PRD WS-09 | Say which chats a list (view) shows (Q2); say whether notes can be added to waiting and ended chats (Q4) | orchestrator proposes, Mohsin approves |
 | PRD CHT-09 | Define "chat panel" as the tab strip of the shared inbox (C6) | same |
 | PRD CHT-04 | Say what "a sound" is: repeating or once, mute, default (D4) | same |
@@ -945,14 +964,44 @@ installed in this worktree and nothing was installed. Headless Chrome will not l
 narrower than 500 px, so each 375 px file is rendered inside a 375 × 812 frame. Inter is not
 installed on this machine; the screenshots use the system fallback font (assumption A9).
 
-**18 Dec 2026: HTML redrawn, PNG not rendered.** `build_mockups.py` was rewritten for DESIGN.md
-1.0 and writes 22 pages (9 at 1280, 1 at 1024, 2 at 1000, 10 at 375). `render.sh` could not run:
-inside the agent sandbox Chrome 159 is refused when it binds the socket of its process lock
-("Failed to bind() … SingletonSocket: Operation not permitted"), Playwright is not in
-`node_modules`, no other browser is installed, and nothing was installed. So the PNG files are the
-renders of 10 Dec, two new ones are missing, and the designer's review of the rendered screens
-(density, alignment, truncation, the fit of the item tabs in 464 px) has not been done. What was
-checked without a browser, by script: every page parses with no unclosed or mismatched tag and
+**18 Dec 2026: HTML redrawn; rendered by Mohsin; reviewed; nine pages fixed and waiting.**
+`build_mockups.py` was rewritten for DESIGN.md 1.0 and writes 22 pages (9 at 1280, 1 at 1024, 2 at
+1000, 10 at 375). `render.sh` cannot run inside the agent sandbox: Chrome 159 is refused when it
+binds the socket of its process lock ("Failed to bind() … SingletonSocket: Operation not
+permitted"), Playwright is not in `node_modules`, no other browser is installed, and nothing was
+installed. Mohsin ran it outside the sandbox at 01:33 and the designer looked at all 22 pictures.
+
+What the pictures showed (measured on them, in the fallback font):
+
+- **Widths.** At 1,280 px the rail, list, open item and panel are 72, 380, 464 and 300 px with
+  16 px after each; at 1,024 px the open item is 524 px and the panel is behind "Customer"; at
+  1,000 px one region is 896 px wide; at 375 px one region fills the width above a 64 px bottom
+  bar. Nothing scrolls sideways at any of the four.
+- **Thirteen pictures passed** with no fault: default at 1000 (list) and 375, the chat at 375
+  (default, busy, offer, colleague's chat, reconnecting), and empty, loading and error at 1280
+  and 375.
+- **Faults, each fixed in the HTML and the generator.** (1) At 1,280 px "Enter to send" wrapped
+  onto two lines beside "Send": the three tools and "Send" take 333 of the 424 px and the hint
+  needs about 100. It now shares the line of the mode switch (03.16, G53); this changes the
+  1,024 and 1,000 px chat pages too. (2) In "busy" the 60-character name and the unbroken URL
+  were on a waiting row that the offer bar covers at both widths, so no picture showed their
+  ellipsis; they are now on one of the agent's own rows below the bar. (3) In "busy" at 1,280 px
+  the open chat's row said "3 unread" with its newest message in view (02.9). (4) Previews read
+  "You  You: …" and "Sam  Sam: …" (02.6, G54). (5) In the colleague's chat the tab said
+  "1 unread" and the row did not. (6) In the customer panel a page address broke inside a word,
+  leaving "t" and "y" alone on a line (04.2, G55).
+- **Seen and accepted, not changed.** The list name is cut to "Unassigned in my …" at 375 px
+  (the full name is in the list picker). On a phone the offer bar covers the open chat's name and
+  status for its 30 seconds; it covers that and not the newest messages on purpose. The offer bar
+  and the selected row under it share `accent` and `selected-border`, so the bar is told apart by
+  its shadow and its words; that is a reason the sound of D4 matters. In the sample data the row
+  of Tom's chat previews his first message, not his last; 02.6 is right and the sample is not,
+  and it is left so that the pictures of the default list at 1,000 and 375 px stay current.
+- **Still not checked by eye:** the ellipsis of the 60-character name in a row and of the URL
+  preview (fault 2 moved them into view; they wait for the render), and the nine pages after
+  their fixes.
+
+What was checked without a browser, by script: every page parses with no unclosed or mismatched tag and
 has exactly one `h1`; every class a page uses exists in `mockup.css`; `mockup.css` holds no hex
 value and uses only custom properties that `theme.css` defines; every badge has its dot; the
 contrast ratios in section 8. `render.sh` now puts its wrapper page under `TMPDIR`, renders the
