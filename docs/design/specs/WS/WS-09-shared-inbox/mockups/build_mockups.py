@@ -138,7 +138,7 @@ def chat_row(name, pre, time, waiting=None, who=None, noreply=None, unread=None,
         if noreply:
             lab += badge("warning", f"No reply · {noreply}")
             lab_aria += f", no reply for {noreply}"
-    au = f", {unread} unread messages" if unread else ""
+    au = f", {unread} unread message{'' if unread == '1' else 's'}" if unread else ""
     return (f'<li><a class="row" href="#" data-testid="inbox-row" data-type="chat" data-state="{state}"{c} '
             f'aria-label="Chat, {name}, {lab_aria}{au}, last message {time}">'
             f'<span class="l1"><span class="ti">{ic("chat", True)}</span><span class="name ell">{name}</span><span class="time">{time}</span></span>'
@@ -186,7 +186,8 @@ def rows_default(open_who="Tom Baker"):
     r.append(group("Chats"))
     r.append(chat_row("Nadia Rahman", "Hi, my parcel says delivered but…", "10:40", waiting="Support · 2 min"))
     r.append(chat_row("Visitor 4821", "Is there a student discount?", "10:42", waiting="Billing · under 1 min"))
-    r.append(chat_row("Tom Baker", "Where is my order?", "10:42", who="You", cur=(open_who == "Tom Baker")))
+    # The row and the tab of a chat always show the same unread count (WS-UI-02.9, 03.2); none while it is open
+    r.append(chat_row("Tom Baker", "Where is my order?", "10:42", who="You", unread=(None if open_who == "Tom Baker" else "1"), cur=(open_who == "Tom Baker")))
     r.append(chat_row("Oliver Grant", "Thanks, that worked.", "10:39", who="Lee", cur=(open_who == "Oliver Grant")))
     r.append(group("Tickets", SORT))
     for t in T_ROWS:
@@ -209,7 +210,7 @@ def offer(name="Nadia Rahman", queue="Support", q="Hi, my parcel says delivered 
 </section>"""
 
 
-def list_parts(state):
+def list_parts(state, phone=False):
     """Returns the pieces of the inbox list for one state: filter tabs, status row, overlay, rows."""
     p = {"tabs": tabs(), "over": ""}
     if state in ("default", "readonly", "offer"):
@@ -260,12 +261,16 @@ def list_parts(state):
         r = ['<ul id="inbox-list" role="list" aria-label="Chats and tickets">']
         r.append(group("Chats"))
         r.append(chat_row("Nadia Rahman", "Hi, my parcel says delivered but…", "10:36", waiting="Support · 6 min"))
-        r.append(chat_row(LONG_NAME, "https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter", "10:38", waiting="Billing · 4 min"))
-        r.append(chat_row("Tom Baker", "Hello? Are you still there?", "10:38", who="You", noreply="4 min", unread="3", cur=True))
+        r.append(chat_row("Sofia Marin", "Is the blue one in stock?", "10:38", waiting="Billing · 4 min"))
+        # Tom's chat is open beside the list from 768 px, so its count has cleared there (WS-UI-02.9);
+        # on the phone list screen nothing is open and the count shows
+        r.append(chat_row("Tom Baker", "Hello? Are you still there?", "10:38", who="You", noreply="4 min", unread=("3" if phone else None), cur=True))
         r.append(chat_row("Visitor 4821", "ok 👍 and the second one?", "10:40", who="You", noreply="2 min", unread="99+"))
-        r.append(chat_row("Sofia Marin", "You: I’ve sent the return label.", "10:41", who="You"))
+        # The long name and the unbroken URL sit on a row the offer bar does not cover, so the picture shows the ellipsis
+        r.append(chat_row(LONG_NAME, "https://shop.example.com/orders/5521/tracking?ref=email&utm_source=newsletter", "10:41", who="You", unread="1"))
         r.append(chat_row("Oliver Grant", "Thanks, that worked.", "10:39", who="Lee"))
-        r.append(chat_row("Ravi Patel", "Sam: One moment while I check.", "10:37", who="Sam"))
+        # A preview is the last message with no sender in front of it (WS-UI-02.6)
+        r.append(chat_row("Ravi Patel", "One moment while I check.", "10:37", who="Sam"))
         r.append(group("Tickets", SORT))
         for t in T_ROWS[:3]:
             r.append(ticket_row(*t))
@@ -297,7 +302,7 @@ def tab(name, sel=False, unread=None, noreply=None, ticket=False, close=False):
     s = "true" if sel else "false"
     an = f"Ticket {name}" if ticket else f"Chat, {name}"
     if unread:
-        an += f", {unread} unread messages"
+        an += f", {unread} unread message{'' if unread == '1' else 's'}"
     if noreply:
         an += f", no reply for {noreply}"
     w = badge("warning", noreply) if noreply else ""
@@ -369,11 +374,18 @@ def composer(text=None, readonly=False, phone=False):
         tools = f'<button class="btn ghost sm" aria-haspopup="menu" aria-label="Add a macro, an article or a file">{ic("plus", True)}Add</button><span class="sp"></span>'
     else:
         tools = (f'<button class="btn ghost sm">Macros</button><button class="btn ghost sm">Articles</button>'
-                 f'<button class="btn ghost sm">{ic("clip", True)}Attach file</button><span class="sp"></span><span class="hint">Enter to send</span>')
+                 f'<button class="btn ghost sm">{ic("clip", True)}Attach file</button><span class="sp"></span>')
+    mode = '<div class="mode" role="tablist" aria-label="Message type"><button class="tab" role="tab" aria-selected="true">Reply</button><button class="tab" role="tab" aria-selected="false">Internal note</button></div>'
+    desc = ""
+    if not phone:
+        # From 768 px the hint shares the line of the mode switch (WS-UI-03.16). At 464 px the tools and
+        # "Send" leave no room for it on their line: the 18 Dec render showed it wrapped onto two lines.
+        mode = f'<div class="moderow">{mode}<span class="hint" id="ch">Enter to send</span></div>'
+        desc = ' aria-describedby="ch"'
     return f"""<div class="composer" data-testid="chat-composer" data-state="reply">
-<div class="mode" role="tablist" aria-label="Message type"><button class="tab" role="tab" aria-selected="true">Reply</button><button class="tab" role="tab" aria-selected="false">Internal note</button></div>
+{mode}
 <label class="vh" for="c">Reply to Tom Baker</label>
-<div class="ta{filled}" id="c" role="textbox" aria-multiline="true">{ph}</div>
+<div class="ta{filled}" id="c" role="textbox" aria-multiline="true"{desc}>{ph}</div>
 <div class="tools">{tools}<button class="btn primary sm">Send</button></div>
 </div>"""
 
@@ -487,7 +499,7 @@ def panel(state):
     if state == "readonly":
         return """<aside class="panel" aria-label="Customer details">
 <section class="card pcard"><h3>Customer</h3>
-<dl class="kv"><dt>Name</dt><dd>Oliver Grant</dd><dt>Email</dt><dd>oliver.grant@example.com</dd><dt>Phone</dt><dd>+44 7700 900142</dd><dt>On page</dt><dd>shop.example.com/account/reset</dd></dl></section>
+<dl class="kv"><dt>Name</dt><dd>Oliver Grant</dd><dt>Email</dt><dd>oliver.grant@example.com</dd><dt>Phone</dt><dd>+44 7700 900142</dd><dt>On page</dt><dd>shop.example.com/<wbr>account/<wbr>reset</dd></dl></section>
 <section class="card pcard"><h3>Tickets</h3><p class="sec muted">1 open · 4 solved</p>
 <ul class="plist"><li><a href="#">#98</a><span class="ell">Cannot sign in after password reset</span></li><li><a href="#">#61</a><span class="ell">Where is my invoice?</span></li></ul></section>
 <section class="card pcard"><h3>Earlier chats</h3>
@@ -496,7 +508,7 @@ def panel(state):
     if state == "ended":
         return """<aside class="panel" aria-label="Customer details">
 <section class="card pcard"><h3>Customer</h3>
-<dl class="kv"><dt>Name</dt><dd>Erik Hansen</dd><dt>Email</dt><dd>erik.hansen@example.com</dd><dt>Last page</dt><dd>shop.example.com/delivery</dd></dl></section>
+<dl class="kv"><dt>Name</dt><dd>Erik Hansen</dd><dt>Email</dt><dd>erik.hansen@example.com</dd><dt>Last page</dt><dd>shop.example.com/<wbr>delivery</dd></dl></section>
 <section class="card pcard"><h3>Tickets from this chat</h3>
 <ul class="plist"><li><a href="#">#93</a><span class="ell">Do you ship to Norway?</span></li></ul></section>
 <section class="card pcard"><h3>Earlier chats</h3><p class="sec muted">No earlier chats.</p></section>
@@ -508,7 +520,7 @@ def panel(state):
 <p>This email belongs to Tom Baker. Link?</p>
 <div class="acts"><button class="btn primary sm">Link</button><button class="btn outline sm">Not the same person</button></div>
 </div>
-<dl class="kv"><dt>Name</dt><dd>Tom Baker</dd><dt>Email</dt><dd>tom@example.com <span class="muted">(typed in chat)</span></dd><dt>On page</dt><dd>shop.example.com/orders/5521</dd></dl>
+<dl class="kv"><dt>Name</dt><dd>Tom Baker</dd><dt>Email</dt><dd>tom@example.com <span class="muted">(typed in chat)</span></dd><dt>On page</dt><dd>shop.example.com/<wbr>orders/<wbr>5521</dd></dl>
 <button class="btn outline sm" style="align-self:flex-start">Edit details</button></section>
 <section class="card pcard"><h3>Earlier chats</h3>
 <p class="sec">2 earlier chats from this browser</p>
@@ -577,7 +589,7 @@ def bbar(count="2"):
 
 def m_list(state, view="Unassigned in my group"):
     """layout-fold-sm: the list fills the width; the rail is the bottom bar."""
-    p = list_parts(state)
+    p = list_parts(state, phone=True)
     strip = ctabs("busy" if state == "busy" else "default", phone=True) if state in ("default", "busy", "reconnecting", "offer") else ""
     return f"""<a class="vh" href="#inbox-list">Skip to list</a>
 <div class="m">

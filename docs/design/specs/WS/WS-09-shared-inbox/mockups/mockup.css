@@ -158,6 +158,9 @@ svg.i.s16 { width: 16px; height: 16px; }
 .composer.note-mode { background: var(--note); border-top-color: var(--note-border); }
 .mode { display: inline-flex; background: var(--background); border-radius: 8px; padding: 4px; gap: 4px; align-self: flex-start; }
 .mode .tab { flex: none; padding: 0 12px; }
+/* The reply hint shares the line of the mode switch (WS-UI-03.16): it never wraps and never shares a line with the tools */
+.moderow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.moderow .hint { font-size: 13px; line-height: 1.4; color: var(--muted-foreground); white-space: nowrap; }
 .ta { min-height: 64px; border: 1px solid var(--input); border-radius: 8px; padding: 8px 12px; background: var(--card); color: var(--muted-foreground); }
 .ta.filled { color: var(--foreground); }
 .tools { display: flex; align-items: center; gap: 4px; }
