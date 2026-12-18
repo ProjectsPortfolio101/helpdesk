@@ -42,6 +42,7 @@ All notable changes to this project are recorded here. The format follows
 - INFRA-21 Repair a new agent worktree's packages before work starts. Run `node scripts/worktree-bootstrap.mjs` once in a fresh agent worktree and `pnpm lint` works there; until INFRA-22 (#304) lands, the offline install can still fail in fresh worktrees because the shared package store is read-only. (Issue #302, PR #303)
 - INFRA-23 Keep CodeQL's code scanning to product code and workflows, not test files. A finding in test-only code no longer stops a merge; product code, `scripts/` and every workflow are still scanned, and the list of skipped paths is in the `config` input of `.github/workflows/codeql.yml` (decision D49). (Issue #306, PR #308)
 - INFRA-26 Later branches no longer fail the INFRA-23 tests. A branch can add its own `test:infra-static` entry or edit `codeql.yml` outside the skip list without a false failure, and the CodeQL skip list is still checked in full. (Issue #312, PR #314)
+- INFRA-14f The PR check judges every pull request with main's rules and the exact commit's files. A pull request can no longer change the rules that judge it, and the check now sees every changed file, whatever the number. (Issue #293, PR #349)
 
 ### Decided
 
