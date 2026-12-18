@@ -44,18 +44,78 @@ async function readMigrations(): Promise<Migration[]> {
  * runners, each migration runs in its own transaction, and applied migrations are skipped.
  *
  * Connect as the migrator (the role that will own the tables), never as an app role.
- * @throws if the connection is an app role, or if an applied migration file was edited afterwards.
+ * The login must also be neither a superuser nor BYPASSRLS, and must not be able to `SET ROLE` into
+ * such a role (INFRA-04, ADR 0002): such a login skips row security even on forced tables, so a migration
+ * that only works for it would pass here and fail on the first real tenant. A role switch made at
+ * connection start (`options` parameter, PGOPTIONS) is undone first, so the check sees the real login.
+ * There is deliberately no option, argument or environment variable that turns this off; a test fixture
+ * that drifts back to a superuser simply cannot migrate.
+ * @throws if the connection is an app role, if it is a superuser or has BYPASSRLS, or if it can assume
+ *   such a role (message starts "Migration login must not bypass row-level security"; nothing has been
+ *   created at that point), or if an applied migration file was edited afterwards.
  */
 export async function migrate(connectionString: string): Promise<void> {
   const migrations = await readMigrations();
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
+    // A superuser can start the session already acting as another role (the `options` startup parameter
+    // or PGOPTIONS), so `current_user` alone proves nothing: `session_user` stays the superuser and the
+    // session can switch back later. Record whether that happened (for the message), then undo it.
+    const start = await client.query<{ switched: boolean }>(
+      'SELECT session_user <> current_user AS switched',
+    );
+    const switchedAtStart = start.rows[0]?.switched ?? false;
+    // Back to the login that actually signed in. For a non-superuser login whose session user is itself
+    // this is accepted and changes nothing. `SET ROLE NONE`, not `RESET ROLE`: a role given at connection
+    // start becomes the value RESET returns to, so RESET would put the switch back.
+    await client.query('SET SESSION AUTHORIZATION DEFAULT');
+    // eslint-disable-next-line helpdesk/no-set-role -- this clears a role switch, it never takes one on (INFRA-04, ADR 0002)
+    await client.query('SET ROLE NONE');
     const who = await client.query<{ current_user: string }>('SELECT current_user');
     const currentUser = who.rows[0]?.current_user ?? '';
     if (currentUser === ROLES.api || currentUser === ROLES.worker) {
       throw new Error(
         `Refusing to migrate as ${currentUser}: the app roles must never own a table (ADR 0002).`,
+      );
+    }
+    // Refuse before the advisory lock and before `schema_migration` exists, so a refused run applies
+    // nothing and leaves nothing behind. Both flags come from the catalog row of the session's own login.
+    const privileges = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      'SELECT rolsuper, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = current_user',
+    );
+    const login = privileges.rows[0];
+    if (!login || login.rolsuper || login.rolbypassrls) {
+      const reason = !login
+        ? 'its role was not found in pg_roles'
+        : login.rolsuper
+          ? 'it is a superuser'
+          : 'it has BYPASSRLS';
+      const how = switchedAtStart
+        ? ' (the session had been switched to another role at connection start)'
+        : '';
+      throw new Error(
+        `Migration login must not bypass row-level security: ${currentUser} is refused because ${reason}${how}. ` +
+          'Connect as the owner login (NOSUPERUSER NOBYPASSRLS), see ADR 0002.',
+      );
+    }
+    // A login that is safe itself but may `SET ROLE` into a superuser or BYPASSRLS role (directly or
+    // through membership) can step out of row security mid-run. The login itself is already checked above.
+    const reachable = await client.query<{ rolname: string; rolsuper: boolean }>(
+      `SELECT r.rolname, r.rolsuper
+         FROM pg_catalog.pg_roles r
+        WHERE r.rolname <> current_user
+          AND (r.rolsuper OR r.rolbypassrls)
+          AND pg_catalog.pg_has_role(current_user, r.oid, 'SET')
+        ORDER BY r.rolsuper DESC, r.rolname
+        LIMIT 1`,
+    );
+    const hop = reachable.rows[0];
+    if (hop) {
+      throw new Error(
+        `Migration login must not bypass row-level security: ${currentUser} is refused because it can ` +
+          `switch into the role ${hop.rolname}, which ${hop.rolsuper ? 'is a superuser' : 'has BYPASSRLS'}. ` +
+          'Connect as the owner login (NOSUPERUSER NOBYPASSRLS) with no membership in such a role, see ADR 0002.',
       );
     }
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);

@@ -3,7 +3,6 @@
 // Generic over columns: depends only on `id` and `tenant_id`, plus one text or jsonb column to change.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type pg from 'pg';
-import { migrate } from '@helpdesk/db/migrate';
 import { ROLES } from '@helpdesk/db/roles';
 import { seedTwoTenants } from '@helpdesk/db/seed';
 import { APPEND_ONLY_TABLES } from '@helpdesk/db/tables';
@@ -22,7 +21,7 @@ let tenantA: string;
 beforeAll(async () => {
   pgc = await startPostgres();
   url = await pgc.createDatabase();
-  await migrate(url);
+  await pgc.migrateDatabase(url);
   ({ tenantA } = await seedTwoTenants(url));
 }, 180_000);
 afterAll(async () => {

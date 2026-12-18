@@ -54,30 +54,22 @@ import { seedTwoTenants } from '@helpdesk/db/seed';
 import { TENANT_TABLES } from '@helpdesk/db/tables';
 import { sql } from 'drizzle-orm';
 import { withTenant } from '@helpdesk/db/tenant';
-import { startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
+import { OWNER_ROLE, startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
 const TEMPLATE_DIR = fileURLToPath(new URL('./__fixtures__/migrations/template/', import.meta.url));
 const FK_MIGRATION = '0015_template-add-foreign-key';
 const BACKFILL_MIGRATION = '0016_template-backfill';
 
-const MIGRATOR = 'arch01c_migrator';
-const MIGRATOR_PASSWORD = 'arch01c-test-only';
 const API_PASSWORD = 'arch01c-api-test-only';
 const BACKFILL_VALUE = 'en';
 
 let pgc: TestPostgres;
 
 beforeAll(async () => {
+  // INFRA-04: the fixture creates the production-shape owner (NOSUPERUSER NOBYPASSRLS CREATEROLE)
+  // that this file used to build by hand, and every database it hands out is owned by it.
   pgc = await startPostgres();
-  const probe = await pgc.createDatabase();
-  await withClient(probe, async (c) => {
-    // The shape of the migrator on managed Postgres (ADR 0002): it can create roles and owns the
-    // tables, but it is not a superuser and does not bypass RLS.
-    await c.query(
-      `CREATE ROLE ${MIGRATOR} LOGIN PASSWORD '${MIGRATOR_PASSWORD}' NOSUPERUSER NOBYPASSRLS CREATEROLE`,
-    );
-  });
 }, 180_000);
 afterAll(async () => {
   await closeDatabase();
@@ -99,14 +91,10 @@ interface Env {
   readonly migratorUrl: string;
 }
 
-/** A new empty database owned by the non-superuser migrator. */
+/** A new empty database owned by the non-superuser migrator (made by the INFRA-04 fixture). */
 async function newEnv(): Promise<Env> {
   const superUrl = await pgc.createDatabase();
-  const dbName = new URL(superUrl).pathname.slice(1);
-  await withClient(superUrl, async (c) => {
-    await c.query(`ALTER DATABASE ${dbName} OWNER TO ${MIGRATOR}`);
-  });
-  return { superUrl, migratorUrl: urlAs(superUrl, MIGRATOR, MIGRATOR_PASSWORD) };
+  return { superUrl, migratorUrl: pgc.ownerUrl(superUrl) };
 }
 
 /** Migrates the 14 frozen migrations as the migrator and seeds tenants A and B. */
@@ -186,7 +174,7 @@ describe('@ARCH-01c Control: the gap exists without the template', () => {
       const owners = await c.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'`,
       );
-      expect(owners.rows.map((r) => r.tableowner)).toEqual([MIGRATOR]);
+      expect(owners.rows.map((r) => r.tableowner)).toEqual([OWNER_ROLE]);
     });
   });
 
@@ -446,5 +434,78 @@ describe('@ARCH-01c Every tenant table is sealed again after the template runs',
       expect(rows.length).toBe(TENANT_TABLES.length);
       expect(rows.filter((r) => !r.relforcerowsecurity).map((r) => r.relname)).toEqual([]);
     });
+  });
+});
+
+describe('@INFRA-04 A migration that needs a superuser fails in CI', () => {
+  const SUPERUSER_ONLY_MIGRATION = '0015_superuser-only-backfill';
+
+  /** Plain SQL, no guard line: backfills ticket.locale, then makes the column NOT NULL. */
+  function readSuperuserOnlyFixture(): string {
+    return readFileSync(
+      fileURLToPath(
+        new URL('./__fixtures__/migrations/superuser-only/backfill-not-null.sql', import.meta.url),
+      ),
+      'utf8',
+    );
+  }
+
+  /** Whether ticket.locale accepts NULL, read as the superuser (read-back only). */
+  async function localeIsNullable(env: Env): Promise<boolean> {
+    return withClient(env.superUrl, async (c) => {
+      const { rows } = await c.query<{ is_nullable: string }>(
+        `SELECT is_nullable FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'ticket' AND column_name = 'locale'`,
+      );
+      return rows[0]?.is_nullable === 'YES';
+    });
+  }
+
+  /** Seeds both tenants and clears ticket.locale for all of them, so the backfill has rows to fill. */
+  async function seedTicketsWithoutLocale(env: Env): Promise<void> {
+    await migrateAndSeed(env);
+    await withClient(env.superUrl, async (c) => {
+      await c.query(`UPDATE public.ticket SET locale = NULL`);
+      // Guard against passing on empty tables.
+      const { rows } = await c.query<{ n: string }>(`SELECT count(*) AS n FROM public.ticket`);
+      expect(Number(rows[0]?.n)).toBeGreaterThan(0);
+    });
+  }
+
+  test('@INFRA-04 an unguarded backfill plus SET NOT NULL fails as the owner with 23502 and is not recorded', async () => {
+    const env = await newEnv();
+    await seedTicketsWithoutLocale(env);
+    const fixture = readSuperuserOnlyFixture();
+    expect(fixture).not.toMatch(/^\s*SET LOCAL row_security/m); // the file really has no guard line
+
+    let failure: unknown;
+    await withExtraMigration(SUPERUSER_ONLY_MIGRATION, fixture, async () => {
+      failure = await migrate(env.migratorUrl).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    });
+
+    expect(failure, 'the migration must fail').toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain(
+      `Migration ${SUPERUSER_ONLY_MIGRATION} failed and was rolled back`,
+    );
+    expect(((failure as Error).cause as { code?: string } | undefined)?.code).toBe('23502');
+    expect(await appliedMigrations(env)).not.toContain(SUPERUSER_ONLY_MIGRATION);
+    expect(await localeIsNullable(env)).toBe(true); // rolled back: the column is unchanged
+  });
+
+  // Not vacuous: shows the fixture is exactly the kind of file a superuser run lets through. Plain
+  // SQL as the container superuser, not migrate(), which refuses that login (INFRA-04 scenario 2).
+  test('@INFRA-04 control: the same file run directly as a superuser succeeds, which is how the bug stayed hidden', async () => {
+    const env = await newEnv();
+    await seedTicketsWithoutLocale(env);
+
+    await withClient(env.superUrl, async (c) => {
+      await c.query(readSuperuserOnlyFixture());
+      const { rows } = await c.query<{ locale: string | null }>(`SELECT locale FROM public.ticket`);
+      expect(rows.every((r) => r.locale === 'en')).toBe(true);
+    });
+    expect(await localeIsNullable(env)).toBe(false);
   });
 });

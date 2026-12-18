@@ -1,6 +1,7 @@
 // The shared integration-test stack: Postgres 18 (migrated, RLS on, app role) and Valkey 9, started
-// once per Vitest worker, with data reset between tests. Serves INFRA-03; ADR 0001 (stack), ADR 0002
-// (tenancy: tests connect as the app role, never as one that bypasses RLS).
+// once per Vitest worker, with data reset between tests. Serves INFRA-03 and INFRA-04; ADR 0001
+// (stack), ADR 0002 (tenancy: tests connect as the app role, never as one that bypasses RLS, and the
+// schema is migrated by a non-superuser owner, as in production).
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
@@ -19,7 +20,17 @@ export const VALKEY_IMAGE =
   'valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66';
 
 /**
- * Password given to the two app roles inside the throw-away container, so tests can log in as them.
+ * The production-shape owner (INFRA-04, ADR 0002): not a superuser, no BYPASSRLS, CREATEROLE because
+ * migration 0001 creates the two app roles, and it owns the database. The same name and attributes as
+ * `scripts/db-setup.sh` gives the local stack. `packages/db/src/__fixtures__/postgres.ts` carries a
+ * copy of this set-up: the two fixtures cannot share code, because `@helpdesk/testing` depends on
+ * `@helpdesk/db` and `@helpdesk/db` tests cannot import `@helpdesk/testing` (INFRA-04, answer C2).
+ */
+export const OWNER_ROLE = 'helpdesk_migrator';
+
+/**
+ * Password given to the owner and the two app roles inside the throw-away container, so tests can
+ * log in as them.
  * The migrations create the roles with no password on purpose (ADR 0002); this is test-only, on a
  * container that lives for one test run and listens on localhost.
  */
@@ -27,8 +38,13 @@ const TEST_ROLE_PASSWORD = 'helpdesk-test-only';
 
 /** A running stack. Obtain it with {@link startStack}; never construct one by hand. */
 export interface TestStack {
-  /** Superuser connection string of the migrated database. For setup and assertions, never for code under test. */
+  /**
+   * Superuser connection string of the migrated database. For setup, planting rows and assertions;
+   * it never runs a migration and code under test never uses it.
+   */
   readonly adminUrl: string;
+  /** Connection string for the owner `helpdesk_migrator`: no superuser, no BYPASSRLS. It ran every migration. */
+  readonly ownerUrl: string;
   /** Connection string for `helpdesk_api`: no superuser, no BYPASSRLS, owns nothing, so RLS applies. */
   readonly appUrl: string;
   /** Connection string for `helpdesk_worker`, with the same guarantees. */
@@ -95,11 +111,20 @@ async function boot(): Promise<TestStack> {
       .withWaitStrategy(Wait.forLogMessage(/Ready to accept connections/))
       .start();
     const adminUrl = postgres.getConnectionUri();
-    await migrate(adminUrl);
+    const ownerUrl = asRole(adminUrl, OWNER_ROLE);
 
     const admin = new pg.Client({ connectionString: adminUrl });
     await admin.connect();
     try {
+      // The owner is made before the first migration, so every table is created by it (ADR 0002).
+      await admin.query(
+        `CREATE ROLE ${admin.escapeIdentifier(OWNER_ROLE)} LOGIN PASSWORD ${admin.escapeLiteral(TEST_ROLE_PASSWORD)} NOSUPERUSER NOBYPASSRLS CREATEROLE NOCREATEDB`,
+      );
+      const database = new URL(adminUrl).pathname.slice(1);
+      await admin.query(
+        `ALTER DATABASE ${admin.escapeIdentifier(database)} OWNER TO ${admin.escapeIdentifier(OWNER_ROLE)}`,
+      );
+      await migrate(ownerUrl);
       for (const role of [ROLES.api, ROLES.worker]) {
         await admin.query(
           `ALTER ROLE ${admin.escapeIdentifier(role)} PASSWORD ${admin.escapeLiteral(TEST_ROLE_PASSWORD)}`,
@@ -121,6 +146,7 @@ async function boot(): Promise<TestStack> {
     };
     const stack: TestStack = {
       adminUrl,
+      ownerUrl,
       appUrl: asRole(adminUrl, ROLES.api),
       workerUrl: asRole(adminUrl, ROLES.worker),
       valkeyUrl: `redis://${valkeyHost}:${valkeyPort}`,

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { closeDatabase, connectDatabase } from '@helpdesk/db/client';
 import { migrate } from '@helpdesk/db/migrate';
 import { ROLES } from '@helpdesk/db/roles';
-import { startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
+import { OWNER_ROLE, startPostgres, withClient, type TestPostgres } from './__fixtures__/postgres';
 
 let pgc: TestPostgres;
 let url: string;
@@ -11,7 +11,7 @@ let url: string;
 beforeAll(async () => {
   pgc = await startPostgres();
   url = await pgc.createDatabase();
-  await migrate(url);
+  await pgc.migrateDatabase(url);
 }, 180_000);
 afterAll(async () => {
   await pgc?.stop();
@@ -95,28 +95,121 @@ describe('@ARCH-01a The application role cannot bypass RLS: role membership', ()
     });
   });
 
-  test('@ARCH-01a migrate() removes a pre-existing membership of a BYPASSRLS role', async () => {
-    const bypass = 'arch01a_bypass_pre';
-    const fresh = await pgc.createDatabase();
-    await withClient(fresh, async (c) => {
-      await c.query(`DROP ROLE IF EXISTS ${bypass}`);
-      await c.query(`CREATE ROLE ${bypass} NOLOGIN BYPASSRLS`);
-      // The app roles may already exist cluster-wide from beforeAll; create only when missing.
-      for (const role of [ROLES.api, ROLES.worker]) {
-        await c.query(
-          `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE ${role} LOGIN; END IF; END $$`,
-        );
-        await c.query(`GRANT ${bypass} TO ${role}`);
-      }
+  /** Grantors recorded for `role`'s membership of `granted` (PostgreSQL 16+ keys each grant by grantor). */
+  async function grantorsOf(
+    connectionString: string,
+    role: string,
+    granted: string,
+  ): Promise<string[]> {
+    return withClient(connectionString, async (c) => {
+      const { rows } = await c.query<{ grantor: string }>(
+        `SELECT gr.rolname AS grantor
+           FROM pg_auth_members m
+           JOIN pg_roles g ON g.oid = m.roleid
+           JOIN pg_roles r ON r.oid = m.member
+           JOIN pg_roles gr ON gr.oid = m.grantor
+          WHERE r.rolname = $1 AND g.rolname = $2`,
+        [role, granted],
+      );
+      return rows.map((r) => r.grantor);
     });
+  }
+
+  test('@ARCH-01a migrate() removes a pre-existing membership that the owner granted', async () => {
+    const preGranted = 'arch01a_owner_pre';
+    const fresh = await pgc.createDatabase();
+    // Roles are cluster-wide; drop a leftover of an earlier run as the superuser, never with a bare REVOKE.
+    const dropPreGranted = () =>
+      withClient(fresh, async (c) => {
+        await c.query(`DROP ROLE IF EXISTS ${preGranted}`);
+      });
+    await dropPreGranted();
     try {
-      // Guard: the setup really created the dangerous state.
-      expect(await grantsTo(fresh, ROLES.api)).toContain(bypass);
-      await migrate(fresh);
+      // Granted by the owner itself, the one login that migration 0001 can later revoke as grantor.
+      // `beforeAll` already created both app roles as the owner, so the owner may grant to them.
+      await withClient(pgc.ownerUrl(fresh), async (c) => {
+        await c.query(`CREATE ROLE ${preGranted} NOLOGIN`);
+        for (const role of [ROLES.api, ROLES.worker]) {
+          await c.query(`GRANT ${preGranted} TO ${role}`);
+        }
+      });
+      // Guard: the setup really created the state, and the owner is the recorded grantor.
+      for (const role of [ROLES.api, ROLES.worker]) {
+        expect(await grantsTo(fresh, role), `${role} was not made a member`).toContain(preGranted);
+        expect(await grantorsOf(fresh, role, preGranted)).toEqual([OWNER_ROLE]);
+      }
+      await migrate(pgc.ownerUrl(fresh));
       for (const role of [ROLES.api, ROLES.worker]) {
         expect(await grantsTo(fresh, role), `${role} is still a member after migrate()`).toEqual(
           [],
         );
+      }
+    } finally {
+      await dropPreGranted();
+    }
+  });
+
+  test('@ARCH-01a migrate() fails closed on a pre-existing membership the owner cannot revoke', async () => {
+    const bypass = 'arch01a_bypass_pre';
+    const fresh = await pgc.createDatabase();
+    // Granted by the superuser, so the owner is not the grantor and may not revoke it.
+    await withClient(fresh, async (c) => {
+      await c.query(`DROP ROLE IF EXISTS ${bypass}`);
+      const { rows } = await c.query<{ rolname: string }>(
+        `SELECT rolname FROM pg_roles WHERE rolname = ANY($1)`,
+        [[ROLES.api, ROLES.worker]],
+      );
+      // `beforeAll` already created both app roles as the owner; do not create them here.
+      expect(rows.map((r) => r.rolname).sort((a, b) => a.localeCompare(b))).toEqual(
+        [ROLES.api, ROLES.worker].sort((a, b) => a.localeCompare(b)),
+      );
+      await c.query(`CREATE ROLE ${bypass} NOLOGIN BYPASSRLS`);
+      for (const role of [ROLES.api, ROLES.worker]) {
+        await c.query(`GRANT ${bypass} TO ${role}`);
+      }
+    });
+    try {
+      // Guard: the dangerous state exists and the owner did not grant it.
+      for (const role of [ROLES.api, ROLES.worker]) {
+        expect(await grantsTo(fresh, role)).toContain(bypass);
+        expect(await grantorsOf(fresh, role, bypass)).not.toContain(OWNER_ROLE);
+      }
+
+      // 1. The migration stops with PostgreSQL's own refusal (42501), not a generic error.
+      const failure = await migrate(pgc.ownerUrl(fresh)).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failure, 'migrate() resolved but must refuse').toBeInstanceOf(Error);
+      expect((failure as Error).message).toMatch(
+        /Migration 0001_roles-and-extensions failed and was rolled back: permission denied to revoke role "arch01a_bypass_pre"/,
+      );
+      expect(((failure as Error).cause as { code?: string } | undefined)?.code).toBe('42501');
+
+      // 2. Nothing was revoked.
+      for (const role of [ROLES.api, ROLES.worker]) {
+        expect(await grantsTo(fresh, role), `${role} lost its membership`).toContain(bypass);
+      }
+
+      // 3. Nothing was applied: no migration is recorded and 0001's function was rolled back with it.
+      await withClient(fresh, async (c) => {
+        const applied = await c.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM public.schema_migration`,
+        );
+        expect(applied.rows[0]?.n).toBe(0);
+        const fn = await c.query<{ fn: string | null }>(
+          `SELECT to_regproc('public.set_updated_at')::text AS fn`,
+        );
+        expect(fn.rows[0]?.fn).toBeNull();
+      });
+
+      // 4. Second line of defence: the app refuses to start as a role that holds any membership.
+      try {
+        await expect(connectDatabase({ connectionString: pgc.appUrl(fresh) })).rejects.toThrow(
+          /Refusing to connect/,
+        );
+      } finally {
+        await closeDatabase();
       }
     } finally {
       await withClient(fresh, async (c) => {
