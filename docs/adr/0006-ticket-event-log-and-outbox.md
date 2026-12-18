@@ -96,9 +96,13 @@ row; a job running with no tenant, or with every tenant at once.
 
 - **J1. System emails are outbox events of one internal family, `auth.*`.** Four types, added to
   `OUTBOX_EVENT_TYPES` and to `WEBHOOK_EXCLUDED_EVENT_TYPES` by INFRA-09a:
-  `auth.email_verification_requested { user_id }`, `auth.password_reset_requested { user_id }`,
+  `auth.email_verification_requested { user_id, address_version }`,
+  `auth.password_reset_requested { user_id }`,
   `auth.sign_in_failures_noticed { user_id }`, `auth.invitation_requested { invitation_id }`.
-  The payload holds IDs only. They are written with `enqueueOutboxEvent(tx, ...)` in the use
+  The payload holds IDs only, with one exception: `address_version`, a whole number from 0
+  to 3. It is the person's `signup_email_changes` when the row was written, and the email job
+  sends nothing when it no longer matches (ADR 0005 K14.6; added 17 Dec 2026, D79, built by
+  TEN-01). It is not personal data. They are written with `enqueueOutboxEvent(tx, ...)` in the use
   case's transaction, like every other event. They are internal: not in PRD section 15's event
   list, and never a webhook event.
 - **J2. No `auth.*` event ever reaches a webhook.** A spec-lint rule fails any type that starts
@@ -115,7 +119,9 @@ row; a job running with no tenant, or with every tenant at once.
   event-to-queue routing, the `email` queue (its name, payload and job options, no processor)
   and the four types with the lint. INFRA-09b: `sendEmail` with the SMTP provider that talks to
   Mailpit, and the job with one real branch, the verification email. (Corrected 15 Dec 2026:
-  one story, INFRA-09, had all of it.) IAM-01a adds the failures notice, IAM-01b the reset,
+  one story, INFRA-09, had all of it.) IAM-01b adds the lock email
+  (`auth.sign_in_failures_noticed`; corrected 17 Dec 2026, ADR 0005 K6 item 4: this said
+  IAM-01a) and the reset,
   IAM-07 the invitation. Email
   wording lives in `packages/email/src/templates/`, because `email` may not import `i18n`
   (`repo-structure.md`, dependency table).
