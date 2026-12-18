@@ -1,25 +1,11 @@
 # WS-09 Shared inbox and agent chat screens
 
 Design package for ARCH-03 (issue #337, which replaces #207). Status: **ready for Mohsin's
-review; not yet ready to build** (three decisions open, one proposal awaiting approval, and three
-pictures of 22 to render once more). Author: product-designer, 10 Dec 2026. Aligned with
+review; not yet ready to build** (three decisions open and one proposal awaiting approval). All
+22 pictures are the 18 Dec 2026 render of the pages as they are now, and the designer has looked
+at each one. Author: product-designer, 10 Dec 2026. Aligned with
 DESIGN.md 1.0 on 18 Dec 2026: the rule IDs in backticks below are DESIGN.md's, and where this page
 and DESIGN.md differ, DESIGN.md is right (`doc-sources`).
-
-> **Nineteen of the 22 pictures are current. Three are held back: `busy-375` (the busy list on a
-> phone) and the default list at 375 and 1,000 px (`default-375`, `default-1000`).** Mohsin
-> rendered the mock-ups three times on 18 Dec 2026 and the designer looked at every picture. The
-> third render showed that the fix to "Your chats" in `busy-375` is right: one button that reads
-> "3 open" and "3 unread", nothing cut off at the edge (WS-UI-03.25). It also showed a fault the
-> earlier looks missed. On these three screens the list is alone and no chat is open, yet Tom's
-> row was drawn with the green mark of the open chat. The three pages are fixed (WS-UI-02.11,
-> G58) and their new pictures have not been made. `mockups/busy-375.png` is still the render of
-> 10 Dec 2026 and shows the **old design**: do not review it; open
-> [busy-375.html](mockups/busy-375.html). `default-375.png` and `default-1000.png` are right
-> except for the green mark on Tom's row. To finish, run
-> `sh docs/design/specs/WS/WS-09-shared-inbox/mockups/render.sh` outside the agent sandbox
-> (headless Chrome cannot start inside it); the designer then looks at the three pictures before
-> they are committed. No decision below depends on them.
 
 ## For Mohsin
 
@@ -48,10 +34,6 @@ the reply box.
 | List | Open chat | Offer while in a chat | Colleague's chat |
 | --- | --- | --- | --- |
 | ![](mockups/default-375.png) | ![](mockups/default-chat-375.png) | ![](mockups/offer-chat-375.png) | ![](mockups/readonly-chat-375.png) |
-
-In the "List" picture Tom's row still has the green mark of an open chat. On a phone list no chat
-is open, and the page no longer draws that mark; its picture waits for one more render (see the
-note at the top).
 
 Empty, loading, error and reconnecting are shown in "Screens and states" below.
 
@@ -85,7 +67,7 @@ Why it matters: the count is how an agent sees which of her chats has something 
 - A (recommended): words. "3 unread" at the end of the chat's row and on its tab, the number under the Inbox icon in the rail. Cost: quieter than a pill, and wider; nothing to add to DESIGN.md.
 - B: keep a pill. Cost: a proposal for a seventh, count-only badge and a colour role for it; DESIGN.md changes before CHT-09 can be built.
 - What the 18 Dec render showed (A, at 1,280 and 375 px): the words are readable and cannot be mistaken for a status. They are the same size as the time above them, so the eye goes to the amber "No reply" badge first and to the count second; that is the right order, because "No reply" is the chat that needs her now. The words take about 50 px ("3 unread") to 68 px ("99+ unread") of a row's second line, where a pill took about 24 to 34. On a row that also has a "No reply" badge that leaves 9 to 14 characters of the message at both widths. On a tab the words add about 56 px, which is part of why D7 matters.
-- Picture: A is in [busy at 1280](mockups/busy-1280.png), on the rows "Visitor 4821" and the long name, and in the "Busy, 1280 px" picture above. On a phone the same rows are in [busy-375.html](mockups/busy-375.html) (HTML; its picture waits for one more render, for a reason that is not the count). No picture of B was drawn.
+- Picture: A is in [busy at 1280](mockups/busy-1280.png), on the rows "Visitor 4821" and the long name, and in the "Busy, 1280 px" picture above. On a phone the same rows are in [busy at 375](mockups/busy-375.png). No picture of B was drawn.
 - Default: A.
 
 **D7. Where the tabs of open chats and tickets sit at 1,280 px. New.**
@@ -195,20 +177,18 @@ not in this package) opens with the name and email already filled. 3. On success
 
 | State | 1280 px | 375 px |
 | --- | --- | --- |
-| Default | [default-1280](mockups/default-1280.png) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.png) · 1,000 px, one region at a time: [list](mockups/default-1000.html) (HTML; waits for the render), [chat](mockups/default-chat-1000.png) | [list](mockups/default-375.html) (HTML; waits for the render) · [chat](mockups/default-chat-375.png) |
+| Default | [default-1280](mockups/default-1280.png) · 1,024 px, panel behind "Customer": [default-1024](mockups/default-1024.png) · 1,000 px, one region at a time: [list](mockups/default-1000.png), [chat](mockups/default-chat-1000.png) | [list](mockups/default-375.png) · [chat](mockups/default-chat-375.png) |
 | Empty | [empty-1280](mockups/empty-1280.png) | [empty-375](mockups/empty-375.png) |
 | Loading | [loading-1280](mockups/loading-1280.png) | [loading-375](mockups/loading-375.png) |
 | Error | [error-1280](mockups/error-1280.png) | [error-375](mockups/error-375.png) |
 | Reconnecting | [reconnecting-1280](mockups/reconnecting-1280.png) | [chat](mockups/reconnecting-chat-375.png) |
-| Busy (offer, reminder, failed send, 99+, long names) | [busy-1280](mockups/busy-1280.png) | [list](mockups/busy-375.html) (HTML; waits for the render) · [chat](mockups/busy-chat-375.png) |
+| Busy (offer, reminder, failed send, 99+, long names) | [busy-1280](mockups/busy-1280.png) | [list](mockups/busy-375.png) · [chat](mockups/busy-chat-375.png) |
 | Offer | [offer-1280](mockups/offer-1280.png) | [offer-chat-375](mockups/offer-chat-375.png) |
 | Colleague's chat | [readonly-1280](mockups/readonly-1280.png) | [readonly-chat-375](mockups/readonly-chat-375.png) |
 | Ended | [ended-1280](mockups/ended-1280.png) | not drawn (same list and chat screens) |
 
 HTML beside each PNG; [index](mockups/index.html). The mockups are throwaway documents, not code to copy.
-Every picture linked here is the 18 Dec render of the page as it is now. The three links marked
-"waits for the render" go back to their PNGs when `busy-375`, `default-375` and `default-1000`
-have been rendered and looked at.
+Every picture linked here is the 18 Dec render of the page as it is now.
 
 ![Empty](mockups/empty-1280.png)
 ![Error](mockups/error-1280.png)
@@ -820,9 +800,9 @@ state (01.12); the three Alt+Shift shortcuts; "Show all" on an empty filter (02.
 `state-empty-filter`); the message at the 20-chat limit (03.1, from the ADR 0009 amendment).
 
 Criteria with no design, or with a design that cannot be shown yet: the sound of CHT-04a (waits
-for D4); the transfer dialog of CHT-07 (out of this story's scope); nine of the 22 PNG renders
-of the redrawn mock-ups, which the story's third criterion asks for (see the notice at the top of
-this page; thirteen are in place).
+for D4); the transfer dialog of CHT-07 (out of this story's scope). The 22 PNG renders of the
+redrawn mock-ups, which the story's third criterion asks for, are all in place (see "How the
+mockups were rendered").
 
 ## 12. Conflicts and open questions
 
@@ -948,7 +928,7 @@ tone is noticed more than one chime (D4, option A).
 | `docs/design/DESIGN.md` | Nothing from proposal 1 (superseded). After D4: remove `gap-chat-components` and add the offer bar and the chat form of `comp-item-tabs` from proposal 2. After this package is approved: retire `gap-phone-status` (01.10 answers it). If D6 is answered B: a count component. If Q7 is answered "a clause": `comp-alert-bar`. Each in a commit of its own that raises the version (`doc-change-process`) | product-designer, only after Mohsin's approval is recorded in `decisions.md` |
 | PRD CHT-02b | The scenario for the standing "Not verified" line (ADR 0016 R13; Q9) | orchestrator proposes, Mohsin approves |
 | `docs/architecture/repo-structure.md` | Its "one difference left open" about routes can be closed: this package now uses `/agent/inbox`, `/agent/conversations/<id>` and `/agent/tickets/<number>` | architect |
-| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the pictures of 18 Dec; three of them wait for one more run of `render.sh` | docs-writer, orchestrator |
+| Pull request #268 | Its description still shows the five decisions of 10 Dec and links pictures on the old branch `design/ARCH-03-shared-inbox`. It needs the three decisions above and the pictures of 18 Dec; all 22 are in this package | docs-writer, orchestrator |
 | PRD WS-09 | Say which chats a list (view) shows (Q2); say whether notes can be added to waiting and ended chats (Q4) | orchestrator proposes, Mohsin approves |
 | PRD CHT-09 | Define "chat panel" as the tab strip of the shared inbox (C6) | same |
 | PRD CHT-04 | Say what "a sound" is: repeating or once, mute, default (D4) | same |
@@ -967,7 +947,7 @@ installed in this worktree and nothing was installed. Headless Chrome will not l
 narrower than 500 px, so each 375 px file is rendered inside a 375 × 812 frame. Inter is not
 installed on this machine; the screenshots use the system fallback font (assumption A9).
 
-**18 Dec 2026: HTML redrawn; rendered by Mohsin three times; reviewed; 19 pictures current, three waiting.**
+**18 Dec 2026: HTML redrawn; rendered by Mohsin four times; reviewed; all 22 pictures current.**
 `build_mockups.py` was rewritten for DESIGN.md 1.0 and writes 22 pages (9 at 1280, 1 at 1024, 2 at
 1000, 10 at 375). `render.sh` cannot run inside the agent sandbox: Chrome 159 is refused when it
 binds the socket of its process lock ("Failed to bind() … SingletonSocket: Operation not
@@ -1037,10 +1017,21 @@ What the pictures showed (measured on them, in the fallback font):
 - **Generator against pages, by reading.** The generator writes beside itself and has no option
   for another folder, so it was not run. Read in full against it, before and after this change:
   `busy-375`, `default-375` and `default-1000`. Each has the elements, attributes and words the
-  generator writes, in its order. The other 19 pages were not compared in this pass. A byte
-  comparison of all 22 is still to be done before "ready to build".
-- **Still not checked by eye:** `busy-375`, `default-375` and `default-1000` after this change:
-  that no row carries the open-row mark and nothing else moved.
+  generator writes, in its order. The other 19 pages were not compared in this pass; the byte
+  comparison of all 22 came after it (next but one item).
+- **Fourth render, 02:41, of the three list-only pages; each picture looked at.** Of the 22 PNGs
+  this run wrote, 19 are byte for byte the committed ones and three changed: `busy-375`,
+  `default-375` and `default-1000`. In all three no row carries the open-row mark: Tom's row has
+  the plain background, no `selected-border` and no start bar (02.11, G58). `busy-375`: "Your
+  chats" is still one button, "3 open" and "3 unread" with its arrow, on one line and not cut off
+  at the end edge (03.25); the long name and the URL end in an ellipsis; no preview has a sender
+  in front of it; the rows say "3 unread", "99+ unread" and "1 unread". `default-375` and
+  `default-1000`: nothing else moved from the 01:33 render. All three are committed, so all 22
+  pictures are the render of the pages as they are now.
+- **Generator against pages, by bytes: done.** The orchestrator ran a scratch copy of
+  `build_mockups.py` at commit `cc25aec` and compared what it wrote with the committed pages: 23
+  files (the 22 pages and `index.html`), 0 different. This closes the comparison that "One new
+  fault" and "Generator against pages, by reading" left open. The designer did not repeat it.
 
 What was checked without a browser, by script: every page parses with no unclosed or mismatched tag and
 has exactly one `h1`; every class a page uses exists in `mockup.css`; `mockup.css` holds no hex
