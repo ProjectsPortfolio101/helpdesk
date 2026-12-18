@@ -20,7 +20,7 @@ function stripComments(source) {
  * What a source text reads from the environment: the named keys, and whether it uses the whole
  * environment object in a way that hides the key (spread, destructuring, bare reference, dynamic key).
  */
-export function environmentReads(source) {
+function environmentReads(source) {
   const code = stripComments(source);
   const keys = new Set();
   const named = /process\.env(?:\.([A-Za-z_]\w*)|\[\s*(['"`])([^'"`]+)\2\s*\])/g;
