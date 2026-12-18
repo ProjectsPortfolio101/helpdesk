@@ -41,14 +41,13 @@ stays in place until the next restart. Do not rely on the check to catch it.
 
 ## Migration fails on a managed Postgres
 
-On a managed Postgres service, the account that runs migrations may not be a superuser. If a role
-already has a membership that the migrator cannot revoke, `0001` stops with:
+The migration login is never a superuser, so migration `0001` can remove only memberships that the migration login itself granted. If `helpdesk_api` or `helpdesk_worker` already has a membership that someone else granted (a superuser, or the provider's admin login), `pnpm db:migrate` stops, applies nothing, and shows PostgreSQL's own message:
 
 ```text
-Role helpdesk_api is still a member of another role; revoke it by hand (ADR 0002).
+Migration 0001_roles-and-extensions failed and was rolled back: permission denied to revoke role "<granted_role>"
 ```
 
-(The role name may be `helpdesk_worker`.) To fix it:
+Any `permission denied to revoke ...` message from `0001` means the same thing, and so does `Role ... is still a member of another role; revoke it by hand (ADR 0002)`. To fix it:
 
 1. List the memberships. Run this as a user who can read `pg_auth_members`:
 
@@ -71,11 +70,15 @@ Role helpdesk_api is still a member of another role; revoke it by hand (ADR 0002
 
    Replace the three names with the values from the row. Repeat for each row.
 
+   If the grantor cannot log in, a superuser or admin can run `REVOKE <granted_role> FROM <member_role> GRANTED BY <grantor> CASCADE;`.
+
 3. Run the list again. It must return no rows.
 
 4. Rerun the migration: `pnpm db:migrate`.
 
 Do not work around this by making the app role a superuser or giving it `BYPASSRLS`.
+
+Do not create `helpdesk_api` or `helpdesk_worker` by hand before the first migration; let `0001` create them, then set their passwords.
 
 ## Passwords
 
