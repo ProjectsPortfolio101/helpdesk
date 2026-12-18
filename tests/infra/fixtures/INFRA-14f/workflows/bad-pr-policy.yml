@@ -1,0 +1,40 @@
+# Fixture for the INFRA-14f static test: a pr-policy job that breaks every workflow rule at once (the 14e
+# shape: head checkout, API listing with a token, old env names). The checker must report each one.
+# Not a real workflow; GitHub never runs this folder.
+name: pr-policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-policy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # Checks out the PR's own merge commit and keeps the credentials, so the PR's script would judge it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # API listing with a token, a swallowed failure, an expression in the script, and no `if:`.
+      - name: List the changed files
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[] | .filename' > "$RUNNER_TEMP/entries.jsonl" || true
+          git diff --name-only ${{ github.event.pull_request.head.sha }} > "$RUNNER_TEMP/other.txt"
+      - name: Check the PR against the policy
+        if: github.event.pull_request.draft == false
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_CHANGED_FILES_TOTAL: ${{ github.event.pull_request.changed_files }}
+          PR_CHANGED_ENTRIES_PATH: ${{ runner.temp }}/entries.jsonl
+        run: node scripts/pr-policy.mjs check

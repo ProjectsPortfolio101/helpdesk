@@ -1,31 +1,15 @@
 // INFRA-14e behaviour tests (@unit, two @security): the docs-only exemption of the PR policy check
-// (docs/stories/INFRA-14e.md, issue #274). They call checkPr from scripts/pr-policy.mjs directly and run
-// `node scripts/pr-policy.mjs check` with the two new inputs for the exit-code rules.
+// (docs/stories/INFRA-14e.md, issue #274). They call checkPr from scripts/pr-policy.mjs directly.
+// INFRA-14f (docs/stories/INFRA-14f.md, issue #293) replaced the file-list input: checkPr now takes
+// `changedNames` (every changed name once, a rename as two names) and prints the first offending path
+// percent-encoded. The tests below keep the 14e rows and read them through the new input. Removed on purpose,
+// each listed in the 14f PR: the "file-list-truncated" rows, and every CLI test that fed the old
+// PR_CHANGED_FILES_TOTAL and PR_CHANGED_ENTRIES_PATH (INFRA-14f.policy.test.mjs has their replacements).
 // Needs node only: no network, no GitHub, no Docker. Run: node --test tests/infra/INFRA-14e.policy.test.mjs
-//
-// THE INTERFACE THE DEVELOPER BUILDS (the tests are the contract; it extends INFRA-14a.policy.test.mjs)
-// ----------------------------------------------------------------------------------------------------
-//   checkPr({ title, body, head, policy, changedEntries, changedFilesTotal }) -> the 14a result shape
-//     changedEntries     [{ name: string, previous: string | null }], one per GitHub API entry, in API order.
-//     changedFilesTotal  integer, the PR's `changed_files`.
-//     Both are read only when the head is a docs-only candidate (starts with a policy.docsOnlyExempt
-//     headPrefix, carries no story ID per HEAD_SOURCE); otherwise they may be undefined.
-//   Candidate rules, in order: listed (changedEntries.length) < total -> violation "file-list-truncated";
-//     else the first name (current name, then previous name, entry by entry) that is neither a
-//     docsOnlyExempt.files entry nor under a docsOnlyExempt.folders prefix -> violation
-//     "exempt-branch-touches-code", whose message line is   - exempt-branch-touches-code: ... "<path>"
-//     with <path> written by JSON.stringify; else passed, with message containing
-//     exempt because of the prefix "<prefix>"  where <prefix> is the matching headPrefix.
-//   RULE_IDS gains "exempt-branch-touches-code" and "file-list-truncated".
-//   CLI `check` env gains PR_CHANGED_FILES_TOTAL (integer) and PR_CHANGED_ENTRIES_PATH (JSON lines file).
-//     For a docs-only candidate a missing or non-numeric total, a missing or unreadable file, or a line
-//     that is not valid JSON is exit code 2. Story heads and the other exempt prefixes ignore both.
 //
 // Rule of the tests: a failure means missing behaviour. The tests read the real policy file, and every test
 // first requires its `docsOnlyExempt` key, so a test that would pass with the feature deleted still fails.
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
@@ -35,7 +19,6 @@ import { ROOT } from './lib/infra-03.mjs';
 const SCRIPT = join(ROOT, 'scripts', 'pr-policy.mjs');
 const POLICY_PATH = join(ROOT, '.github', 'pr-policy.json');
 const FIXTURES = join(ROOT, 'tests', 'infra', 'fixtures', 'INFRA-14e');
-const FIXTURES_14A = join(ROOT, 'tests', 'infra', 'fixtures', 'INFRA-14a');
 
 /** Imports the script on first use, so a missing file fails each test with its own clear error. */
 let scriptModule;
@@ -56,56 +39,30 @@ function loadPolicy() {
 }
 
 const bareBody = () => readFileSync(join(FIXTURES, 'bodies', 'bare.md'), 'utf8');
-const completeBody = () => readFileSync(join(FIXTURES_14A, 'bodies', 'complete.md'), 'utf8');
-const entriesFile = (name) => join(FIXTURES, 'entries', name);
 const rulesOf = (result) => result.violations.map((v) => v.rule);
 
-/**
- * Builds API entries from a short notation: a string is a plain entry, a pair [current, previous] is a
- * rename (one entry holding two names).
- */
-const entriesOf = (items) =>
-  items.map((item) =>
-    Array.isArray(item) ? { name: item[0], previous: item[1] } : { name: item, previous: null },
-  );
+/** The names git lists for the story's `<files>` notation: a pair [current, previous] is a rename, two names. */
+const namesOf = (items) => items.flat();
 /** The story's `<files>` notation for a test name. */
 const notation = (items) =>
   items
     .map((item) => (Array.isArray(item) ? `${item[0]} (renamed from ${item[1]})` : item))
     .join(', ');
-/** `count` plain entries that are all under docs/. */
-const docsEntries = (count) =>
-  Array.from({ length: count }, (_, i) => ({ name: `docs/f${i}.md`, previous: null }));
 
 /** Output must hold no line that GitHub would read as a workflow command. */
 const noCommandLine = (text) => !text.split('\n').some((line) => line.startsWith('::'));
 
-/** Runs the CLI as the workflow would: PATH plus the given variables only, in a directory outside the repo. */
-function runCli(args, env, cwd) {
-  assert.ok(existsSync(SCRIPT), 'scripts/pr-policy.mjs does not exist yet');
-  const run = spawnSync(process.execPath, [SCRIPT, ...args], {
-    cwd,
-    encoding: 'utf8',
-    env: { PATH: process.env.PATH, ...env },
-    timeout: 20_000,
-  });
-  return {
-    status: run.status,
-    stdout: run.stdout,
-    stderr: run.stderr,
-    both: `${run.stdout}${run.stderr}`,
-  };
-}
-
-/** A temp directory removed after the callback, even when an assertion throws. */
-function inTempDir(fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'infra-14e-'));
-  try {
-    return fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+/** Percent-encoding of the INFRA-14f definition: UTF-8 bytes of every char outside A-Za-z0-9._/- . */
+const encoded = (text) =>
+  [...text]
+    .map((ch) =>
+      /[A-Za-z0-9._/-]/.test(ch)
+        ? ch
+        : [...Buffer.from(ch, 'utf8')]
+            .map((b) => `%${b.toString(16).toUpperCase().padStart(2, '0')}`)
+            .join(''),
+    )
+    .join('');
 
 describe('@INFRA-14e A docs or design branch that changes only the changelog and docs is exempt (@unit)', () => {
   /** @type {Array<[string, Array<string | string[]>, string]>} head, changed files, expected prefix */
@@ -120,14 +77,12 @@ describe('@INFRA-14e A docs or design branch that changes only the changelog and
   for (const [head, files, prefix] of rows) {
     test(`@INFRA-14e A docs or design branch that changes only the changelog and docs is exempt: head "${head}", files "${notation(files)}"`, async () => {
       const { checkPr } = await loadScript();
-      const entries = entriesOf(files);
       const result = checkPr({
         title: 'Update the changelog',
         head,
         body: bareBody(),
         policy: loadPolicy(),
-        changedEntries: entries,
-        changedFilesTotal: entries.length,
+        changedNames: namesOf(files),
       });
       assert.deepEqual(result.violations, []);
       assert.equal(result.passed, true, result.message);
@@ -165,36 +120,36 @@ describe('@INFRA-14e Any other changed file on an exempt branch fails and the fi
     const label = path === NEWLINE_NAME ? 'newline-name' : path;
     test(`@INFRA-14e Any other changed file on an exempt branch fails and the first one is named: head "${head}", files "${notation(files).replace(NEWLINE_NAME, 'docs/ok.md, newline-name')}", path "${label}"`, async () => {
       const { checkPr } = await loadScript();
-      const entries = entriesOf(files);
       const result = checkPr({
         title: 'Update the changelog',
         head,
         body: bareBody(),
         policy: loadPolicy(),
-        changedEntries: entries,
-        changedFilesTotal: entries.length,
+        changedNames: namesOf(files),
       });
       assert.equal(result.passed, false, result.message);
       assert.ok(
         rulesOf(result).includes('exempt-branch-touches-code'),
         `rule id exempt-branch-touches-code missing, got: ${result.message}`,
       );
-      const quoted = JSON.stringify(path);
+      // INFRA-14f: the path is printed percent-encoded, in double quotes, at the end of the line.
+      const quoted = `"${encoded(path)}"`;
       assert.ok(
         result.message
           .split('\n')
           .some(
-            (line) => line.startsWith('- exempt-branch-touches-code:') && line.includes(quoted),
+            (line) =>
+              line.startsWith('- exempt-branch-touches-code:') && line.endsWith(` ${quoted}`),
           ),
         `a line starting "- exempt-branch-touches-code:" must hold ${quoted}, got:\n${result.message}`,
       );
       // Only the first offending path is named, so a long file list cannot flood the log.
-      const names = entries.flatMap((e) => [e.name, e.previous]).filter((n) => n !== null);
+      const names = namesOf(files);
       const isAllowed = (n) => n === 'CHANGELOG.md' || n.startsWith('docs/');
       const later = names.filter((n) => !isAllowed(n) && n !== path);
       for (const name of later) {
         assert.ok(
-          !result.message.includes(JSON.stringify(name)),
+          !result.message.includes(encoded(name)),
           `a later offending path ${JSON.stringify(name)} must not be named`,
         );
       }
@@ -210,37 +165,6 @@ describe('@INFRA-14e Any other changed file on an exempt branch fails and the fi
   });
 });
 
-describe('@INFRA-14e A file list that GitHub cut short is never read as docs-only (@unit @security)', () => {
-  const rows = [
-    [3001, 3000, 'fails', 'file-list-truncated'],
-    [12, 7, 'fails', 'file-list-truncated'],
-    [3000, 3000, 'passes', 'exempt because of the prefix "docs/"'],
-    [12, 12, 'passes', 'exempt because of the prefix "docs/"'],
-  ];
-
-  for (const [total, listed, outcome, text] of rows) {
-    test(`@INFRA-14e A file list that GitHub cut short is never read as docs-only: total ${total}, listed ${listed}, ${outcome}`, async () => {
-      const { checkPr } = await loadScript();
-      const result = checkPr({
-        title: 'Update the changelog',
-        head: 'docs/changelog-20261213',
-        body: bareBody(),
-        policy: loadPolicy(),
-        changedEntries: docsEntries(listed),
-        changedFilesTotal: total,
-      });
-      assert.equal(result.passed, outcome === 'passes', result.message);
-      assert.ok(
-        result.message.includes(text),
-        `output must contain "${text}", got: ${result.message}`,
-      );
-      if (outcome === 'fails') {
-        assert.ok(rulesOf(result).includes('file-list-truncated'), rulesOf(result).join());
-      }
-    });
-  }
-});
-
 describe('@INFRA-14e A head that carries a story ID, or is not an exempt kind, keeps the story rules (@unit)', () => {
   const rows = [
     ['design/ARCH-04b-design-md-v1-r2', 'ARCH-04b: DESIGN.md version one', 'missing-closes'],
@@ -254,13 +178,11 @@ describe('@INFRA-14e A head that carries a story ID, or is not an exempt kind, k
     test(`@INFRA-14e A head that carries a story ID, or is not an exempt kind, keeps the story rules: head "${head}" fails ${rule}`, async () => {
       const { checkPr } = await loadScript();
       const policy = loadPolicy();
-      const entries = entriesOf(['CHANGELOG.md']);
       const input = {
         title,
         body: bareBody(),
         policy,
-        changedEntries: entries,
-        changedFilesTotal: 1,
+        changedNames: ['CHANGELOG.md'],
       };
       // Control: the same changed files on a plain docs/ head pass, so the failure below comes from the head.
       const control = checkPr({ ...input, head: 'docs/control' });
@@ -312,163 +234,10 @@ describe('@INFRA-14e The other exempt prefixes stay exempt whatever they change 
       head: 'plan/p0-step-2',
       body: bareBody(),
       policy: loadPolicy(),
-      changedEntries: entriesOf(['scripts/pr-policy.mjs', 'apps/api/src/auth/session.ts']),
-      changedFilesTotal: 99,
+      changedNames: ['scripts/pr-policy.mjs', 'apps/api/src/auth/session.ts'],
     });
     assert.equal(result.passed, true, result.message);
     assert.equal(result.exemptPrefix, 'plan/');
     assert.deepEqual(result.violations, []);
-  });
-});
-
-describe('@INFRA-14e The CLI reads the file list and refuses bad inputs on a docs-only candidate (@unit @security)', () => {
-  const docsEnv = {
-    PR_TITLE: 'Update the changelog',
-    PR_HEAD_REF: 'docs/changelog-20261213',
-  };
-  const withBare = (extra) => ({ ...docsEnv, PR_BODY: bareBody(), ...extra });
-
-  test('@INFRA-14e check exits 0 and says exempt for a docs-only entries file whose count matches', () => {
-    loadPolicy();
-    inTempDir((cwd) => {
-      const run = runCli(
-        ['check'],
-        withBare({
-          PR_CHANGED_FILES_TOTAL: '2',
-          PR_CHANGED_ENTRIES_PATH: entriesFile('docs-only.jsonl'),
-        }),
-        cwd,
-      );
-      assert.equal(run.status, 0, run.both);
-      assert.ok(run.stdout.includes('exempt because of the prefix "docs/"'), run.both);
-    });
-  });
-
-  test('@INFRA-14e check exits 1 with file-list-truncated when the file holds fewer entries than the total', () => {
-    loadPolicy();
-    inTempDir((cwd) => {
-      const run = runCli(
-        ['check'],
-        withBare({
-          PR_CHANGED_FILES_TOTAL: '5',
-          PR_CHANGED_ENTRIES_PATH: entriesFile('docs-only.jsonl'),
-        }),
-        cwd,
-      );
-      assert.equal(run.status, 1, run.both);
-      assert.ok(run.stdout.includes('file-list-truncated'), run.both);
-    });
-  });
-
-  test('@INFRA-14e check exits 1 and names only the first offending path, JSON-quoted', () => {
-    loadPolicy();
-    inTempDir((cwd) => {
-      const run = runCli(
-        ['check'],
-        withBare({
-          PR_CHANGED_FILES_TOTAL: '3',
-          PR_CHANGED_ENTRIES_PATH: entriesFile('touches-code.jsonl'),
-        }),
-        cwd,
-      );
-      assert.equal(run.status, 1, run.both);
-      assert.ok(run.stdout.includes('exempt-branch-touches-code'), run.both);
-      assert.ok(run.stdout.includes('"scripts/pr-policy.mjs"'), run.both);
-      assert.ok(!run.stdout.includes('session.ts'), `a later path is named:\n${run.stdout}`);
-    });
-  });
-
-  test('@INFRA-14e a file name with a line feed and a "::" line stays one JSON-quoted line in the output', () => {
-    loadPolicy();
-    inTempDir((cwd) => {
-      const run = runCli(
-        ['check'],
-        withBare({
-          PR_CHANGED_FILES_TOTAL: '2',
-          PR_CHANGED_ENTRIES_PATH: entriesFile('newline-name.jsonl'),
-        }),
-        cwd,
-      );
-      assert.equal(run.status, 1, run.both);
-      assert.ok(run.stdout.includes('"apps/x\\n::warning::y"'), run.both);
-      assert.ok(noCommandLine(run.stdout), `stdout has a line starting with "::":\n${run.stdout}`);
-      assert.ok(noCommandLine(run.stderr), `stderr has a line starting with "::":\n${run.stderr}`);
-    });
-  });
-
-  /** @type {Array<[string, Record<string, string>]>} what is wrong, the environment that shows it */
-  const badInputs = [
-    [
-      'PR_CHANGED_FILES_TOTAL is missing',
-      { PR_CHANGED_ENTRIES_PATH: entriesFile('docs-only.jsonl') },
-    ],
-    [
-      'PR_CHANGED_FILES_TOTAL is not a number',
-      { PR_CHANGED_FILES_TOTAL: 'abc', PR_CHANGED_ENTRIES_PATH: entriesFile('docs-only.jsonl') },
-    ],
-    [
-      'PR_CHANGED_FILES_TOTAL is a number followed by text',
-      { PR_CHANGED_FILES_TOTAL: '12x', PR_CHANGED_ENTRIES_PATH: entriesFile('docs-only.jsonl') },
-    ],
-    [
-      'PR_CHANGED_FILES_TOTAL is empty',
-      { PR_CHANGED_FILES_TOTAL: '', PR_CHANGED_ENTRIES_PATH: entriesFile('docs-only.jsonl') },
-    ],
-    ['PR_CHANGED_ENTRIES_PATH is missing', { PR_CHANGED_FILES_TOTAL: '2' }],
-    [
-      'PR_CHANGED_ENTRIES_PATH names a file that does not exist',
-      { PR_CHANGED_FILES_TOTAL: '2', PR_CHANGED_ENTRIES_PATH: entriesFile('no-such-file.jsonl') },
-    ],
-    [
-      'an entries line is not valid JSON',
-      { PR_CHANGED_FILES_TOTAL: '2', PR_CHANGED_ENTRIES_PATH: entriesFile('bad-json-line.jsonl') },
-    ],
-  ];
-
-  for (const [what, env] of badInputs) {
-    test(`@INFRA-14e check exits 2, never a pass, when ${what}`, () => {
-      loadPolicy();
-      inTempDir((cwd) => {
-        const run = runCli(['check'], withBare(env), cwd);
-        assert.equal(run.status, 2, run.both);
-        assert.ok(!run.stdout.includes('exempt because'), `a pass was printed:\n${run.stdout}`);
-      });
-    });
-  }
-
-  test('@INFRA-14e a story head ignores the new inputs, even when they are bad', () => {
-    loadPolicy();
-    inTempDir((cwd) => {
-      const storyEnv = {
-        PR_TITLE: 'INFRA-99: Example title',
-        PR_HEAD_REF: 'story/INFRA-99-example',
-        PR_CHANGED_FILES_TOTAL: 'abc',
-        PR_CHANGED_ENTRIES_PATH: entriesFile('no-such-file.jsonl'),
-      };
-      const complete = runCli(['check'], { ...storyEnv, PR_BODY: completeBody() }, cwd);
-      assert.equal(complete.status, 0, complete.both);
-      const bare = runCli(['check'], { ...storyEnv, PR_BODY: bareBody() }, cwd);
-      assert.equal(bare.status, 1, bare.both);
-      assert.ok(bare.stdout.includes('missing-closes'), bare.both);
-    });
-  });
-
-  test('@INFRA-14e a plan/ head ignores the new inputs, even when they are bad, and passes while changing code', () => {
-    loadPolicy();
-    inTempDir((cwd) => {
-      const run = runCli(
-        ['check'],
-        {
-          PR_TITLE: 'Update the plan',
-          PR_HEAD_REF: 'plan/p0-step-2',
-          PR_BODY: bareBody(),
-          PR_CHANGED_FILES_TOTAL: 'abc',
-          PR_CHANGED_ENTRIES_PATH: entriesFile('bad-json-line.jsonl'),
-        },
-        cwd,
-      );
-      assert.equal(run.status, 0, run.both);
-      assert.ok(run.stdout.includes('exempt because of the prefix "plan/"'), run.both);
-    });
   });
 });

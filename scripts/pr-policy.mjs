@@ -2,6 +2,8 @@
 // Pure functions plus a thin CLI: `node scripts/pr-policy.mjs check|label`. Node built-ins only.
 // INFRA-14e (issue #274) adds the docs-only exemption: a `docs/` or `design/` head with no story ID passes only
 // when every changed file is CHANGELOG.md or under docs/ (the lists are in .github/pr-policy.json).
+// INFRA-14f (issue #293) feeds that rule from a NUL-separated names file that git wrote for the exact head
+// commit, and accepts only clean paths (no empty, "." or ".." segment, no backslash, no control character).
 // Why it exists: scripts/merge-gate.sh is the last place a malformed PR body is noticed, and the `security`
 // label (which switches on the security gate) was applied by hand. This moves both to the moment a PR opens.
 //
@@ -13,12 +15,14 @@
 //    step's stdout, so echoing a hostile title could mask values or set variables. Messages hold rule ids,
 //    fixed wording, counts and values from the policy file only. There are two exceptions. The story ID,
 //    which HEAD_SOURCE limits to letters, digits and "-". And the rule exempt-branch-touches-code, which
-//    names the first offending file path: it is written as a JSON string (a line feed becomes \n, so the
-//    path stays on one line) after the fixed text "- exempt-branch-touches-code:", so no line of the output
-//    can start with "::".
-//  - A docs-only exemption relaxes a check, so every doubt fails: a file list shorter than GitHub's own
-//    count, a path outside the lists (case-sensitive, whole-prefix) and a rename's old name all count
-//    against the PR, and malformed list input ends the command with exit code 2, never with a pass.
+//    names the first offending file path: it is percent-encoded (every character outside A-Z a-z 0-9 . _ / -
+//    becomes its UTF-8 bytes as %XX, so a line feed is %0A and a colon is %3A) inside double quotes after
+//    the fixed text "- exempt-branch-touches-code:", so the path stays on one line and no line of the
+//    output can start with "::".
+//  - A docs-only exemption relaxes a check, so every doubt fails: a path that is not clean, a path outside
+//    the lists (case-sensitive, whole-prefix) and a rename's old name (git lists both names) all count
+//    against the PR, and a names file that is missing, unreadable, not NUL-terminated or not UTF-8 ends the
+//    command with exit code 2, never with a pass.
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -97,22 +101,54 @@ export function docsOnlyPrefix(head, policy) {
 }
 
 /**
- * The first name in the list that is neither an allowed file nor under an allowed folder. Entries are read
- * in API order, current name first and then the previous name of a rename, so a file moved out of a code
- * folder into docs/ is caught by its old name. Comparison is case-sensitive and whole-prefix.
+ * Whether a changed name is a plain path inside the repository: not empty, not absolute, no backslash, no
+ * Unicode control character (category Cc, U+0000 to U+001F and U+007F to U+009F), and no segment (split on
+ * "/") that is empty, "." or "..". Only a whole segment of dots counts, so "docs/..notes.md" is clean.
  *
- * @param {{ name: string, previous: string | null }[]} entries
+ * Why: a prefix test alone lets "docs/../apps/x" through, and a name with a backslash or a control
+ * character is read differently by different tools. A name that is not clean is never docs-only.
+ *
+ * @param {unknown} path one changed name.
+ * @returns {boolean} false for anything that is not a string.
+ */
+export function isCleanPath(path) {
+  if (typeof path !== 'string' || /[\\\p{Cc}]/u.test(path)) return false;
+  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+/**
+ * Percent-encodes a path for printing: every character outside A-Z, a-z, 0-9, ".", "_", "/" and "-" is
+ * written as its UTF-8 bytes, each as "%" and two upper-case hex digits ("%" itself becomes "%25"). The
+ * result holds only those safe characters and "%", so it cannot carry a line feed or start a "::" line.
+ *
+ * @param {string} path the text to encode.
+ * @returns {string} the encoded text; a path of safe characters comes back unchanged.
+ */
+export function encodePath(path) {
+  const encoder = new TextEncoder();
+  return Array.from(path, (char) =>
+    /^[A-Za-z0-9._/-]$/.test(char)
+      ? char
+      : Array.from(
+          encoder.encode(char),
+          (byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`,
+        ).join(''),
+  ).join('');
+}
+
+/**
+ * The first name in the list that is not a clean path, or is neither an allowed file nor under an allowed
+ * folder. Names are read in git order. A rename is two names (git runs with --no-renames), so a file moved
+ * out of a code folder into docs/ is caught by its old name. Comparison is case-sensitive and whole-prefix.
+ *
+ * @param {string[]} names
  * @param {{ files: string[], folders: string[] }} allowed
  * @returns {string | null} the path, or null when every name is allowed.
  */
-function firstOffendingPath(entries, { files, folders }) {
+function firstOffendingPath(names, { files, folders }) {
   const allowed = (path) =>
     files.includes(path) || folders.some((folder) => path.startsWith(folder));
-  for (const { name, previous } of entries) {
-    if (!allowed(name)) return name;
-    if (previous !== null && !allowed(previous)) return previous;
-  }
-  return null;
+  return names.find((name) => !isCleanPath(name) || !allowed(name)) ?? null;
 }
 
 /**
@@ -129,16 +165,16 @@ function firstOffendingPath(entries, { files, folders }) {
  * @param {string} input.head the head branch name.
  * @param {{ exemptPrefixes: string[], docsOnlyExempt?: { headPrefixes: string[], files: string[], folders: string[] } }} input.policy
  *   parsed `.github/pr-policy.json`.
- * @param {{ name: string, previous: string | null }[]} [input.changedEntries] one entry per GitHub API
- *   entry, in API order. Read only for a docs-only candidate head; may be undefined otherwise.
- * @param {number} [input.changedFilesTotal] the PR's `changed_files`. Read only for a docs-only candidate.
+ * @param {string[]} [input.changedNames] every changed name once, in git order (a rename is two names).
+ *   Read only for a docs-only candidate head; may be undefined otherwise.
  * @returns {{ passed: boolean, exemptPrefix: string | null, violations: { rule: string, message: string }[], message: string }}
  *   `message` is one string for people. It never repeats the title, body or head; the one thing it can
- *   repeat is the first offending file path, JSON-quoted (exempt-branch-touches-code).
- * @throws {UsageError} for a docs-only candidate whose file list is missing, malformed or longer than the
- *   total: the answer must be an error, never a pass.
+ *   repeat is the first offending file path, percent-encoded (exempt-branch-touches-code). Each
+ *   violation's `message` equals the text printed after its rule id.
+ * @throws {UsageError} for a docs-only candidate whose names are not a list of strings: the answer must be
+ *   an error, never a pass.
  */
-export function checkPr({ title, body, head, policy, changedEntries, changedFilesTotal }) {
+export function checkPr({ title, body, head, policy, changedNames }) {
   const headMatch = new RegExp(HEAD_SOURCE).exec(head);
 
   if (!headMatch) {
@@ -152,8 +188,7 @@ export function checkPr({ title, body, head, policy, changedEntries, changedFile
       };
     }
     const docsPrefix = docsOnlyPrefix(head, policy);
-    if (docsPrefix !== null)
-      return checkDocsOnly(docsPrefix, policy.docsOnlyExempt, changedEntries, changedFilesTotal);
+    if (docsPrefix !== null) return checkDocsOnly(docsPrefix, policy.docsOnlyExempt, changedNames);
     return finish([{ rule: 'unknown-branch-kind', message: EXPLANATIONS['unknown-branch-kind'] }]);
   }
 
@@ -183,58 +218,24 @@ export function checkPr({ title, body, head, policy, changedEntries, changedFile
 }
 
 /**
- * Judges a docs-only candidate by its file list.
+ * Judges a docs-only candidate by its changed names.
  *
  * @param {string} prefix the matching head prefix, reported as the reason for the exemption.
  * @param {{ files: string[], folders: string[] }} allowed
- * @param {unknown} entries the file list, validated here.
- * @param {unknown} total the PR's changed-file count, validated here.
- * @returns {ReturnType<typeof checkPr>} passes only when the list is complete and every name is allowed.
- * @throws {UsageError} when the list or the total is not usable, or the list is longer than the total.
+ * @param {unknown} names the changed names, validated here.
+ * @returns {ReturnType<typeof checkPr>} passes only when every name is a clean, allowed path. An empty
+ *   list passes: the PR changes no file, so nothing can hide.
+ * @throws {UsageError} when `names` is not an array of strings.
  */
-function checkDocsOnly(prefix, allowed, entries, total) {
-  if (!Number.isSafeInteger(total) || total < 0) {
-    throw new UsageError('the changed-file total must be a whole number');
+function checkDocsOnly(prefix, allowed, names) {
+  if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')) {
+    throw new UsageError('the changed-file names must be a list of strings');
   }
-  const wellFormed = (entry) =>
-    typeof entry === 'object' &&
-    entry !== null &&
-    !Array.isArray(entry) &&
-    typeof entry.name === 'string' &&
-    (entry.previous === null || typeof entry.previous === 'string');
-  if (!Array.isArray(entries) || !entries.every(wellFormed)) {
-    throw new UsageError(
-      'the changed-file list needs entries with a string name and a previous name that is a string or null',
-    );
-  }
-  if (entries.length > total) {
-    throw new UsageError('the changed-file list holds more entries than the total');
-  }
-
-  // Shorter than GitHub's own count: a file past the cut could be code, so the list proves nothing.
-  if (entries.length < total) {
-    return {
-      passed: false,
-      exemptPrefix: null,
-      violations: [{ rule: 'file-list-truncated', message: EXPLANATIONS['file-list-truncated'] }],
-      message: finishMessage([
-        {
-          rule: 'file-list-truncated',
-          message: `${EXPLANATIONS['file-list-truncated']} Listed ${entries.length} of ${String(total)}.`,
-        },
-      ]),
-    };
-  }
-  const offending = firstOffendingPath(entries, allowed);
+  const offending = firstOffendingPath(names, allowed);
   if (offending !== null) {
-    // JSON.stringify keeps a hostile name on one line (see the header), so it cannot start a "::" line.
-    const message = `${EXPLANATIONS['exempt-branch-touches-code']} ${JSON.stringify(offending)}`;
-    return {
-      passed: false,
-      exemptPrefix: null,
-      violations: [{ rule: 'exempt-branch-touches-code', message }],
-      message: finishMessage([{ rule: 'exempt-branch-touches-code', message }]),
-    };
+    // Percent-encoding keeps a hostile name on one line (see the header), so it cannot start a "::" line.
+    const message = `${EXPLANATIONS['exempt-branch-touches-code']} "${encodePath(offending)}"`;
+    return finish([{ rule: 'exempt-branch-touches-code', message }]);
   }
   return {
     passed: true,
@@ -370,8 +371,8 @@ function requiredEnv(name) {
  *
  * @returns {{ exemptPrefixes: string[], securityPaths: string[], docsOnlyExempt?: { headPrefixes: string[], files: string[], folders: string[] } }}
  * @throws {UsageError} when the file is unreadable, not JSON, lacks the two string lists, or holds a
- *   `docsOnlyExempt` whose three lists are not lists of non-empty strings. The key may be absent (no
- *   docs-only exemption then, the stricter reading).
+ *   `docsOnlyExempt` whose three lists are not lists of non-empty strings, or whose `folders` has an entry
+ *   that does not end in "/". The key may be absent (no docs-only exemption then, the stricter reading).
  */
 function loadPolicy() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -397,40 +398,45 @@ function loadPolicy() {
         );
       }
     }
+    // A folder "docs" (no slash) would also match "docs-evil/x" in a whole-prefix test, so refuse it.
+    if (!policy.docsOnlyExempt.folders.every((folder) => folder.endsWith('/'))) {
+      throw new UsageError(
+        'the policy file needs every "docsOnlyExempt.folders" entry to end in "/"',
+      );
+    }
   }
   return policy;
 }
 
 /**
- * Reads the two docs-only inputs: the PR's changed-file total and the entries file (JSON lines, one object
- * per GitHub API entry). Their shape is checked again by checkPr.
+ * Reads the docs-only input: the names file named by PR_CHANGED_NAMES_PATH, as `git diff -z --name-only`
+ * writes it. Every name is followed by one NUL byte, so a name that holds a line feed stays one name.
  *
- * @returns {{ changedFilesTotal: number, changedEntries: unknown[] }}
- * @throws {UsageError} when the total is missing or not a plain whole number, or the file is missing,
- *   unreadable or holds a line that is not JSON.
+ * @returns {{ changedNames: string[] }} empty for an empty file (the PR changes no file).
+ * @throws {UsageError} when the variable is unset or empty, the file is missing or unreadable, a non-empty
+ *   file does not end in NUL (it may have been cut short), or the bytes are not valid UTF-8.
  */
 function readDocsOnlyInputs() {
-  const rawTotal = requiredEnv('PR_CHANGED_FILES_TOTAL');
-  if (!/^[0-9]+$/.test(rawTotal))
-    throw new UsageError('PR_CHANGED_FILES_TOTAL must be a whole number');
-  const path = requiredEnv('PR_CHANGED_ENTRIES_PATH');
+  const path = requiredEnv('PR_CHANGED_NAMES_PATH');
+  let bytes;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    throw new UsageError(`cannot read the changed-file names: ${error.code ?? 'error'}`);
+  }
+  if (bytes.length > 0 && bytes.at(-1) !== 0) {
+    throw new UsageError('the changed-file names must each end with a NUL byte');
+  }
   let text;
   try {
-    text = readFileSync(path, 'utf8');
-  } catch (error) {
-    throw new UsageError(`cannot read the changed-file entries: ${error.code ?? 'error'}`);
+    // ignoreBOM keeps a leading U+FEFF as part of the first name, so it is judged and not silently dropped.
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new UsageError('the changed-file names must be valid UTF-8');
   }
-  // The file ends with a line feed, so the last piece is empty. An empty line anywhere else is not JSON.
-  const lines = text.split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  const changedEntries = lines.map((line) => {
-    try {
-      return JSON.parse(line);
-    } catch {
-      throw new UsageError('the changed-file entries must hold one JSON object per line');
-    }
-  });
-  return { changedFilesTotal: Number(rawTotal), changedEntries };
+  const names = text.split('\0');
+  names.pop(); // the piece after the last NUL (or the only piece of an empty file) is empty by construction
+  return { changedNames: names };
 }
 
 /**
@@ -446,7 +452,7 @@ function runCommand(command) {
     const head = requiredEnv('PR_HEAD_REF');
     const body = process.env.PR_BODY ?? '';
     const policy = loadPolicy();
-    // Only a docs-only candidate needs the file list; every other head ignores it, even when it is bad.
+    // Only a docs-only candidate needs the names; every other head ignores them, even when they are bad.
     const docsInputs = docsOnlyPrefix(head, policy) === null ? {} : readDocsOnlyInputs();
     const result = checkPr({ title, body, head, policy, ...docsInputs });
     return { out: result.message, code: result.passed ? 0 : 1 };
